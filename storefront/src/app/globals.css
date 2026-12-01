@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+:root {
+  --red: #991b25;
+  --red-dark: #74121b;
+  --gold: #d6a83e;
+  --cream: #fff8eb;
+  --ink: #292524;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: #fffdf9;
+  color: var(--ink);
+  font-family: Arial, "Noto Sans Myanmar", sans-serif;
+}
+
+button, a {
+  cursor: pointer;
+}
+
+a {
+  text-decoration: none;
+}
+
+button {
+  transition: all 0.2s ease;
+}
+
+button:hover {
+  filter: brightness(0.95);
+}
+
+input, textarea, select {
+  width: 100%;
+  border: 1px solid #e8d9b9;
+  border-radius: 10px;
+  padding: 12px;
+  background: white;
+  color: #292524;
+  outline: none;
+}
+
+input:focus, textarea:focus, select:focus {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px #d6a83e25;
+}
+
+img {
+  max-width: 100%;
+}
+
+article {
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+}
+
+article:hover {
+  box-shadow: 0 12px 28px #7c241b18;
+}
+
+::selection {
+  background: #f5dfaa;
+  color: var(--red-dark);
+}
+
+@media (max-width: 640px) {
+  main {
+    overflow-wrap: break-word;
+  }
+}

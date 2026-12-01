@@ -1,1 +1,238 @@
-*{box-sizing:border-box}body{margin:0;background:#f7f5f4;color:#292322;font-family:Arial,'Noto Sans Myanmar',sans-serif}.shell{min-height:100vh;display:flex}.sidebar{width:250px;background:#8f101c;color:#fff;padding:24px 16px;display:flex;flex-direction:column;position:fixed;inset:0 auto 0 0}.brand{display:flex;align-items:center;gap:12px;padding:4px 8px 30px}.brand img{width:52px;height:52px;object-fit:cover;border-radius:50%;border:2px solid #d9b56e}.brand b{display:block;font-size:22px;color:#f5d88e}.brand small{font-size:10px;letter-spacing:1.5px;color:#f4d8d8}.sidebar nav{display:grid;gap:7px}.sidebar nav a{padding:13px 12px;border-radius:10px;color:#f8e9e9;font-size:14px}.sidebar nav a.active,.sidebar nav a:hover{background:#fff;color:#941421}.sidefoot{margin-top:auto;color:#eac9c9}.content{margin-left:250px;width:calc(100% - 250px);padding:34px 4.5%}header{display:flex;justify-content:space-between;align-items:center;margin-bottom:28px}header small{color:#9c7373}h1{margin:8px 0;font-size:30px}header p,.sectionhead p{color:#8a7775;margin:0;font-size:14px}.profile,.actions button{background:#fff;border:1px solid #eadfdd;padding:12px 16px;border-radius:10px;color:#554544}.notice{background:#fff4e5;border:1px solid #f2d6a8;padding:15px 18px;border-radius:12px;display:flex;gap:12px;flex-wrap:wrap;color:#7d4b17;margin-bottom:22px}.notice span{font-size:13px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}.stat{background:#fff;border:1px solid #eee5e3;border-radius:14px;padding:20px;display:grid;gap:12px}.stat span{font-size:23px}.stat small{color:#887b79}.stat strong{font-size:25px;color:#991522}.sectionhead{display:flex;align-items:center;justify-content:space-between;margin:32px 0 16px}.sectionhead h2{margin:0 0 7px;font-size:20px}.redbtn{background:#a51220;color:#fff;border:0;border-radius:9px;padding:12px 17px}.tablewrap{background:#fff;border:1px solid #eee5e3;border-radius:14px;overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}th,td{padding:17px;border-bottom:1px solid #f0e9e8}th{color:#887b79;font-weight:500}.pill{background:#fff0d9;color:#9a6415;border-radius:20px;padding:6px 11px;font-size:12px}.actions{display:flex;gap:12px;flex-wrap:wrap}.actions button{cursor:pointer}footer{padding:38px 0 10px;color:#9c8e8b;font-size:12px}@media(max-width:850px){.sidebar{width:72px;padding:16px 9px}.brand{padding:0 0 25px;justify-content:center}.brand img{width:48px;height:48px}.brand div,.sidebar nav a:not(.active),.sidefoot{display:none}.sidebar nav a.active{font-size:0;text-align:center}.content{margin-left:72px;width:calc(100% - 72px);padding:24px 16px}.stats{grid-template-columns:repeat(2,1fr)}header{align-items:flex-start;gap:12px}.profile{font-size:12px}}@media(max-width:480px){.stats{grid-template-columns:1fr 1fr}.stat{padding:14px}.stat strong{font-size:20px}h1{font-size:24px}}
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Myanmar:wght@400;500;600;700;800&display=swap');
+
+*{box-sizing:border-box}
+body{margin:0;background:#fffaf9;color:#302426;font-family:Arial,'Noto Sans Myanmar',sans-serif}
+a{text-decoration:none;color:inherit}
+button{font:inherit;cursor:pointer}
+.admin-shell{min-height:100vh}
+.sidebar{width:255px;position:fixed;inset:0 auto 0 0;background:#8f101c;color:white;padding:25px 17px;display:flex;flex-direction:column;z-index:5}
+.brand{display:flex;align-items:center;gap:12px;padding:0 5px 32px;border-bottom:1px solid #ffffff25}
+.brand img{width:53px;height:53px;object-fit:contain;border-radius:50%;background:white;border:2px solid #d8b45c}
+.brand b{display:block;color:#f4d78d;font-size:20px;letter-spacing:1px}
+.brand small{display:block;color:#f3dada;font-size:10px;letter-spacing:2px;margin-top:4px}
+.nav-label{font-size:10px;color:#e5bfc0;letter-spacing:2px;margin:27px 10px 12px}
+.sidebar nav{display:grid;gap:8px}
+.sidebar nav a{padding:13px 12px;border-radius:10px;color:#f9e9e9;font-size:14px;transition:.2s}
+.sidebar nav a:hover,.sidebar nav a.nav-active{background:#fff;color:#8f101c;font-weight:700}
+.sidebar-bottom{margin-top:auto;border-top:1px solid #ffffff25;padding:18px 8px 5px}
+.sidebar-bottom span{display:block;color:#f0d5d5;font-size:11px;margin-bottom:15px}
+.sidebar-bottom button{width:100%;padding:11px;border:1px solid #ffffff50;border-radius:9px;background:#ffffff12;color:white;text-align:left}
+.main-content{margin-left:255px;padding:30px 4%;max-width:1700px}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:25px}
+.topbar small{color:#b18b38;font-size:11px;letter-spacing:1.5px}
+.topbar h1{font-size:29px;margin:7px 0;color:#8f101c}
+.topbar p{font-size:13px;color:#8e7778;margin:0}
+.admin-badge{background:#fff;border:1px solid #eadfda;color:#8f101c;border-radius:30px;padding:10px 16px;font-size:12px;font-weight:700}
+.welcome-banner{background:linear-gradient(110deg,#8f101c,#b72c36);border-radius:17px;padding:25px 30px;color:#fff;display:flex;justify-content:space-between;align-items:center;overflow:hidden;box-shadow:0 9px 25px #8f101c20}
+.welcome-banner span{font-size:10px;letter-spacing:2px;color:#f2d58b}
+.welcome-banner h2{font-size:22px;margin:10px 0}
+.welcome-banner p{font-size:13px;color:#f8e5e4;margin:0}
+.welcome-banner img{width:90px;height:90px;object-fit:contain;border-radius:50%;background:white;border:3px solid #d9b45e}
+.stats-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:22px}
+.stat-card{background:white;border:1px solid #f0e3df;border-radius:14px;padding:19px;min-width:0;box-shadow:0 3px 12px #5a172008}
+.stat-icon{width:37px;height:37px;display:grid;place-items:center;border-radius:10px;background:#fff1ef;color:#a31c2a;font-size:20px;margin-bottom:15px}
+.stat-card small{display:block;color:#887779;font-size:12px}
+.stat-card strong{display:block;color:#8f101c;font-size:25px;margin:10px 0 5px;overflow-wrap:anywhere}
+.stat-card strong.money{font-size:19px}
+.stat-card span{font-size:11px;color:#b18b38}
+.section-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:32px 0 15px}
+.section-heading h2{font-size:19px;color:#8f101c;margin:0 0 5px}
+.section-heading p{font-size:11px;color:#9c8584;margin:0}
+.view-all{font-size:12px;color:#a17b2f;font-weight:700}
+.table-card{background:white;border:1px solid #f0e3df;border-radius:14px;overflow:hidden;box-shadow:0 3px 12px #5a172008}
+.table-scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:13px;min-width:650px}
+th,td{padding:16px;border-bottom:1px solid #f3eae8;white-space:nowrap}
+th{background:#fff8f6;color:#927d7d;font-size:11px;font-weight:600}
+td{color:#514345}
+tbody tr:last-child td{border-bottom:0}
+.status-pill{display:inline-block;background:#fff1d9;color:#98691c;border-radius:20px;padding:6px 10px;font-size:11px}
+footer{padding:30px 0 10px;color:#a99593;font-size:11px}
+@media(max-width:1050px){.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){
+.sidebar{width:70px;padding:16px 8px}
+.brand{justify-content:center;padding:0 0 22px}
+.brand img{width:48px;height:48px}
+.brand div,.nav-label,.sidebar nav a:not(.nav-active),.sidebar-bottom span{display:none}
+.sidebar nav{margin-top:20px}
+.sidebar nav a{font-size:0;text-align:center;padding:14px 3px}
+.sidebar nav a.nav-active{font-size:0}
+.sidebar-bottom{padding:12px 0 0}
+.sidebar-bottom button{font-size:0;text-align:center;padding:11px 2px}
+.sidebar-bottom button:first-letter{font-size:16px}
+.main-content{margin-left:70px;padding:22px 13px}
+.topbar h1{font-size:24px}
+.topbar p{font-size:11px}
+.admin-badge{padding:8px 10px;font-size:10px}
+.welcome-banner{padding:19px 16px}
+.welcome-banner h2{font-size:17px}
+.welcome-banner p{font-size:11px;max-width:230px}
+.welcome-banner img{width:60px;height:60px}
+.stats-grid{gap:10px;margin-top:14px}
+.stat-card{padding:13px}
+.stat-card strong{font-size:21px}
+.stat-card strong.money{font-size:15px}
+.stat-card small{font-size:11px}
+.section-heading h2{font-size:16px}
+.view-all{font-size:10px}
+}
+
+/* ===== PYINSARA PREMIUM ADMIN UPGRADE ===== */
+
+:root {
+  --py-red: #8f101c;
+  --py-red-dark: #690b14;
+  --py-gold: #d6ad55;
+  --py-gold-light: #fff5dc;
+  --py-border: #eee3dc;
+}
+
+button {
+  transition: all .2s ease;
+}
+
+button:hover {
+  transform: translateY(-1px);
+  filter: brightness(.96);
+}
+
+input, select, textarea {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid #e8ddd5;
+  border-radius: 10px;
+  background: #fff;
+  color: #302426;
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  transition: .2s;
+}
+
+input:focus, select:focus, textarea:focus {
+  border-color: var(--py-gold);
+  box-shadow: 0 0 0 3px #d6ad5525;
+}
+
+textarea {
+  min-height: 100px;
+  resize: vertical;
+}
+
+form {
+  background: #fff;
+  border: 1px solid var(--py-border);
+  border-radius: 15px;
+  padding: 20px;
+  box-shadow: 0 4px 18px #5a172008;
+}
+
+form label {
+  display: block;
+  margin: 12px 0 7px;
+  color: #725e5d;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+form button, main button {
+  border-radius: 9px;
+}
+
+main button {
+  border: 0;
+}
+
+main h2, main h3 {
+  color: var(--py-red);
+}
+
+main p {
+  line-height: 1.7;
+}
+
+main table {
+  border-spacing: 0;
+}
+
+main tbody tr {
+  transition: background .2s;
+}
+
+main tbody tr:hover {
+  background: #fffaf2;
+}
+
+main th {
+  padding-top: 15px;
+  padding-bottom: 15px;
+  color: #806b61;
+  background: #fff8ed;
+}
+
+main td {
+  vertical-align: middle;
+}
+
+main img {
+  max-width: 100%;
+  object-fit: cover;
+}
+
+main a {
+  transition: color .2s;
+}
+
+main a:hover {
+  color: #b58a35;
+}
+
+.admin-shell {
+  background: #fffdfb;
+}
+
+.sidebar {
+  box-shadow: 5px 0 25px #45070d18;
+}
+
+.sidebar nav a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sidebar nav a.nav-active {
+  box-shadow: 0 4px 12px #3c080d20;
+}
+
+.stat-card {
+  transition: transform .2s, box-shadow .2s;
+}
+
+.stat-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 25px #5a172012;
+  border-color: #e3c987;
+}
+
+.table-card {
+  margin-bottom: 20px;
+}
+
+.status-pill {
+  font-weight: 700;
+}
+
+@media(max-width:700px) {
+  form {
+    padding: 15px;
+  }
+
+  input, select, textarea {
+    font-size: 16px;
+  }
+
+  .sidebar nav a {
+    justify-content: center;
+  }
+}

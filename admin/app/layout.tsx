@@ -1,4 +1,20 @@
-import type { Metadata } from 'next';
-import './style.css';
-export const metadata: Metadata = { title: 'ပဉ္စရာ | Admin', description: 'Pyinsara Store Admin Dashboard' };
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) { return <html lang="my"><body>{children}</body></html>; }
+import type { Metadata } from "next";
+import "./style.css";
+import AdminGuard from "./components/AdminGuard";
+
+export const metadata: Metadata = {
+  title: "Pyinsara Admin",
+  description: "Pyinsara Shopping Management",
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <html lang="my">
+      <body>
+        <AdminGuard>{children}</AdminGuard>
+      </body>
+    </html>
+  );
+}

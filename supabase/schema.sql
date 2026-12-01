@@ -1,4 +1,5 @@
--- Pyinsara (ထွန်းအမှုန့်စုံ) initial Supabase schema
+- phone text
+- Pyinsara (ထွန်းအမှုန့်စုံ) initial Supabase schema
 create extension if not exists pgcrypto;
 
 create type public.order_status as enum ('pending','confirmed','packing','shipped','delivered','cancelled');

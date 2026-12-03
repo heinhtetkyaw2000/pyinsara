@@ -40,6 +40,7 @@ export default function ChatPage() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [messageRoomIds, setMessageRoomIds] = useState<string[]>([]);
   const [tab, setTab] = useState("all");
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
@@ -185,15 +186,57 @@ export default function ChatPage() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  useEffect(() => {
+    let cancelled = false;
+
+    async function searchAllMessages() {
+      const term = search.trim();
+
+      if (!term || rooms.length === 0) {
+        setMessageRoomIds([]);
+        return;
+      }
+
+      const roomIds = rooms.map((room) => room.id);
+
+      const { data, error: searchError } = await supabase
+        .from("chat_messages")
+        .select("room_id")
+        .in("room_id", roomIds)
+        .ilike("content", `%${term}%`)
+        .limit(500);
+
+      if (cancelled) return;
+
+      if (searchError) {
+        console.error("Chat message search:", searchError.message);
+        setMessageRoomIds([]);
+        return;
+      }
+
+      setMessageRoomIds(
+        Array.from(new Set((data || []).map((item) => item.room_id)))
+      );
+    }
+
+    searchAllMessages();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [search, rooms]);
+
   const roomName = (room: Room) =>
     room.id === PUBLIC_ROOM_ID
       ? "Pyinsara Community"
       : room.title || "Private Chat";
 
   const filteredRooms = rooms.filter((room) => {
-    const matchesSearch = roomName(room)
-      .toLowerCase()
-      .includes(search.toLowerCase());
+    const term = search.trim().toLowerCase();
+    const matchesSearch =
+      !term ||
+      roomName(room).toLowerCase().includes(term) ||
+      messageRoomIds.includes(room.id);
 
     const matchesTab =
       tab === "all" ||
@@ -404,15 +447,25 @@ export default function ChatPage() {
                 </h2>
 
                 <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400">
-                    ⌕
-                  </span>
                   <input
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Search conversations..."
-                    className="w-full rounded-xl border border-stone-200 bg-stone-50 py-3 pl-9 pr-3 text-sm outline-none focus:border-amber-400 focus:bg-white"
+                    placeholder="လူ၊ Group၊ Community၊ စာများ ရှာရန်..."
+                    className="w-full rounded-xl border border-[#B99558]/60 bg-[#F7F1E8] py-3 pl-4 pr-20 text-sm text-[#302326] outline-none transition focus:border-[#861D2B] focus:ring-2 focus:ring-[#B99558]/20"
                   />
+                  {search && (
+                    <button
+                      type="button"
+                      onClick={() => setSearch("")}
+                      className="absolute right-10 top-1/2 -translate-y-1/2 text-stone-400"
+                      aria-label="Clear search"
+                    >
+                      ✕
+                    </button>
+                  )}
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-lg text-[#861D2B]">
+                    🔍
+                  </span>
                 </div>
 
                 <div className="mt-4 flex gap-2 overflow-x-auto pb-1">

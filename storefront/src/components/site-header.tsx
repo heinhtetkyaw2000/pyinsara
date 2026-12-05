@@ -1,18 +1,28 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState } from "react";
 
 export default function SiteHeader() {
+  const pathname = usePathname();
+  const [search, setSearch] = useState("");
+
+  if (pathname !== "/") return null;
+
+  function handleSearch(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    window.location.href = `/?q=${encodeURIComponent(search.trim())}#products`;
+  }
+
   return (
     <header className="sticky top-0 z-40 border-b border-[#B99558] bg-[#302326] shadow-lg">
-      <div className="mx-auto flex max-w-7xl flex-col items-center px-3 pb-3 pt-3 sm:px-5">
-
-        {/* Luxury Logo */}
+      <div className="mx-auto max-w-7xl px-4 pb-4 pt-3 sm:px-6">
         <Link
           href="/"
-          className="flex flex-col items-center justify-center gap-1"
+          className="flex items-center justify-center gap-3 sm:justify-start"
         >
-          <div className="flex h-[76px] w-[76px] items-center justify-center rounded-full border-2 border-[#B99558] bg-[#F7F1E8] p-1 shadow-md">
+          <div className="flex h-[62px] w-[62px] shrink-0 items-center justify-center rounded-full border-2 border-[#B99558] bg-[#F7F1E8] p-1 shadow-md sm:h-[70px] sm:w-[70px]">
             <img
               src="/pyinsara-logo.jpg"
               alt="ထွန်းအမှုန့်စုံ"
@@ -20,42 +30,36 @@ export default function SiteHeader() {
             />
           </div>
 
-          <span className="text-xl font-extrabold tracking-wide text-[#E2C17D]">
-            Pyinsara
-          </span>
-
-          <span className="text-[11px] tracking-widest text-[#F7F1E8]/80">
-            ထွန်းအမှုန့်စုံ
-          </span>
+          <div className="flex flex-col justify-center">
+            <span className="text-2xl font-extrabold tracking-wide text-[#E2C17D] sm:text-3xl">
+              Pyinsara
+            </span>
+            <span className="mt-1 text-xs font-semibold tracking-widest text-[#F7F1E8]/90 sm:text-sm">
+              ထွန်းအမှုန့်စုံ
+            </span>
+          </div>
         </Link>
 
-        {/* Navigation */}
-        <nav className="mt-3 flex w-full items-center justify-center gap-3 border-t border-[#B99558]/40 pt-3">
-          <Link
-            href="/"
-            className="rounded-full border border-[#B99558] bg-[#861D2B] px-5 py-2 text-sm font-bold text-[#F7F1E8] transition hover:bg-[#A52A3A]"
-          >
-            ပင်မ
-          </Link>
+        <form onSubmit={handleSearch} className="mx-auto mt-3 w-full max-w-3xl">
+          <div className="flex items-center gap-3 rounded-full border border-[#B99558] bg-[#F7F1E8] px-4 py-3 shadow-inner">
+            <span className="text-xl text-[#861D2B]">⌕</span>
 
-          <Link
-            href="/cart"
-            aria-label="ဈေးခြင်းတောင်း"
-            className="flex items-center gap-2 rounded-full border border-[#B99558] px-5 py-2 text-sm font-bold text-[#E2C17D] transition hover:bg-[#861D2B]"
-          >
-            <span className="text-lg">🛒</span>
-            ဈေးခြင်းတောင်း
-          </Link>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="ပစ္စည်းများ ရှာဖွေရန်..."
+              className="w-full bg-transparent text-sm text-[#302326] outline-none placeholder:text-[#927F70]"
+            />
 
-          <Link
-            href="/account"
-            aria-label="အကောင့်"
-            className="flex items-center gap-2 rounded-full border border-[#B99558] px-5 py-2 text-sm font-bold text-[#E2C17D] transition hover:bg-[#861D2B]"
-          >
-            <span className="text-lg">👤</span>
-            အကောင့်
-          </Link>
-        </nav>
+            <button
+              type="submit"
+              className="shrink-0 text-xs font-bold text-[#9A713C]"
+            >
+              SEARCH
+            </button>
+          </div>
+        </form>
       </div>
     </header>
   );

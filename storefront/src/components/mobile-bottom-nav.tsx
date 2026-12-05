@@ -5,33 +5,35 @@ import { usePathname } from "next/navigation";
 
 const items = [
   { href: "/", icon: "⌂", label: "ပင်မ" },
-  { href: "/social", icon: "◎", label: "Social" },
-  { href: "/chat", icon: "☏", label: "Chat" },
+  { href: "/chat", icon: "◎", label: "Community" },
   { href: "/wallet", icon: "▤", label: "Wallet" },
   { href: "/dhamma", icon: "✧", label: "သစ္စာဓမ္မ" },
+  { href: "/account", icon: "♙", label: "အကောင့်" },
+  { href: "/cart", icon: "🛒", label: "ဈေးခြင်း" },
 ];
 
 export default function MobileBottomNav() {
   const pathname = usePathname();
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 px-3 pb-[max(8px,env(safe-area-inset-bottom))] pt-2">
-      <div className="mx-auto max-w-lg rounded-[24px] border border-[#e7d7b8] bg-white/95 backdrop-blur-xl shadow-[0_-5px_30px_rgba(76,16,31,0.12)]">
-        <div className="grid grid-cols-5">
+    <nav className="fixed bottom-0 left-0 right-0 z-50 px-1.5 pb-[max(8px,env(safe-area-inset-bottom))] pt-2">
+      <div className="mx-auto max-w-lg rounded-[22px] border border-[#e7d7b8] bg-white/95 backdrop-blur-xl shadow-[0_-5px_30px_rgba(76,16,31,0.12)]">
+        <div className="grid grid-cols-6">
           {items.map((item) => {
             const active =
               item.href === "/"
                 ? pathname === "/"
-                : pathname === item.href || pathname.startsWith(item.href + "/");
+                : pathname === item.href ||
+                  pathname.startsWith(item.href + "/");
 
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className="flex flex-col items-center justify-center gap-1 py-3 min-w-0"
+                className="flex min-w-0 flex-col items-center justify-center gap-1 py-2.5"
               >
                 <span
-                  className={`flex h-9 w-9 items-center justify-center rounded-xl text-xl transition ${
+                  className={`flex h-8 w-8 items-center justify-center rounded-xl text-lg transition ${
                     active
                       ? "bg-[#791e30] text-[#f1d493] shadow-md"
                       : "text-[#947c69]"
@@ -40,14 +42,16 @@ export default function MobileBottomNav() {
                   {item.icon}
                 </span>
                 <span
-                  className={`text-[9px] font-bold whitespace-nowrap ${
-                    active ? "text-[#791e30]" : "text-[#927f70]"
+                  className={`text-[8px] font-bold whitespace-nowrap ${
+                    active
+                      ? "text-[#791e30]"
+                      : "text-[#927f70]"
                   }`}
                 >
                   {item.label}
                 </span>
                 {active && (
-                  <span className="h-1 w-4 rounded-full bg-[#c5a15e]" />
+                  <span className="h-1 w-3 rounded-full bg-[#c5a15e]" />
                 )}
               </Link>
             );

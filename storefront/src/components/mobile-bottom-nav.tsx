@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 
 const items = [
   { href: "/", icon: "⌂", label: "ပင်မ" },
-  { href: "/chat", icon: "◎", label: "Community" },
+  { href: "/community", icon: "◎", label: "Community" },
   { href: "/wallet", icon: "▤", label: "Wallet" },
   { href: "/dhamma", icon: "✧", label: "သစ္စာဓမ္မ" },
   { href: "/account", icon: "♙", label: "အကောင့်" },

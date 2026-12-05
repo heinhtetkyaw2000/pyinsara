@@ -18,25 +18,26 @@ export default function CommunityPage() {
 
   return (
     <main className="min-h-screen bg-[#171316] text-[#F7F1E8]">
-      <header className="sticky top-0 z-40 border-b border-[#B99558]/40 bg-[#171316]/95 px-3 pt-4 backdrop-blur">
-        <h1 className="mb-4 text-center text-xl font-extrabold text-[#E2C17D]">
+      <header className="sticky top-0 z-[100] border-b border-[#B99558]/50 bg-[#171316] px-2 pt-3 shadow-lg">
+        <h1 className="mb-3 text-center text-xl font-extrabold text-[#E2C17D]">
           Pyinsara Community
         </h1>
 
-        <nav className="mx-auto grid max-w-2xl grid-cols-3 gap-2">
+        <nav className="mx-auto grid w-full max-w-2xl grid-cols-3 gap-2 pb-2">
           {tabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`rounded-t-xl border-b-2 px-1 py-3 text-xs font-bold transition sm:text-sm ${
+              aria-pressed={activeTab === tab.id}
+              className={`flex min-h-12 items-center justify-center gap-1 rounded-xl border-b-[3px] px-1 py-3 text-[11px] font-extrabold transition sm:text-sm ${
                 activeTab === tab.id
                   ? "border-[#E2C17D] bg-[#861D2B] text-white"
-                  : "border-transparent bg-white/5 text-white/60"
+                  : "border-transparent bg-white/10 text-white/70"
               }`}
             >
-              <span className="mr-1">{tab.icon}</span>
-              {tab.label}
+              <span>{tab.icon}</span>
+              <span>{tab.label}</span>
             </button>
           ))}
         </nav>

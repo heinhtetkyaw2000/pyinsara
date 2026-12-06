@@ -1,0 +1,365 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
+
+type Customer = {
+  id: string;
+  full_name: string | null;
+  username: string | null;
+  phone: string | null;
+};
+
+type PointAccount = {
+  user_id: string;
+  balance: number;
+  debt_points: number;
+};
+
+type PointTransaction = {
+  id: string;
+  user_id: string;
+  transaction_type: string;
+  points: number;
+  description: string | null;
+  created_at: string;
+};
+
+const formatNumber = (value: number) =>
+  new Intl.NumberFormat("en-US").format(value || 0);
+
+export default function AdminPointsPage() {
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [accounts, setAccounts] = useState<PointAccount[]>([]);
+  const [transactions, setTransactions] = useState<PointTransaction[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [search, setSearch] = useState("");
+  const [points, setPoints] = useState("");
+  const [action, setAction] = useState<"add" | "deduct">("add");
+  const [description, setDescription] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError("");
+
+    const [customerResult, accountResult, historyResult] =
+      await Promise.all([
+        supabase
+          .from("profiles")
+          .select("id,full_name,username,phone")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("customer_points")
+          .select("user_id,balance,debt_points"),
+        supabase
+          .from("point_transactions")
+          .select("id,user_id,transaction_type,points,description,created_at")
+          .order("created_at", { ascending: false })
+          .limit(100),
+      ]);
+
+    if (customerResult.error || accountResult.error || historyResult.error) {
+      setError(
+        customerResult.error?.message ||
+        accountResult.error?.message ||
+        historyResult.error?.message ||
+        "Data ရယူ၍မရပါ"
+      );
+    } else {
+      setCustomers(customerResult.data || []);
+      setAccounts(accountResult.data || []);
+      setTransactions(historyResult.data || []);
+    }
+
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const selectedCustomer = customers.find(
+    (customer) => customer.id === selectedId
+  );
+
+  const selectedAccount = accounts.find(
+    (account) => account.user_id === selectedId
+  );
+
+  const filteredCustomers = customers.filter((customer) => {
+    const keyword = search.trim().toLowerCase();
+    if (!keyword) return true;
+
+    return [
+      customer.full_name,
+      customer.username,
+      customer.phone,
+    ].some((value) => value?.toLowerCase().includes(keyword));
+  });
+
+  const customerName = (userId: string) => {
+    const customer = customers.find((item) => item.id === userId);
+    return customer?.full_name || customer?.username || "အမည်မသိ";
+  };
+
+  const submitAdjustment = async () => {
+    setError("");
+    setMessage("");
+
+    const amount = Number(points);
+
+    if (!selectedId) {
+      setError("ဖောက်သည်တစ်ဦး ရွေးချယ်ပါ");
+      return;
+    }
+
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      setError("Points ကို အပေါင်းကိန်းပြည့် ထည့်ပါ");
+      return;
+    }
+
+    setSaving(true);
+
+    const { data, error: rpcError } = await supabase.rpc(
+      "admin_adjust_customer_points",
+      {
+        p_user_id: selectedId,
+        p_points: amount,
+        p_action: action,
+        p_description: description.trim() || null,
+      }
+    );
+
+    if (rpcError) {
+      setError(rpcError.message);
+    } else {
+      setMessage(
+        `Points ${action === "add" ? "ပေါင်းထည့်" : "နုတ်"} ပြီးပါပြီ။ လက်ကျန် ${formatNumber(data.balance)} Points`
+      );
+      setPoints("");
+      setDescription("");
+      await loadData();
+    }
+
+    setSaving(false);
+  };
+
+  const selectedHistory = selectedId
+    ? transactions.filter((item) => item.user_id === selectedId)
+    : transactions;
+
+  const totalPoints = accounts.reduce(
+    (sum, account) => sum + Number(account.balance || 0),
+    0
+  );
+
+  const totalCustomers = customers.length;
+
+  return (
+    <main className="min-h-screen bg-[#F7F1E8] px-4 py-6 text-[#302326] sm:px-6">
+      <div className="mx-auto max-w-6xl space-y-6">
+        <header>
+          <p className="text-xs font-semibold tracking-[0.25em] text-[#B99558]">
+            PYINSARA ADMIN
+          </p>
+          <h1 className="mt-2 text-2xl font-bold">Customer Points</h1>
+          <p className="mt-1 text-sm text-[#806E68]">
+            ဖောက်သည် Points စီမံခန့်ခွဲမှု
+          </p>
+        </header>
+
+        <section className="grid grid-cols-2 gap-3">
+          <div className="rounded-2xl border border-[#E5D8C8] bg-white p-4">
+            <p className="text-xs text-[#806E68]">ဖောက်သည်စုစုပေါင်း</p>
+            <p className="mt-2 text-2xl font-bold">
+              {formatNumber(totalCustomers)}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-[#E5D8C8] bg-white p-4">
+            <p className="text-xs text-[#806E68]">Points လက်ကျန်စုစုပေါင်း</p>
+            <p className="mt-2 text-2xl font-bold text-[#791E30]">
+              {formatNumber(totalPoints)}
+            </p>
+          </div>
+        </section>
+
+        {error && (
+          <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
+        {message && (
+          <div className="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-700">
+            {message}
+          </div>
+        )}
+
+        <section className="rounded-2xl border border-[#E5D8C8] bg-white p-4 sm:p-5">
+          <h2 className="text-lg font-bold">ဖောက်သည်ရွေးချယ်ရန်</h2>
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="အမည်၊ Username၊ ဖုန်းနံပါတ် ရှာရန်"
+            className="mt-3 w-full rounded-xl border border-[#E5D8C8] bg-[#FFFCF8] px-4 py-3 text-sm outline-none focus:border-[#B99558]"
+          />
+
+          <select
+            value={selectedId}
+            onChange={(event) => setSelectedId(event.target.value)}
+            className="mt-3 w-full rounded-xl border border-[#E5D8C8] bg-white px-4 py-3 text-sm"
+          >
+            <option value="">ဖောက်သည်ရွေးပါ</option>
+            {filteredCustomers.map((customer) => (
+              <option key={customer.id} value={customer.id}>
+                {customer.full_name || customer.username || "အမည်မသိ"}
+                {customer.phone ? ` - ${customer.phone}` : ""}
+              </option>
+            ))}
+          </select>
+
+          {selectedCustomer && (
+            <div className="mt-4 rounded-xl bg-[#F7F1E8] p-4">
+              <p className="font-semibold">
+                {selectedCustomer.full_name || "အမည်မရှိ"}
+              </p>
+              <p className="mt-1 text-sm text-[#806E68]">
+                @{selectedCustomer.username || "username မရှိ"}
+                {selectedCustomer.phone ? ` · ${selectedCustomer.phone}` : ""}
+              </p>
+              <p className="mt-3 text-sm">လက်ရှိ Points</p>
+              <p className="text-2xl font-bold text-[#791E30]">
+                {formatNumber(Number(selectedAccount?.balance || 0))}
+              </p>
+              <p className="mt-1 text-xs text-[#806E68]">
+                အကြွေး Points: {formatNumber(Number(selectedAccount?.debt_points || 0))}
+              </p>
+            </div>
+          )}
+        </section>
+
+        <section className="rounded-2xl border border-[#E5D8C8] bg-white p-4 sm:p-5">
+          <h2 className="text-lg font-bold">Points ပြင်ဆင်ရန်</h2>
+
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setAction("add")}
+              className={`rounded-xl py-3 text-sm font-bold ${
+                action === "add"
+                  ? "bg-[#791E30] text-white"
+                  : "bg-[#F7F1E8] text-[#791E30]"
+              }`}
+            >
+              + Points ထည့်ရန်
+            </button>
+            <button
+              type="button"
+              onClick={() => setAction("deduct")}
+              className={`rounded-xl py-3 text-sm font-bold ${
+                action === "deduct"
+                  ? "bg-[#791E30] text-white"
+                  : "bg-[#F7F1E8] text-[#791E30]"
+              }`}
+            >
+              − Points နုတ်ရန်
+            </button>
+          </div>
+
+          <label className="mt-4 block text-sm font-medium">Points ပမာဏ</label>
+          <input
+            type="number"
+            min="1"
+            step="1"
+            value={points}
+            onChange={(event) => setPoints(event.target.value)}
+            placeholder="ဥပမာ - 100"
+            className="mt-2 w-full rounded-xl border border-[#E5D8C8] px-4 py-3 text-sm"
+          />
+
+          <label className="mt-4 block text-sm font-medium">မှတ်ချက်</label>
+          <input
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            placeholder="ဘာကြောင့် Points ပြင်ဆင်သလဲ"
+            className="mt-2 w-full rounded-xl border border-[#E5D8C8] px-4 py-3 text-sm"
+          />
+
+          <button
+            type="button"
+            onClick={submitAdjustment}
+            disabled={saving || !selectedId}
+            className="mt-4 w-full rounded-xl bg-[#791E30] py-3 font-bold text-white disabled:opacity-50"
+          >
+            {saving ? "လုပ်ဆောင်နေသည်..." : action === "add" ? "Points ထည့်မည်" : "Points နုတ်မည်"}
+          </button>
+        </section>
+
+        <section className="rounded-2xl border border-[#E5D8C8] bg-white p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-bold">Points မှတ်တမ်း</h2>
+            <button
+              type="button"
+              onClick={loadData}
+              disabled={loading}
+              className="rounded-lg border border-[#B99558] px-3 py-2 text-xs font-semibold text-[#791E30]"
+            >
+              ပြန်လည်ရယူရန်
+            </button>
+          </div>
+
+          {selectedId && (
+            <p className="mt-2 text-xs text-[#806E68]">
+              {customerName(selectedId)} ၏ မှတ်တမ်း
+            </p>
+          )}
+
+          {loading ? (
+            <p className="py-8 text-center text-sm text-[#806E68]">
+              Loading...
+            </p>
+          ) : selectedHistory.length === 0 ? (
+            <p className="py-8 text-center text-sm text-[#806E68]">
+              Points မှတ်တမ်း မရှိသေးပါ
+            </p>
+          ) : (
+            <div className="mt-4 space-y-3">
+              {selectedHistory.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-start justify-between gap-3 border-b border-[#F0E8DE] pb-3 last:border-0"
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold">
+                      {customerName(item.user_id)}
+                    </p>
+                    <p className="mt-1 break-words text-xs text-[#806E68]">
+                      {item.description || item.transaction_type}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[#9A8980]">
+                      {new Date(item.created_at).toLocaleString("en-GB")}
+                    </p>
+                  </div>
+                  <p
+                    className={`shrink-0 font-bold ${
+                      Number(item.points) >= 0
+                        ? "text-green-700"
+                        : "text-red-700"
+                    }`}
+                  >
+                    {Number(item.points) > 0 ? "+" : ""}
+                    {formatNumber(Number(item.points))}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+    </main>
+  );
+}

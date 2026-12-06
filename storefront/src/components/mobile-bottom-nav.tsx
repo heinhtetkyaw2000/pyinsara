@@ -15,6 +15,8 @@ const items = [
 export default function MobileBottomNav() {
   const pathname = usePathname();
 
+  if (pathname.startsWith("/admin")) return null;
+
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-50 px-1.5 pb-[max(8px,env(safe-area-inset-bottom))] pt-2">
       <div className="mx-auto max-w-lg rounded-[22px] border border-[#e7d7b8] bg-white/95 backdrop-blur-xl shadow-[0_-5px_30px_rgba(76,16,31,0.12)]">

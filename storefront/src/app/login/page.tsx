@@ -1,162 +1,193 @@
 "use client";
 
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
+const PENDING_KEY = "pyinsara-pending-google-identity";
+
 export default function LoginPage() {
   const router = useRouter();
-  const [mode, setMode] = useState<"login" | "register">("login");
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [username, setUsername] = useState("");
+  const [birthday, setBirthday] = useState("");
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setError("");
-    setMessage("");
+  useEffect(() => {
+    let active = true;
 
-    if (mode === "register" && !name.trim()) {
-      setError("အမည် ဖြည့်ပေးပါ။");
-      return;
+    async function verifyGoogleLogin() {
+      const pending = localStorage.getItem(PENDING_KEY);
+      if (!pending) return;
+
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user) return;
+
+      setLoading(true);
+
+      try {
+        const identity = JSON.parse(pending) as {
+          username: string;
+          birthday: string;
+        };
+
+        const { data: verified, error: verifyError } =
+          await supabase.rpc("verify_my_account_identity", {
+            p_username: identity.username,
+            p_birthday: identity.birthday,
+          });
+
+        if (verifyError) throw verifyError;
+
+        if (verified !== true) {
+          await supabase.auth.signOut();
+          localStorage.removeItem(PENDING_KEY);
+          if (active) {
+            setError("Username နှင့် မွေးနေ့ အချက်အလက် မကိုက်ညီပါ။");
+          }
+          return;
+        }
+
+        const { data: isAdmin, error: adminError } =
+          await supabase.rpc("is_admin");
+
+        if (adminError) throw adminError;
+
+        localStorage.removeItem(PENDING_KEY);
+
+        if (active) {
+          router.replace(isAdmin === true ? "/admin" : "/account");
+          router.refresh();
+        }
+      } catch {
+        await supabase.auth.signOut();
+        localStorage.removeItem(PENDING_KEY);
+        if (active) {
+          setError("အကောင့်စစ်ဆေးရာတွင် အမှားဖြစ်နေပါသည်။ ပြန်ကြိုးစားပါ။");
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
     }
 
-    if (!email.trim() || password.length < 6) {
-      setError("Email ဖြည့်ပြီး Password အနည်းဆုံး ၆ လုံး ထည့်ပါ။");
+    verifyGoogleLogin();
+
+    return () => {
+      active = false;
+    };
+  }, [router]);
+
+  async function signInWithGoogle(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError("");
+
+    const cleanUsername = username.trim();
+
+    if (!cleanUsername || !birthday) {
+      setError("Username နှင့် မွေးနေ့ နှစ်ခုလုံး ဖြည့်ပေးပါ။");
       return;
     }
 
     setLoading(true);
 
-    try {
-      if (mode === "register") {
-        const { data, error } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-          options: { data: { full_name: name.trim() } },
-        });
+    localStorage.setItem(
+      PENDING_KEY,
+      JSON.stringify({
+        username: cleanUsername,
+        birthday,
+      })
+    );
 
-        if (error) throw error;
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${window.location.origin}/login`,
+      },
+    });
 
-        if (data.user && data.session) {
-          await supabase.from("profiles").upsert({
-            id: data.user.id,
-            full_name: name.trim(),
-          });
-          router.push("/account");
-          router.refresh();
-          return;
-        }
-
-        setMessage("အကောင့်ဖွင့်ရန် Email သို့ ပို့ထားသော အတည်ပြုလင့်ခ်ကို နှိပ်ပါ။");
-      } else {
-        const { error } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-
-        if (error) throw error;
-        router.push("/account");
-        router.refresh();
-        return;
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "လုပ်ဆောင်ရာတွင် အမှားဖြစ်နေပါသည်။");
-    } finally {
+    if (error) {
+      localStorage.removeItem(PENDING_KEY);
+      setError("Google Login မအောင်မြင်ပါ။ " + error.message);
       setLoading(false);
     }
   }
 
-  async function forgotPassword() {
-    setError("");
-    setMessage("");
-
-    if (!email.trim()) {
-      setError("Password ပြန်သတ်မှတ်ရန် Email အရင်ဖြည့်ပါ။");
-      return;
-    }
-
-    setLoading(true);
-
-    const { error } = await supabase.auth.resetPasswordForEmail(
-      email.trim(),
-      {
-        redirectTo: `${window.location.origin}/reset-password`,
-      }
-    );
-
-    if (error) {
-      setError("Email ပို့မရပါ။ " + error.message);
-    } else {
-      setMessage("Password ပြန်သတ်မှတ်ရန် လင့်ခ်ကို Email သို့ ပို့ပြီးပါပြီ။ Email ကို စစ်ဆေးပါ။");
-    }
-
-    setLoading(false);
-  }
-
   return (
-    <main className="flex min-h-[75vh] items-center justify-center bg-[#fff8eb] px-4 py-12">
-      <section className="w-full max-w-md overflow-hidden rounded-3xl border border-amber-200 bg-white shadow-xl">
-        <div className="bg-gradient-to-r from-[#78121b] to-[#ad202b] px-6 py-9 text-center text-white">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border-2 border-amber-300 bg-white text-3xl text-[#991b25]">ပ</div>
+    <main className="flex min-h-[80vh] items-center justify-center bg-[#f7f1e8] px-4 py-10">
+      <section className="w-full max-w-md overflow-hidden rounded-3xl border border-[#b99558]/40 bg-white shadow-xl">
+        <div className="bg-gradient-to-br from-[#541522] to-[#791e30] px-6 py-8 text-center text-white">
+          <Image
+            src="/pyinsara-logo.jpg"
+            alt="Pyinsara Logo"
+            width={88}
+            height={88}
+            className="mx-auto rounded-full border-2 border-[#e2c17d] object-cover"
+            priority
+          />
           <h1 className="mt-4 text-3xl font-extrabold">ပဉ္စရာ</h1>
-          <p className="mt-1 text-sm tracking-widest text-amber-200">PYINSARA ONLINE SHOPPING</p>
+          <p className="mt-1 text-xs tracking-[0.2em] text-[#e2c17d]">
+            PYINSARA
+          </p>
         </div>
 
         <div className="p-6 sm:p-8">
-          <div className="mb-6 grid grid-cols-2 rounded-xl bg-amber-50 p-1">
-            <button type="button" onClick={() => { setMode("login"); setError(""); setMessage(""); }} className={`rounded-lg py-3 text-sm font-bold ${mode === "login" ? "bg-[#991b25] text-white shadow" : "text-stone-600"}`}>
-              Login ဝင်ရန်
-            </button>
-            <button type="button" onClick={() => { setMode("register"); setError(""); setMessage(""); }} className={`rounded-lg py-3 text-sm font-bold ${mode === "register" ? "bg-[#991b25] text-white shadow" : "text-stone-600"}`}>
-              အကောင့်ဖွင့်ရန်
-            </button>
-          </div>
-
-          <h2 className="mb-5 text-center text-xl font-extrabold text-[#8f1721]">
-            {mode === "login" ? "မင်္ဂလာပါ" : "အကောင့်အသစ် ဖွင့်ရန်"}
+          <h2 className="text-center text-xl font-extrabold text-[#791e30]">
+            အကောင့်ဝင်ရန်
           </h2>
+          <p className="mb-6 mt-2 text-center text-sm text-stone-500">
+            Admin နှင့် Customer နှစ်မျိုးလုံး ဤနေရာမှ ဝင်နိုင်ပါသည်။
+          </p>
 
-          <form onSubmit={submit} className="space-y-4">
-            {mode === "register" && (
-              <label className="block text-sm font-bold text-stone-700">
-                အမည်
-                <input className="mt-2" value={name} onChange={e => setName(e.target.value)} placeholder="အမည် ဖြည့်ပါ" autoComplete="name" />
-              </label>
-            )}
-
+          <form onSubmit={signInWithGoogle} className="space-y-4">
             <label className="block text-sm font-bold text-stone-700">
-              Email
-              <input className="mt-2" type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="example@email.com" autoComplete="email" required />
+              Username
+              <input
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="သင့် Username"
+                autoComplete="username"
+                required
+                className="mt-2 w-full rounded-xl border border-stone-300 px-4 py-3 outline-none focus:border-[#b99558] focus:ring-2 focus:ring-[#b99558]/20"
+              />
             </label>
 
             <label className="block text-sm font-bold text-stone-700">
-              Password
-              <input className="mt-2" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="အနည်းဆုံး ၆ လုံး" autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={6} required />
+              မွေးနေ့
+              <input
+                type="date"
+                value={birthday}
+                onChange={(e) => setBirthday(e.target.value)}
+                required
+                className="mt-2 w-full rounded-xl border border-stone-300 px-4 py-3 outline-none focus:border-[#b99558] focus:ring-2 focus:ring-[#b99558]/20"
+              />
             </label>
 
-            {mode === "login" && (
-              <div className="text-right">
-                <button type="button" onClick={forgotPassword} disabled={loading} className="text-sm font-bold text-[#991b25] underline">
-                  Password မေ့နေပါသလား?
-                </button>
-              </div>
+            {error && (
+              <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">
+                {error}
+              </p>
             )}
 
-            {error && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-            {message && <p className="rounded-xl bg-green-50 p-3 text-sm text-green-700">{message}</p>}
-
-            <button type="submit" disabled={loading} className="w-full rounded-xl bg-[#991b25] py-4 font-extrabold text-white shadow-md transition hover:bg-[#74121b] disabled:opacity-50">
-              {loading ? "ခဏစောင့်ပါ..." : mode === "login" ? "Login ဝင်မည်" : "အကောင့်ဖွင့်မည်"}
+            <button
+              type="submit"
+              disabled={loading}
+              className="flex w-full items-center justify-center gap-3 rounded-xl border border-[#b99558] bg-[#791e30] px-4 py-4 font-bold text-white shadow-md transition hover:bg-[#541522] disabled:opacity-50"
+            >
+              {loading ? "စစ်ဆေးနေပါသည်..." : "Google ဖြင့် Login ဝင်မည်"}
             </button>
           </form>
 
+          <p className="mt-5 text-center text-xs leading-6 text-stone-500">
+            Google Login အောင်မြင်ပြီးနောက် Username နှင့် မွေးနေ့ကို စစ်ဆေးပါမည်။
+            Admin ခွင့်ပြုချက်ရှိသူသာ Admin Dashboard ဝင်နိုင်ပါသည်။
+          </p>
+
           <div className="mt-6 border-t border-amber-100 pt-5 text-center">
-            <Link href="/" className="text-sm font-semibold text-[#991b25]">← ပင်မစာမျက်နှာသို့ ပြန်သွားရန်</Link>
+            <Link href="/" className="text-sm font-semibold text-[#791e30]">
+              ← ပင်မစာမျက်နှာသို့ ပြန်သွားရန်
+            </Link>
           </div>
         </div>
       </section>

@@ -8,6 +8,10 @@ import { supabase } from "@/lib/supabase";
 
 const PENDING_KEY = "pyinsara-pending-google-identity";
 
+type PendingLogin =
+  | { mode: "admin" }
+  | { mode: "customer"; username: string; birthday: string };
+
 export default function LoginPage() {
   const router = useRouter();
   const [username, setUsername] = useState("");
@@ -19,24 +23,46 @@ export default function LoginPage() {
     let active = true;
 
     async function verifyGoogleLogin() {
-      const pending = localStorage.getItem(PENDING_KEY);
-      if (!pending) return;
-
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.user) return;
+
+      const pendingText = localStorage.getItem(PENDING_KEY);
+      if (!pendingText) return;
 
       setLoading(true);
 
       try {
-        const identity = JSON.parse(pending) as {
-          username: string;
-          birthday: string;
-        };
+        const pending = JSON.parse(pendingText) as PendingLogin;
+
+        // Admin ကို Username / မွေးနေ့ မစစ်ဘဲ အရင်စစ်မည်
+        const { data: isAdmin, error: adminError } =
+          await supabase.rpc("is_admin");
+
+        if (adminError) throw adminError;
+
+        if (isAdmin === true) {
+          localStorage.removeItem(PENDING_KEY);
+          if (active) {
+            router.replace("/admin");
+            router.refresh();
+          }
+          return;
+        }
+
+        // Admin မဟုတ်ပါက Customer အချက်အလက် စစ်မည်
+        if (pending.mode !== "customer") {
+          await supabase.auth.signOut();
+          localStorage.removeItem(PENDING_KEY);
+          if (active) {
+            setError("ဤ Google အကောင့်တွင် Admin ခွင့်ပြုချက် မရှိပါ။");
+          }
+          return;
+        }
 
         const { data: verified, error: verifyError } =
           await supabase.rpc("verify_my_account_identity", {
-            p_username: identity.username,
-            p_birthday: identity.birthday,
+            p_username: pending.username,
+            p_birthday: pending.birthday,
           });
 
         if (verifyError) throw verifyError;
@@ -50,15 +76,10 @@ export default function LoginPage() {
           return;
         }
 
-        const { data: isAdmin, error: adminError } =
-          await supabase.rpc("is_admin");
-
-        if (adminError) throw adminError;
-
         localStorage.removeItem(PENDING_KEY);
 
         if (active) {
-          router.replace(isAdmin === true ? "/admin" : "/account");
+          router.replace("/account");
           router.refresh();
         }
       } catch {
@@ -79,9 +100,28 @@ export default function LoginPage() {
     };
   }, [router]);
 
-  async function signInWithGoogle(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function startGoogleLogin(pending: PendingLogin) {
     setError("");
+    setLoading(true);
+
+    localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+
+    const { error: oauthError } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: `${window.location.origin}/login`,
+      },
+    });
+
+    if (oauthError) {
+      localStorage.removeItem(PENDING_KEY);
+      setError("Google Login မအောင်မြင်ပါ။ " + oauthError.message);
+      setLoading(false);
+    }
+  }
+
+  async function customerLogin(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
 
     const cleanUsername = username.trim();
 
@@ -90,28 +130,15 @@ export default function LoginPage() {
       return;
     }
 
-    setLoading(true);
-
-    localStorage.setItem(
-      PENDING_KEY,
-      JSON.stringify({
-        username: cleanUsername,
-        birthday,
-      })
-    );
-
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/login`,
-      },
+    await startGoogleLogin({
+      mode: "customer",
+      username: cleanUsername,
+      birthday,
     });
+  }
 
-    if (error) {
-      localStorage.removeItem(PENDING_KEY);
-      setError("Google Login မအောင်မြင်ပါ။ " + error.message);
-      setLoading(false);
-    }
+  async function adminLogin() {
+    await startGoogleLogin({ mode: "admin" });
   }
 
   return (
@@ -132,15 +159,19 @@ export default function LoginPage() {
           </p>
         </div>
 
-        <div className="p-6 sm:p-8">
-          <h2 className="text-center text-xl font-extrabold text-[#791e30]">
-            အကောင့်ဝင်ရန်
-          </h2>
-          <p className="mb-6 mt-2 text-center text-sm text-stone-500">
-            Admin နှင့် Customer နှစ်မျိုးလုံး ဤနေရာမှ ဝင်နိုင်ပါသည်။
-          </p>
+        <div className="space-y-6 p-6 sm:p-8">
+          <div>
+            <h2 className="text-center text-xl font-extrabold text-[#791e30]">
+              အကောင့်ဝင်ရန်
+            </h2>
+            <p className="mt-2 text-center text-sm text-stone-500">
+              Admin နှင့် Customer ဝင်ရောက်မှုကို သီးခြားစစ်ဆေးပါမည်။
+            </p>
+          </div>
 
-          <form onSubmit={signInWithGoogle} className="space-y-4">
+          <form onSubmit={customerLogin} className="space-y-4">
+            <p className="font-bold text-[#791e30]">Customer Login</p>
+
             <label className="block text-sm font-bold text-stone-700">
               Username
               <input
@@ -164,27 +195,37 @@ export default function LoginPage() {
               />
             </label>
 
-            {error && (
-              <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">
-                {error}
-              </p>
-            )}
-
             <button
               type="submit"
               disabled={loading}
-              className="flex w-full items-center justify-center gap-3 rounded-xl border border-[#b99558] bg-[#791e30] px-4 py-4 font-bold text-white shadow-md transition hover:bg-[#541522] disabled:opacity-50"
+              className="w-full rounded-xl border border-[#b99558] bg-[#791e30] px-4 py-3 font-bold text-white shadow-md transition hover:bg-[#541522] disabled:opacity-50"
             >
-              {loading ? "စစ်ဆေးနေပါသည်..." : "Google ဖြင့် Login ဝင်မည်"}
+              {loading ? "စစ်ဆေးနေပါသည်..." : "Customer - Google Login"}
             </button>
           </form>
 
-          <p className="mt-5 text-center text-xs leading-6 text-stone-500">
-            Google Login အောင်မြင်ပြီးနောက် Username နှင့် မွေးနေ့ကို စစ်ဆေးပါမည်။
-            Admin ခွင့်ပြုချက်ရှိသူသာ Admin Dashboard ဝင်နိုင်ပါသည်။
-          </p>
+          <div className="border-t border-amber-100 pt-5">
+            <p className="mb-3 font-bold text-[#791e30]">Admin Login</p>
+            <button
+              type="button"
+              onClick={adminLogin}
+              disabled={loading}
+              className="w-full rounded-xl border border-[#b99558] bg-white px-4 py-3 font-bold text-[#791e30] transition hover:bg-[#f7f1e8] disabled:opacity-50"
+            >
+              {loading ? "ဝင်ရောက်နေပါသည်..." : "Admin - Google Login"}
+            </button>
+            <p className="mt-2 text-xs text-stone-500">
+              Admin အတွက် Username နှင့် မွေးနေ့ ဖြည့်ရန် မလိုပါ။
+            </p>
+          </div>
 
-          <div className="mt-6 border-t border-amber-100 pt-5 text-center">
+          {error && (
+            <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">
+              {error}
+            </p>
+          )}
+
+          <div className="border-t border-amber-100 pt-5 text-center">
             <Link href="/" className="text-sm font-semibold text-[#791e30]">
               ← ပင်မစာမျက်နှာသို့ ပြန်သွားရန်
             </Link>

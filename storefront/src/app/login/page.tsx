@@ -1,227 +1,76 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
-const PENDING_KEY = "pyinsara-pending-google-identity";
-
-type PendingLogin =
-  | { mode: "admin" }
-  | { mode: "customer"; username: string; birthday: string };
-
 export default function LoginPage() {
   const router = useRouter();
-
-  const [identifier, setIdentifier] = useState("");
-  const [password, setPassword] = useState("");
-  const [email, setEmail] = useState("");
-  const [username, setUsername] = useState("");
-  const [birthday, setBirthday] = useState("");
-
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
 
   useEffect(() => {
     let active = true;
 
-    async function verifyGoogleLogin() {
-      const { data: { session } } = await supabase.auth.getSession();
+    async function checkLogin() {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
       if (!session?.user) return;
 
-      const pendingText = localStorage.getItem(PENDING_KEY);
-      if (!pendingText) return;
-
-      setLoading(true);
+      if (active) setLoading(true);
 
       try {
-        const pending = JSON.parse(pendingText) as PendingLogin;
-
         const { data: isAdmin, error: adminError } =
           await supabase.rpc("is_admin");
 
         if (adminError) throw adminError;
 
-        if (isAdmin === true) {
-          localStorage.removeItem(PENDING_KEY);
-          if (active) {
-            router.replace("/admin");
-            router.refresh();
-          }
-          return;
-        }
+        if (!active) return;
 
-        if (pending.mode !== "customer") {
-          await supabase.auth.signOut();
-          localStorage.removeItem(PENDING_KEY);
-          if (active) {
-            setError("ဤ Google အကောင့်တွင် Admin ခွင့်ပြုချက် မရှိပါ။");
-          }
-          return;
-        }
-
-        const { data: verified, error: verifyError } =
-          await supabase.rpc("verify_my_account_identity", {
-            p_username: pending.username,
-            p_birthday: pending.birthday,
-          });
-
-        if (verifyError) throw verifyError;
-
-        if (verified !== true) {
-          await supabase.auth.signOut();
-          localStorage.removeItem(PENDING_KEY);
-          if (active) {
-            setError("Username နှင့် မွေးနေ့ အချက်အလက် မကိုက်ညီပါ။");
-          }
-          return;
-        }
-
-        localStorage.removeItem(PENDING_KEY);
-
-        if (active) {
-          router.replace("/account");
-          router.refresh();
-        }
+        router.replace(isAdmin === true ? "/admin" : "/account");
+        router.refresh();
       } catch {
         await supabase.auth.signOut();
-        localStorage.removeItem(PENDING_KEY);
+
         if (active) {
           setError("အကောင့်စစ်ဆေးရာတွင် အမှားဖြစ်နေပါသည်။");
+          setLoading(false);
         }
-      } finally {
-        if (active) setLoading(false);
       }
     }
 
-    verifyGoogleLogin();
+    checkLogin();
 
     return () => {
       active = false;
     };
   }, [router]);
 
-  async function customerPasswordLogin(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function googleLogin() {
     setError("");
-    setMessage("");
     setLoading(true);
 
-    try {
-      const response = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          identifier: identifier.trim(),
-          password,
-        }),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || "Login မအောင်မြင်ပါ။");
-      }
-
-      const { error: sessionError } = await supabase.auth.setSession({
-        access_token: result.session.access_token,
-        refresh_token: result.session.refresh_token,
-      });
-
-      if (sessionError) throw sessionError;
-
-      const { data: isAdmin, error: adminError } =
-        await supabase.rpc("is_admin");
-
-      if (adminError) throw adminError;
-
-      router.replace(isAdmin === true ? "/admin" : "/account");
-      router.refresh();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Login ပြုလုပ်မရပါ။"
-      );
-      setLoading(false);
-    }
-  }
-
-  async function startGoogleLogin(pending: PendingLogin) {
-    setError("");
-    setMessage("");
-    setLoading(true);
-
-    localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
-
-    const { error: oauthError } = await supabase.auth.signInWithOAuth({
+    const { error: loginError } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
         redirectTo: `${window.location.origin}/login`,
       },
     });
 
-    if (oauthError) {
-      localStorage.removeItem(PENDING_KEY);
-      setError("Google Login မအောင်မြင်ပါ။ " + oauthError.message);
+    if (loginError) {
+      setError("Google Login မအောင်မြင်ပါ။ " + loginError.message);
       setLoading(false);
     }
   }
 
-  async function customerGoogleLogin(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-
-    if (!username.trim() || !birthday) {
-      setError("Username နှင့် မွေးနေ့ ဖြည့်ပေးပါ။");
-      return;
-    }
-
-    await startGoogleLogin({
-      mode: "customer",
-      username: username.trim(),
-      birthday,
-    });
-  }
-
-  async function adminLogin() {
-    await startGoogleLogin({ mode: "admin" });
-  }
-
-  async function forgotPassword() {
-    setError("");
-    setMessage("");
-
-    const cleanEmail = email.trim().toLowerCase();
-
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setError("Password ပြန်သတ်မှတ်ရန် Email မှန်ကန်စွာ ဖြည့်ပါ။");
-      return;
-    }
-
-    setLoading(true);
-
-    const { error: resetError } =
-      await supabase.auth.resetPasswordForEmail(cleanEmail, {
-        redirectTo: `${window.location.origin}/reset-password`,
-      });
-
-    if (resetError) {
-      setError("Reset Email ပို့မရပါ။ " + resetError.message);
-    } else {
-      setMessage("Email ထဲသို့ Password ပြန်သတ်မှတ်ရန် Link ပို့ပေးလိုက်ပါပြီ။");
-    }
-
-    setLoading(false);
-  }
-
-  const inputClass =
-    "mt-2 w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-stone-800 outline-none focus:border-[#b99558] focus:ring-2 focus:ring-[#b99558]/20";
-
   return (
     <main className="flex min-h-[80vh] items-center justify-center bg-[#f7f1e8] px-4 py-10">
       <section className="w-full max-w-md overflow-hidden rounded-3xl border border-[#b99558]/40 bg-white shadow-xl">
-        <div className="bg-gradient-to-br from-[#541522] to-[#791e30] px-6 py-8 text-center text-white">
+        <div className="bg-gradient-to-br from-[#541522] to-[#791e30] px-6 py-9 text-center text-white">
           <Image
             src="/pyinsara-logo.jpg"
             alt="Pyinsara Logo"
@@ -230,122 +79,48 @@ export default function LoginPage() {
             className="mx-auto rounded-full border-2 border-[#e2c17d] object-cover"
             priority
           />
+
           <h1 className="mt-4 text-3xl font-extrabold">ပဉ္စရာ</h1>
+
           <p className="mt-1 text-xs tracking-[0.2em] text-[#e2c17d]">
             PYINSARA
+          </p>
+
+          <p className="mt-3 text-sm text-white/90">
+            ထွန်းအမှုန့်စုံမှ ကြိုဆိုပါတယ်
           </p>
         </div>
 
         <div className="space-y-6 p-6 sm:p-8">
-          <h2 className="text-center text-xl font-extrabold text-[#791e30]">
-            အကောင့်ဝင်ရန်
-          </h2>
+          <div className="text-center">
+            <h2 className="text-xl font-extrabold text-[#791e30]">
+              အကောင့်ဝင်ရန်
+            </h2>
 
-          <form onSubmit={customerPasswordLogin} className="space-y-4">
-            <p className="font-bold text-[#791e30]">
-              Customer - Password Login
+            <p className="mt-2 text-sm text-stone-500">
+              Google အကောင့်ဖြင့် လုံခြုံစွာ ဝင်ရောက်နိုင်ပါသည်။
             </p>
-
-            <label className="block text-sm font-bold text-stone-700">
-              ဖုန်းနံပါတ် သို့မဟုတ် Username
-              <input
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="ဖုန်းနံပါတ် / Username"
-                autoComplete="username"
-                required
-                className={inputClass}
-              />
-            </label>
-
-            <label className="block text-sm font-bold text-stone-700">
-              Password
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password"
-                autoComplete="current-password"
-                required
-                className={inputClass}
-              />
-            </label>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full rounded-xl bg-[#791e30] px-4 py-3 font-bold text-white shadow-md hover:bg-[#541522] disabled:opacity-50"
-            >
-              {loading ? "ဝင်ရောက်နေပါသည်..." : "Login ဝင်မည်"}
-            </button>
-          </form>
-
-          <div className="border-t border-amber-100 pt-5">
-            <p className="mb-3 font-bold text-[#791e30]">
-              Customer - Google Login
-            </p>
-
-            <form onSubmit={customerGoogleLogin} className="space-y-3">
-              <input
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="Username"
-                required
-                className={inputClass}
-              />
-
-              <input
-                type="date"
-                value={birthday}
-                onChange={(e) => setBirthday(e.target.value)}
-                required
-                className={inputClass}
-              />
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full rounded-xl border border-[#b99558] bg-white px-4 py-3 font-bold text-[#791e30] hover:bg-[#f7f1e8] disabled:opacity-50"
-              >
-                Google Login
-              </button>
-            </form>
           </div>
 
-          <div className="border-t border-amber-100 pt-5">
-            <p className="mb-3 font-bold text-[#791e30]">Admin Login</p>
-            <button
-              type="button"
-              onClick={adminLogin}
-              disabled={loading}
-              className="w-full rounded-xl border border-[#b99558] bg-white px-4 py-3 font-bold text-[#791e30] hover:bg-[#f7f1e8] disabled:opacity-50"
+          <button
+            type="button"
+            onClick={googleLogin}
+            disabled={loading}
+            className="flex w-full items-center justify-center gap-3 rounded-xl border border-[#b99558] bg-white px-4 py-4 font-bold text-[#791e30] shadow-sm transition hover:bg-[#f7f1e8] disabled:opacity-50"
+          >
+            <svg
+              viewBox="0 0 48 48"
+              className="h-6 w-6"
+              aria-hidden="true"
             >
-              Admin - Google Login
-            </button>
-          </div>
+              <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z" />
+              <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.72 7.18l7.62 5.91c4.45-4.11 7.14-10.17 7.14-17.56Z" />
+              <path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.87.93 7.52 2.56 10.78l7.97-6.19Z" />
+              <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.89l-7.62-5.91c-2.12 1.42-4.83 2.27-8.29 2.27-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z" />
+            </svg>
 
-          <div className="space-y-3 border-t border-amber-100 pt-5">
-            <p className="text-sm font-bold text-[#791e30]">
-              Password မေ့သွားပါသလား။
-            </p>
-
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="အကောင့်ဖွင့်ထားသော Email"
-              className={inputClass}
-            />
-
-            <button
-              type="button"
-              onClick={forgotPassword}
-              disabled={loading}
-              className="w-full rounded-xl border border-[#b99558] px-4 py-3 font-bold text-[#791e30] hover:bg-[#f7f1e8] disabled:opacity-50"
-            >
-              {loading ? "လုပ်ဆောင်နေပါသည်..." : "Password ပြန်သတ်မှတ်ရန် Email ပို့မည်"}
-            </button>
-          </div>
+            {loading ? "ဝင်ရောက်နေပါသည်..." : "Google ဖြင့် ဝင်မည်"}
+          </button>
 
           {error && (
             <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">
@@ -353,21 +128,16 @@ export default function LoginPage() {
             </p>
           )}
 
-          {message && (
-            <p className="rounded-xl bg-green-50 p-3 text-sm text-green-700">
-              {message}
-            </p>
-          )}
+          <p className="text-center text-xs leading-6 text-stone-500">
+            Customer နှင့် Admin နှစ်မျိုးလုံး Google ဖြင့် ဝင်ရောက်နိုင်ပါသည်။
+            Admin ခွင့်ပြုထားသော အကောင့်များသာ Admin Dashboard ကို ဝင်နိုင်ပါသည်။
+          </p>
 
           <div className="border-t border-amber-100 pt-5 text-center">
-            <p className="mb-4 text-sm text-stone-600">
-              အကောင့်မရှိသေးပါသလား။{" "}
-              <Link href="/signup" className="font-bold text-[#791e30]">
-                အကောင့်အသစ်ဖွင့်ရန်
-              </Link>
-            </p>
-
-            <Link href="/" className="text-sm font-semibold text-[#791e30]">
+            <Link
+              href="/"
+              className="text-sm font-semibold text-[#791e30]"
+            >
               ← ပင်မစာမျက်နှာသို့ ပြန်သွားရန်
             </Link>
           </div>

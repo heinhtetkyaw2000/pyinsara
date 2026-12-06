@@ -14,10 +14,16 @@ type PendingLogin =
 
 export default function LoginPage() {
   const router = useRouter();
+
+  const [identifier, setIdentifier] = useState("");
+  const [password, setPassword] = useState("");
+  const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [birthday, setBirthday] = useState("");
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -34,7 +40,6 @@ export default function LoginPage() {
       try {
         const pending = JSON.parse(pendingText) as PendingLogin;
 
-        // Admin ကို Username / မွေးနေ့ မစစ်ဘဲ အရင်စစ်မည်
         const { data: isAdmin, error: adminError } =
           await supabase.rpc("is_admin");
 
@@ -49,7 +54,6 @@ export default function LoginPage() {
           return;
         }
 
-        // Admin မဟုတ်ပါက Customer အချက်အလက် စစ်မည်
         if (pending.mode !== "customer") {
           await supabase.auth.signOut();
           localStorage.removeItem(PENDING_KEY);
@@ -86,7 +90,7 @@ export default function LoginPage() {
         await supabase.auth.signOut();
         localStorage.removeItem(PENDING_KEY);
         if (active) {
-          setError("အကောင့်စစ်ဆေးရာတွင် အမှားဖြစ်နေပါသည်။ ပြန်ကြိုးစားပါ။");
+          setError("အကောင့်စစ်ဆေးရာတွင် အမှားဖြစ်နေပါသည်။");
         }
       } finally {
         if (active) setLoading(false);
@@ -100,8 +104,53 @@ export default function LoginPage() {
     };
   }, [router]);
 
+  async function customerPasswordLogin(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError("");
+    setMessage("");
+    setLoading(true);
+
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          identifier: identifier.trim(),
+          password,
+        }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error || "Login မအောင်မြင်ပါ။");
+      }
+
+      const { error: sessionError } = await supabase.auth.setSession({
+        access_token: result.session.access_token,
+        refresh_token: result.session.refresh_token,
+      });
+
+      if (sessionError) throw sessionError;
+
+      const { data: isAdmin, error: adminError } =
+        await supabase.rpc("is_admin");
+
+      if (adminError) throw adminError;
+
+      router.replace(isAdmin === true ? "/admin" : "/account");
+      router.refresh();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Login ပြုလုပ်မရပါ။"
+      );
+      setLoading(false);
+    }
+  }
+
   async function startGoogleLogin(pending: PendingLogin) {
     setError("");
+    setMessage("");
     setLoading(true);
 
     localStorage.setItem(PENDING_KEY, JSON.stringify(pending));
@@ -120,19 +169,17 @@ export default function LoginPage() {
     }
   }
 
-  async function customerLogin(e: FormEvent<HTMLFormElement>) {
+  async function customerGoogleLogin(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
-    const cleanUsername = username.trim();
-
-    if (!cleanUsername || !birthday) {
-      setError("Username နှင့် မွေးနေ့ နှစ်ခုလုံး ဖြည့်ပေးပါ။");
+    if (!username.trim() || !birthday) {
+      setError("Username နှင့် မွေးနေ့ ဖြည့်ပေးပါ။");
       return;
     }
 
     await startGoogleLogin({
       mode: "customer",
-      username: cleanUsername,
+      username: username.trim(),
       birthday,
     });
   }
@@ -140,6 +187,36 @@ export default function LoginPage() {
   async function adminLogin() {
     await startGoogleLogin({ mode: "admin" });
   }
+
+  async function forgotPassword() {
+    setError("");
+    setMessage("");
+
+    const cleanEmail = email.trim().toLowerCase();
+
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError("Password ပြန်သတ်မှတ်ရန် Email မှန်ကန်စွာ ဖြည့်ပါ။");
+      return;
+    }
+
+    setLoading(true);
+
+    const { error: resetError } =
+      await supabase.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+
+    if (resetError) {
+      setError("Reset Email ပို့မရပါ။ " + resetError.message);
+    } else {
+      setMessage("Email ထဲသို့ Password ပြန်သတ်မှတ်ရန် Link ပို့ပေးလိုက်ပါပြီ။");
+    }
+
+    setLoading(false);
+  }
+
+  const inputClass =
+    "mt-2 w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-stone-800 outline-none focus:border-[#b99558] focus:ring-2 focus:ring-[#b99558]/20";
 
   return (
     <main className="flex min-h-[80vh] items-center justify-center bg-[#f7f1e8] px-4 py-10">
@@ -160,49 +237,80 @@ export default function LoginPage() {
         </div>
 
         <div className="space-y-6 p-6 sm:p-8">
-          <div>
-            <h2 className="text-center text-xl font-extrabold text-[#791e30]">
-              အကောင့်ဝင်ရန်
-            </h2>
-            <p className="mt-2 text-center text-sm text-stone-500">
-              Admin နှင့် Customer ဝင်ရောက်မှုကို သီးခြားစစ်ဆေးပါမည်။
-            </p>
-          </div>
+          <h2 className="text-center text-xl font-extrabold text-[#791e30]">
+            အကောင့်ဝင်ရန်
+          </h2>
 
-          <form onSubmit={customerLogin} className="space-y-4">
-            <p className="font-bold text-[#791e30]">Customer Login</p>
+          <form onSubmit={customerPasswordLogin} className="space-y-4">
+            <p className="font-bold text-[#791e30]">
+              Customer - Password Login
+            </p>
 
             <label className="block text-sm font-bold text-stone-700">
-              Username
+              ဖုန်းနံပါတ် သို့မဟုတ် Username
               <input
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="သင့် Username"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder="ဖုန်းနံပါတ် / Username"
                 autoComplete="username"
                 required
-                className="mt-2 w-full rounded-xl border border-stone-300 px-4 py-3 outline-none focus:border-[#b99558] focus:ring-2 focus:ring-[#b99558]/20"
+                className={inputClass}
               />
             </label>
 
             <label className="block text-sm font-bold text-stone-700">
-              မွေးနေ့
+              Password
               <input
-                type="date"
-                value={birthday}
-                onChange={(e) => setBirthday(e.target.value)}
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Password"
+                autoComplete="current-password"
                 required
-                className="mt-2 w-full rounded-xl border border-stone-300 px-4 py-3 outline-none focus:border-[#b99558] focus:ring-2 focus:ring-[#b99558]/20"
+                className={inputClass}
               />
             </label>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full rounded-xl border border-[#b99558] bg-[#791e30] px-4 py-3 font-bold text-white shadow-md transition hover:bg-[#541522] disabled:opacity-50"
+              className="w-full rounded-xl bg-[#791e30] px-4 py-3 font-bold text-white shadow-md hover:bg-[#541522] disabled:opacity-50"
             >
-              {loading ? "စစ်ဆေးနေပါသည်..." : "Customer - Google Login"}
+              {loading ? "ဝင်ရောက်နေပါသည်..." : "Login ဝင်မည်"}
             </button>
           </form>
+
+          <div className="border-t border-amber-100 pt-5">
+            <p className="mb-3 font-bold text-[#791e30]">
+              Customer - Google Login
+            </p>
+
+            <form onSubmit={customerGoogleLogin} className="space-y-3">
+              <input
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="Username"
+                required
+                className={inputClass}
+              />
+
+              <input
+                type="date"
+                value={birthday}
+                onChange={(e) => setBirthday(e.target.value)}
+                required
+                className={inputClass}
+              />
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full rounded-xl border border-[#b99558] bg-white px-4 py-3 font-bold text-[#791e30] hover:bg-[#f7f1e8] disabled:opacity-50"
+              >
+                Google Login
+              </button>
+            </form>
+          </div>
 
           <div className="border-t border-amber-100 pt-5">
             <p className="mb-3 font-bold text-[#791e30]">Admin Login</p>
@@ -210,13 +318,33 @@ export default function LoginPage() {
               type="button"
               onClick={adminLogin}
               disabled={loading}
-              className="w-full rounded-xl border border-[#b99558] bg-white px-4 py-3 font-bold text-[#791e30] transition hover:bg-[#f7f1e8] disabled:opacity-50"
+              className="w-full rounded-xl border border-[#b99558] bg-white px-4 py-3 font-bold text-[#791e30] hover:bg-[#f7f1e8] disabled:opacity-50"
             >
-              {loading ? "ဝင်ရောက်နေပါသည်..." : "Admin - Google Login"}
+              Admin - Google Login
             </button>
-            <p className="mt-2 text-xs text-stone-500">
-              Admin အတွက် Username နှင့် မွေးနေ့ ဖြည့်ရန် မလိုပါ။
+          </div>
+
+          <div className="space-y-3 border-t border-amber-100 pt-5">
+            <p className="text-sm font-bold text-[#791e30]">
+              Password မေ့သွားပါသလား။
             </p>
+
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="အကောင့်ဖွင့်ထားသော Email"
+              className={inputClass}
+            />
+
+            <button
+              type="button"
+              onClick={forgotPassword}
+              disabled={loading}
+              className="w-full rounded-xl border border-[#b99558] px-4 py-3 font-bold text-[#791e30] hover:bg-[#f7f1e8] disabled:opacity-50"
+            >
+              {loading ? "လုပ်ဆောင်နေပါသည်..." : "Password ပြန်သတ်မှတ်ရန် Email ပို့မည်"}
+            </button>
           </div>
 
           {error && (
@@ -225,7 +353,20 @@ export default function LoginPage() {
             </p>
           )}
 
+          {message && (
+            <p className="rounded-xl bg-green-50 p-3 text-sm text-green-700">
+              {message}
+            </p>
+          )}
+
           <div className="border-t border-amber-100 pt-5 text-center">
+            <p className="mb-4 text-sm text-stone-600">
+              အကောင့်မရှိသေးပါသလား။{" "}
+              <Link href="/signup" className="font-bold text-[#791e30]">
+                အကောင့်အသစ်ဖွင့်ရန်
+              </Link>
+            </p>
+
             <Link href="/" className="text-sm font-semibold text-[#791e30]">
               ← ပင်မစာမျက်နှာသို့ ပြန်သွားရန်
             </Link>

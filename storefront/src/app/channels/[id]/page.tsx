@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import PostReactions from "@/components/channels/post-reactions";
 
@@ -18,425 +18,429 @@ type Post = {
   id: string;
   channel_id: string;
   author_id: string;
-  content: string | null;
   post_type: string;
+  content: string | null;
   media_path: string | null;
-  media_mime: string | null;
-  media_name: string | null;
-  views_count: number;
-  is_pinned: boolean;
   created_at: string;
-  media_url?: string;
+  is_pinned: boolean;
+  views_count: number;
 };
 
 export default function ChannelDetailPage() {
   const params = useParams();
-  const router = useRouter();
-  const channelId = String(params.id);
+  const id = String(params.id);
 
-  const [userId, setUserId] = useState("");
   const [channel, setChannel] = useState<Channel | null>(null);
   const [posts, setPosts] = useState<Post[]>([]);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [joined, setJoined] = useState(false);
-  const [content, setContent] = useState("");
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState("");
+  const [userId, setUserId] = useState("");
+  const [role, setRole] = useState("");
+  const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
-  const [sending, setSending] = useState(false);
+  const [content, setContent] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [isSubscribed, setIsSubscribed] = useState(false);
+  const [subscriberCount, setSubscriberCount] = useState(0);
+  const [membershipBusy, setMembershipBusy] = useState(false);
+
+  const isAdmin = role === "owner" || role === "admin";
+  const recordedViews = useRef(new Set<string>());
 
   const load = useCallback(async () => {
-    const { data: auth } = await supabase.auth.getUser();
-    if (!auth.user) {
-      router.push("/login");
-      return;
-    }
+    const { data: { user } } = await supabase.auth.getUser();
+    setUserId(user?.id || "");
 
-    const uid = auth.user.id;
-    setUserId(uid);
-
-    const { data: channelData, error: channelError } = await supabase
+    const { data: channelData } = await supabase
       .from("channels")
       .select("id,title,username,description,owner_id")
-      .eq("id", channelId)
-      .single();
-
-    if (channelError || !channelData) {
-      setChannel(null);
-      setLoading(false);
-      return;
-    }
+      .eq("id", id)
+      .maybeSingle();
 
     setChannel(channelData);
 
-    const { data: member } = await supabase
-      .from("channel_members")
-      .select("role")
-      .eq("channel_id", channelId)
-      .eq("user_id", uid)
-      .maybeSingle();
+    let memberRole = "";
+    if (user) {
+      const { data: member } = await supabase
+        .from("channel_members")
+        .select("role")
+        .eq("channel_id", id)
+        .eq("user_id", user.id)
+        .maybeSingle();
 
-    const admin =
-      channelData.owner_id === uid ||
-      member?.role === "owner" ||
-      member?.role === "admin";
-
-    setJoined(!!member);
-    setIsAdmin(admin);
-
-    const { data: postData, error } = await supabase
-      .from("channel_posts")
-      .select("*")
-      .eq("channel_id", channelId)
-      .order("is_pinned", { ascending: false })
-      .order("created_at", { ascending: false });
-
-    if (!error && postData) {
-      const prepared = await Promise.all(
-        (postData as Post[]).map(async (post) => {
-          if (!post.media_path) return post;
-
-          const { data } = await supabase.storage
-            .from("channel-media")
-            .createSignedUrl(post.media_path, 3600);
-
-          return { ...post, media_url: data?.signedUrl };
-        })
-      );
-
-      setPosts(prepared);
+      memberRole = channelData?.owner_id === user.id
+        ? "owner"
+        : member?.role || "";
     }
 
+    setRole(memberRole);
+    setIsSubscribed(memberRole === "subscriber");
+
+    const { count } = await supabase
+      .from("channel_members")
+      .select("channel_id", { count: "exact", head: true })
+      .eq("channel_id", id)
+      .eq("role", "subscriber");
+
+    setSubscriberCount(count || 0);
+
+    const { data: postData } = await supabase
+      .from("channel_posts")
+      .select("*")
+      .eq("channel_id", id)
+      .order("created_at", { ascending: false });
+
+    const list = (postData || []) as Post[];
+    setPosts(list);
+
+    const urls: Record<string, string> = {};
+    for (const post of list) {
+      if (post.media_path) {
+        const { data } = await supabase.storage
+          .from("channel-media")
+          .createSignedUrl(post.media_path, 3600);
+
+        if (data?.signedUrl) urls[post.id] = data.signedUrl;
+      }
+    }
+
+    setMediaUrls(urls);
     setLoading(false);
-  }, [channelId, router]);
+  }, [id]);
 
   useEffect(() => {
     load();
 
-    const realtime = supabase
-      .channel(`channel-detail-${channelId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "channel_posts",
-          filter: `channel_id=eq.${channelId}`,
-        },
-        load
-      )
-      .subscribe();
-
-    const timer = setInterval(() => {
-      load();
-    }, 10000);
-
-    const membersRealtime = supabase
-      .channel(`channel-members-${channelId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "channel_members",
-          filter: `channel_id=eq.${channelId}`,
-        },
-        load
-      )
+    const sub = supabase
+      .channel(`channel-posts-${id}`)
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "channel_posts",
+        filter: `channel_id=eq.${id}`,
+      }, load)
       .subscribe();
 
     return () => {
-      clearInterval(timer);
-      supabase.removeChannel(realtime);
-      supabase.removeChannel(membersRealtime);
+      supabase.removeChannel(sub);
     };
-  }, [load, channelId]);
+  }, [id, load]);
 
   useEffect(() => {
-    if (!selectedFile) {
-      setPreviewUrl("");
+    if (!userId || posts.length === 0) return;
+
+    let active = true;
+
+    async function recordViews() {
+      for (const post of posts) {
+        const key = `${userId}:${post.id}`;
+        if (recordedViews.current.has(key)) continue;
+        recordedViews.current.add(key);
+
+        const { data, error } = await supabase.rpc(
+          "record_channel_post_view",
+          { _post_id: post.id }
+        );
+
+        if (!error && active && data !== null) {
+          setPosts((current) =>
+            current.map((item) =>
+              item.id === post.id
+                ? { ...item, views_count: Number(data) }
+                : item
+            )
+          );
+        }
+      }
+    }
+
+    recordViews();
+    return () => { active = false; };
+  }, [userId, posts]);
+
+  async function toggleSubscription() {
+    if (!userId) {
+      window.location.href = "/login";
       return;
     }
-    const url = URL.createObjectURL(selectedFile);
-    setPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [selectedFile]);
+    if (isAdmin || membershipBusy) return;
 
-  const joinChannel = async () => {
-    if (!userId) return;
+    setMembershipBusy(true);
 
-    const { error } = await supabase.from("channel_members").insert({
-      channel_id: channelId,
-      user_id: userId,
-      role: "subscriber",
-    });
+    const result = isSubscribed
+      ? await supabase.from("channel_members")
+          .delete()
+          .eq("channel_id", id)
+          .eq("user_id", userId)
+          .eq("role", "subscriber")
+      : await supabase.from("channel_members")
+          .insert({
+            channel_id: id,
+            user_id: userId,
+            role: "subscriber",
+          });
 
-    if (error) {
-      alert(error.message);
+    if (result.error) {
+      alert(result.error.message);
     } else {
       await load();
     }
-  };
 
-  const leaveChannel = async () => {
-    if (!userId || isAdmin) return;
+    setMembershipBusy(false);
+  }
 
-    const { error } = await supabase
-      .from("channel_members")
-      .delete()
-      .eq("channel_id", channelId)
-      .eq("user_id", userId);
+  async function publish() {
+    if (!isAdmin || (!content.trim() && !file) || busy) return;
 
-    if (error) alert(error.message);
-    else await load();
-  };
-
-  const createPost = async () => {
-    if ((!content.trim() && !selectedFile) || !isAdmin || sending) return;
-
-    setSending(true);
+    setBusy(true);
     let mediaPath: string | null = null;
-    let mediaMime: string | null = null;
-    let mediaName: string | null = null;
     let postType = "text";
 
-    if (selectedFile) {
-      const file = selectedFile;
-      const allowed =
-        file.type.startsWith("image/") ||
-        file.type.startsWith("video/") ||
-        file.type === "application/pdf";
+    if (file) {
+      const isImage = file.type.startsWith("image/");
+      const isVideo = file.type.startsWith("video/");
+      const isPdf = file.type === "application/pdf";
 
-      if (!allowed) {
-        alert("Photo, Video သို့မဟုတ် PDF ဖိုင်သာ ရွေးပါ။");
-        setSending(false);
+      if (!isImage && !isVideo && !isPdf) {
+        alert("ပုံ၊ ဗီဒီယို သို့မဟုတ် PDF ဖိုင်သာ တင်နိုင်ပါတယ်။");
+        setBusy(false);
         return;
       }
 
-      if (file.size > 500 * 1024 * 1024) {
-        alert("ဖိုင်အရွယ်အစား 500MB ထက် မကျော်ရပါ။");
-        setSending(false);
-        return;
-      }
+      postType = isImage ? "image" : isVideo ? "video" : "file";
+      const path = `${id}/${crypto.randomUUID()}-${file.name}`;
 
-      const extension = file.name.split(".").pop()?.toLowerCase() || "file";
-      mediaPath = `${channelId}/${userId}/${Date.now()}.${extension}`;
-      mediaMime = file.type;
-      mediaName = file.name;
-      postType = file.type.startsWith("image/")
-        ? "image"
-        : file.type.startsWith("video/")
-          ? "video"
-          : "file";
-
-      const { error: uploadError } = await supabase.storage
+      const { error } = await supabase.storage
         .from("channel-media")
-        .upload(mediaPath, file);
+        .upload(path, file);
 
-      if (uploadError) {
-        alert(uploadError.message);
-        setSending(false);
+      if (error) {
+        alert(error.message);
+        setBusy(false);
         return;
       }
+
+      mediaPath = path;
     }
 
-    const { error } = await supabase.from("channel_posts").insert({
-      channel_id: channelId,
-      author_id: userId,
-      content: content.trim() || null,
-      post_type: postType,
-      media_path: mediaPath,
-      media_mime: mediaMime,
-      media_name: mediaName,
-    });
+    const { error } = await supabase
+      .from("channel_posts")
+      .insert({
+        channel_id: id,
+        author_id: userId,
+        post_type: postType,
+        content: content.trim() || null,
+        media_path: mediaPath,
+      });
 
     if (error) {
       alert(error.message);
     } else {
       setContent("");
-      setSelectedFile(null);
+      setFile(null);
       await load();
     }
 
-    setSending(false);
-  };
+    setBusy(false);
+  }
+
+  async function togglePin(post: Post) {
+    if (!isAdmin) return;
+
+    const { error } = await supabase
+      .from("channel_posts")
+      .update({
+        is_pinned: !post.is_pinned,
+        pinned_at: !post.is_pinned ? new Date().toISOString() : null,
+      })
+      .eq("id", post.id)
+      .eq("channel_id", id);
+
+    if (error) alert(error.message);
+    else await load();
+  }
+
+  async function deletePost(post: Post) {
+    if (!isAdmin || !window.confirm("ဒီ Post ကို ဖျက်မှာ သေချာပါသလား။")) return;
+
+    const { error } = await supabase
+      .from("channel_posts")
+      .delete()
+      .eq("id", post.id)
+      .eq("channel_id", id);
+
+    if (error) {
+      alert(error.message);
+      return;
+    }
+
+    if (post.media_path) {
+      await supabase.storage.from("channel-media").remove([post.media_path]);
+    }
+
+    await load();
+  }
+
+  async function editPost(post: Post) {
+    if (!isAdmin) return;
+
+    const next = window.prompt("Post စာသားပြင်ရန်", post.content || "");
+    if (next === null) return;
+
+    const { error } = await supabase
+      .from("channel_posts")
+      .update({ content: next.trim() || null })
+      .eq("id", post.id)
+      .eq("channel_id", id);
+
+    if (error) alert(error.message);
+    else await load();
+  }
 
   if (loading) {
     return <main className="p-6 text-center">Loading...</main>;
   }
 
   if (!channel) {
-    return (
-      <main className="p-6 text-center">
-        Channel ကို ရှာမတွေ့ပါ။
-        <p><Link href="/channels">Channels သို့ ပြန်သွားရန်</Link></p>
-      </main>
-    );
+    return <main className="p-6 text-center">Channel မတွေ့ပါ။</main>;
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-2xl bg-[#F7F1E8] p-4 text-[#302326]">
-      <Link href="/channels" className="text-sm text-[#861D2B]">
-        ← Channels
-      </Link>
-
-      <section className="my-4 rounded-2xl bg-white p-5 shadow-sm">
-        <h1 className="text-2xl font-bold text-[#861D2B]">
-          {channel.title}
-        </h1>
-        <p className="mt-1 text-sm text-gray-500">
-          @{channel.username}
-        </p>
-
+    <main className="mx-auto min-h-screen max-w-3xl space-y-5 bg-[#21191b] p-4 text-white">
+      <header className="space-y-2">
+        <Link href="/channels" className="text-sm text-[#E2C17D]">
+          ← Channels
+        </Link>
+        <h1 className="text-2xl font-bold">{channel.title}</h1>
+        <p className="text-sm text-[#E2C17D]">@{channel.username}</p>
         {channel.description && (
-          <p className="mt-3 whitespace-pre-wrap">{channel.description}</p>
+          <p className="text-sm text-white/70">{channel.description}</p>
         )}
+      </header>
 
-        <div className="mt-4 flex flex-wrap gap-2">
-          {isAdmin ? (
-            <span className="rounded-full bg-amber-100 px-3 py-1 text-sm">
-              Channel Admin
-            </span>
-          ) : joined ? (
-            <button
-              onClick={leaveChannel}
-              className="rounded-full border border-[#861D2B] px-4 py-2 text-sm text-[#861D2B]"
-            >
-              Unsubscribe
-            </button>
-          ) : (
-            <button
-              onClick={joinChannel}
-              className="rounded-full bg-[#861D2B] px-4 py-2 text-sm text-white"
-            >
-              Subscribe
-            </button>
-          )}
+      <section className="flex items-center justify-between rounded-xl border border-[#B99558]/30 bg-white/5 p-4">
+        <div>
+          <p className="font-semibold">Channel Subscribers</p>
+          <p className="text-sm text-white/60">{subscriberCount} ယောက်</p>
         </div>
+        {!isAdmin && (
+          <button
+            onClick={toggleSubscription}
+            disabled={membershipBusy}
+            className="rounded-full bg-[#791E30] px-5 py-2 text-sm font-semibold disabled:opacity-50"
+          >
+            {membershipBusy
+              ? "ခဏစောင့်ပါ..."
+              : isSubscribed
+                ? "Subscribed ✓"
+                : "Subscribe"}
+          </button>
+        )}
       </section>
 
       {isAdmin && (
-        <section className="mb-4 rounded-2xl bg-white p-4 shadow-sm">
-          <h2 className="mb-3 font-bold">Channel Post တင်ရန်</h2>
+        <section className="space-y-3 rounded-xl border border-[#B99558]/40 bg-white/5 p-4">
+          <h2 className="font-semibold text-[#E2C17D]">Post အသစ်တင်ရန်</h2>
           <textarea
             value={content}
             onChange={(e) => setContent(e.target.value)}
-            placeholder="စာရေးပါ..."
-            rows={4}
-            className="w-full rounded-xl border p-3 outline-none focus:border-[#861D2B]"
+            placeholder="ဘာတွေမျှဝေချင်ပါသလဲ..."
+            className="min-h-24 w-full rounded-lg border border-white/15 bg-black/20 p-3 text-sm outline-none"
           />
-
           <input
             type="file"
             accept="image/*,video/mp4,video/webm,video/quicktime,application/pdf"
-            onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-            className="mt-3 block w-full text-sm"
+            onChange={(e) => setFile(e.target.files?.[0] || null)}
+            className="block w-full text-sm"
           />
-
-          {selectedFile && previewUrl && (
-            <div className="mt-3 rounded-xl border bg-[#F7F1E8] p-3">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="break-all text-sm">{selectedFile.name}</span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedFile(null)}
-                  className="text-sm text-red-700"
-                >
-                  ဖယ်မည် ✕
-                </button>
-              </div>
-
-              {selectedFile.type.startsWith("image/") && (
-                <img src={previewUrl} alt="Photo Preview"
-                  className="max-h-80 w-full rounded-lg object-contain" />
-              )}
-
-              {selectedFile.type.startsWith("video/") && (
-                <video src={previewUrl} controls
-                  className="max-h-80 w-full rounded-lg" />
-              )}
-
-              {selectedFile.type === "application/pdf" && (
-                <iframe src={previewUrl} title="PDF Preview"
-                  className="h-80 w-full rounded-lg bg-white" />
-              )}
-            </div>
+          {file && (
+            <p className="text-xs text-[#E2C17D]">{file.name}</p>
           )}
-
           <button
-            onClick={createPost}
-            disabled={(!content.trim() && !selectedFile) || sending}
-            className="mt-3 rounded-xl bg-[#861D2B] px-5 py-2 text-white disabled:opacity-50"
+            onClick={publish}
+            disabled={busy || (!content.trim() && !file)}
+            className="rounded-lg bg-[#791E30] px-5 py-2 font-semibold disabled:opacity-50"
           >
-            {sending ? "တင်နေသည်..." : "Post တင်မည်"}
+            {busy ? "တင်နေသည်..." : "Post တင်မည်"}
           </button>
         </section>
       )}
 
-      <h2 className="mb-3 font-bold">Channel Posts</h2>
+      {posts.map((post) => (
+        <article
+          key={post.id}
+          className="space-y-3 rounded-xl border border-white/10 bg-white/5 p-4"
+        >
+          {post.is_pinned && (
+            <p className="text-xs text-[#E2C17D]">📌 Pinned Post</p>
+          )}
 
-      {posts.length === 0 ? (
-        <div className="rounded-2xl bg-white p-6 text-center text-gray-500">
-          Post မရှိသေးပါ။
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {posts.map((post) => (
-            <article
-              key={post.id}
-              className="rounded-2xl bg-white p-4 shadow-sm"
-            >
-              {post.is_pinned && (
-                <p className="mb-2 text-xs font-bold text-[#B99558]">
-                  📌 Pinned Post
-                </p>
-              )}
+          {post.content && (
+            <p className="whitespace-pre-wrap text-sm">{post.content}</p>
+          )}
 
-              {post.content && (
-                <p className="whitespace-pre-wrap break-words">
-                  {post.content}
-                </p>
-              )}
+          {mediaUrls[post.id] && post.post_type === "image" && (
+            <img
+              src={mediaUrls[post.id]}
+              alt="Channel post"
+              className="max-h-[520px] w-full rounded-lg object-contain"
+            />
+          )}
 
-              {post.media_url && post.media_mime?.startsWith("image/") && (
-                <img
-                  src={post.media_url}
-                  alt={post.media_name || "Channel media"}
-                  className="mt-3 max-h-[500px] w-full rounded-xl object-contain"
-                />
-              )}
+          {mediaUrls[post.id] && post.post_type === "video" && (
+            <video
+              src={mediaUrls[post.id]}
+              controls
+              className="max-h-[520px] w-full rounded-lg"
+            />
+          )}
 
-              {post.media_url && post.media_mime?.startsWith("video/") && (
-                <video
-                  src={post.media_url}
-                  controls
-                  className="mt-3 max-h-[500px] w-full rounded-xl"
-                />
-              )}
+          {mediaUrls[post.id] && post.post_type === "file" && (
+            <div className="space-y-2 rounded-lg bg-black/20 p-3">
+              <p className="text-sm">📄 PDF / ဖိုင်</p>
+              <iframe
+                src={mediaUrls[post.id]}
+                title="Channel PDF"
+                className="h-[480px] w-full rounded-lg bg-white"
+              />
+              <a
+                href={mediaUrls[post.id]}
+                target="_blank"
+                rel="noreferrer"
+                download
+                className="inline-block text-sm text-[#E2C17D] underline"
+              >
+                PDF ဖွင့်ရန် / Download
+              </a>
+            </div>
+          )}
 
-              {post.media_url &&
-                !post.media_mime?.startsWith("image/") &&
-                !post.media_mime?.startsWith("video/") && (
-                  <a
-                    href={post.media_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-3 block break-all text-[#861D2B] underline"
-                  >
-                    📎 {post.media_name || "ဖိုင်ကြည့်ရန်"}
-                  </a>
-                )}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/50">
+            <span>{new Date(post.created_at).toLocaleString()}</span>
+            <span>👁 {post.views_count || 0}</span>
+          </div>
 
-              <div className="mt-3 border-t pt-2">
-                <PostReactions postId={post.id} />
-              </div>
+          <PostReactions postId={post.id} />
 
-              <p className="mt-2 text-xs text-gray-400">
-                {new Date(post.created_at).toLocaleString()}
-              </p>
-            </article>
-          ))}
-        </div>
+          {isAdmin && (
+            <div className="flex flex-wrap gap-3 border-t border-white/10 pt-3 text-xs">
+              <button onClick={() => editPost(post)} className="text-[#E2C17D]">
+                ပြင်ရန်
+              </button>
+              <button onClick={() => togglePin(post)} className="text-[#E2C17D]">
+                {post.is_pinned ? "Unpin" : "Pin"}
+              </button>
+              <button onClick={() => deletePost(post)} className="text-red-400">
+                ဖျက်ရန်
+              </button>
+            </div>
+          )}
+        </article>
+      ))}
+
+      {posts.length === 0 && (
+        <p className="py-10 text-center text-sm text-white/50">
+          ဒီ Channel မှာ Post မရှိသေးပါ။
+        </p>
       )}
     </main>
   );

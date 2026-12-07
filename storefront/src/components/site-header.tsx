@@ -19,7 +19,7 @@ export default function SiteHeader() {
     <header className="sticky top-0 z-40 border-b border-[#B99558] bg-[#302326] shadow-lg">
       <div className="mx-auto max-w-7xl px-4 pb-4 pt-3 sm:px-6">
         <Link
-          href="/"
+          href="/admin/login"
           className="flex items-center justify-center gap-3 sm:justify-start"
         >
           <div className="flex h-[62px] w-[62px] shrink-0 items-center justify-center rounded-full border-2 border-[#B99558] bg-[#F7F1E8] p-1 shadow-md sm:h-[70px] sm:w-[70px]">

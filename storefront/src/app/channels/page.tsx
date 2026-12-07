@@ -15,230 +15,241 @@ type Channel = {
   created_at: string;
 };
 
+type ChannelNotification = {
+  id: string;
+  channel_id: string;
+  actor_id: string | null;
+  post_id: string | null;
+  notification_type: string;
+  is_read: boolean;
+  created_at: string;
+};
+
 export default function ChannelsPage() {
   const [channels, setChannels] = useState<Channel[]>([]);
+  const [notifications, setNotifications] = useState<ChannelNotification[]>([]);
   const [userId, setUserId] = useState("");
-  const [joined, setJoined] = useState<string[]>([]);
-  const [counts, setCounts] = useState<Record<string, number>>({});
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState("");
+  const [showNotifications, setShowNotifications] = useState(false);
 
-  const loadChannels = useCallback(async () => {
-    const { data: auth } = await supabase.auth.getUser();
-    const uid = auth.user?.id || "";
+  const unreadCount = notifications.filter((n) => !n.is_read).length;
+
+  const loadNotifications = useCallback(async (uid: string) => {
+    if (!uid) {
+      setNotifications([]);
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from("channel_notifications")
+      .select("id,channel_id,actor_id,post_id,notification_type,is_read,created_at")
+      .eq("recipient_id", uid)
+      .order("created_at", { ascending: false })
+      .limit(50);
+
+    if (!error) setNotifications((data || []) as ChannelNotification[]);
+  }, []);
+
+  const load = useCallback(async () => {
+    const { data: { user } } = await supabase.auth.getUser();
+    const uid = user?.id || "";
     setUserId(uid);
 
     const { data, error } = await supabase
       .from("channels")
       .select("id,title,username,description,avatar_path,owner_id,visibility,created_at")
       .eq("status", "active")
-      .eq("visibility", "public")
       .order("created_at", { ascending: false });
 
-    if (error) {
-      console.error(error);
-      setLoading(false);
-      return;
-    }
+    if (error) setMessage(error.message);
+    else setChannels(data || []);
 
-    const list = (data || []) as Channel[];
-    setChannels(list);
-
-    const ids = list.map((c) => c.id);
-    if (ids.length) {
-      const { data: members } = await supabase
-        .from("channel_members")
-        .select("channel_id,user_id")
-        .in("channel_id", ids);
-
-      const nextCounts: Record<string, number> = {};
-      const nextJoined: string[] = [];
-
-      (members || []).forEach((m) => {
-        nextCounts[m.channel_id] = (nextCounts[m.channel_id] || 0) + 1;
-        if (m.user_id === uid) nextJoined.push(m.channel_id);
-      });
-
-      setCounts(nextCounts);
-      setJoined(nextJoined);
-    } else {
-      setCounts({});
-      setJoined([]);
-    }
-
+    await loadNotifications(uid);
     setLoading(false);
-  }, []);
+  }, [loadNotifications]);
 
   useEffect(() => {
-    loadChannels();
+    load();
 
-    const channel = supabase
-      .channel("channels-main-feed")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "channels" },
-        () => loadChannels()
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "channel_members" },
-        () => loadChannels()
-      )
+    const sub = supabase.channel("channel-list")
+      .on("postgres_changes", {
+        event: "*", schema: "public", table: "channels",
+      }, load)
       .subscribe();
 
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-  }, [loadChannels]);
+    return () => { supabase.removeChannel(sub); };
+  }, [load]);
 
-  async function toggleSubscribe(channelId: string) {
+  useEffect(() => {
+    if (!userId) return;
+
+    const sub = supabase.channel(`channel-notifications-${userId}`)
+      .on("postgres_changes", {
+        event: "*", schema: "public",
+        table: "channel_notifications",
+        filter: `recipient_id=eq.${userId}`,
+      }, () => loadNotifications(userId))
+      .subscribe();
+
+    return () => { supabase.removeChannel(sub); };
+  }, [userId, loadNotifications]);
+
+  async function toggle(c: Channel) {
     if (!userId) {
-      alert("Subscribe လုပ်ရန် Login ဝင်ပါ။");
       window.location.href = "/login";
       return;
     }
-
-    if (joined.includes(channelId)) {
-      const { error } = await supabase
-        .from("channel_members")
-        .delete()
-        .eq("channel_id", channelId)
-        .eq("user_id", userId);
-
-      if (error) {
-        alert(error.message);
-        return;
-      }
-    } else {
-      const { error } = await supabase
-        .from("channel_members")
-        .insert({
-          channel_id: channelId,
-          user_id: userId,
-          role: "subscriber",
-        });
-
-      if (error) {
-        alert(error.message);
-        return;
-      }
+    if (c.owner_id === userId) return;
+    if (c.visibility === "private") {
+      setMessage("Private Channel သို့ ဖိတ်ကြားချက်ဖြင့်သာ ဝင်နိုင်ပါသည်။");
+      return;
     }
 
-    await loadChannels();
+    setBusy(c.id);
+    const { data, error } = await supabase
+      .from("channel_members")
+      .select("user_id,role")
+      .eq("channel_id", c.id)
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (error) {
+      setMessage(error.message);
+    } else if (data?.role === "subscriber") {
+      const result = await supabase.from("channel_members")
+        .delete().eq("channel_id", c.id)
+        .eq("user_id", userId).eq("role", "subscriber");
+      if (result.error) setMessage(result.error.message);
+    } else if (!data) {
+      const result = await supabase.from("channel_members").insert({
+        channel_id: c.id, user_id: userId, role: "subscriber",
+      });
+      if (result.error) setMessage(result.error.message);
+    }
+
+    setBusy("");
   }
 
-  const filtered = channels.filter((c) =>
-    `${c.title} ${c.username} ${c.description || ""}`
-      .toLowerCase()
-      .includes(search.toLowerCase())
-  );
+  async function openNotification(n: ChannelNotification) {
+    if (!n.is_read) {
+      const { error } = await supabase.from("channel_notifications")
+        .update({ is_read: true })
+        .eq("id", n.id).eq("recipient_id", userId);
+
+      if (error) {
+        setMessage(error.message);
+        return;
+      }
+
+      setNotifications((items) =>
+        items.map((item) => item.id === n.id
+          ? { ...item, is_read: true } : item)
+      );
+    }
+    window.location.href = `/channels/${n.channel_id}`;
+  }
+
+  async function markAllRead() {
+    const { error } = await supabase.from("channel_notifications")
+      .update({ is_read: true })
+      .eq("recipient_id", userId).eq("is_read", false);
+
+    if (error) setMessage(error.message);
+    else setNotifications((items) =>
+      items.map((item) => ({ ...item, is_read: true }))
+    );
+  }
+
+  const filtered = channels.filter((c) => {
+    const q = search.toLowerCase();
+    return c.title.toLowerCase().includes(q) ||
+      c.username.toLowerCase().includes(q);
+  });
 
   return (
-    <main className="min-h-screen bg-[#171316] pb-24 text-white">
-      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#171316]/95 p-4 backdrop-blur">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-black text-[#D8B56D]">
-              Pyinsara Channels
-            </h1>
-            <p className="text-xs text-white/50">
-              Follow channels • Watch • Discover
-            </p>
-          </div>
-          <Link
-            href="/channels/create"
-            className="rounded-full bg-[#861D2B] px-4 py-2 text-sm font-bold"
-          >
-            ＋ Create
+    <main className="min-h-screen bg-[#171316] p-4 text-[#F7F1E8]">
+      <header className="mb-5 flex items-center justify-between gap-2">
+        <h2 className="text-xl font-bold text-[#E2C17D]">📺 Channels</h2>
+        <div className="flex gap-2">
+          <button onClick={() => setShowNotifications(!showNotifications)}
+            className="relative rounded-xl border border-[#B99558]/50 px-4 py-3">
+            🔔
+            {unreadCount > 0 && (
+              <span className="absolute -right-2 -top-2 rounded-full bg-red-600 px-2 text-xs">
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </span>
+            )}
+          </button>
+          <Link href="/channels/create"
+            className="rounded-xl bg-[#791E30] px-4 py-3 text-sm font-bold">
+            + ဖန်တီးမည်
           </Link>
-        </div>
-
-        <div className="mx-auto mt-3 max-w-3xl">
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Channel ရှာရန်..."
-            className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm outline-none focus:border-[#B99558]"
-          />
         </div>
       </header>
 
-      <section className="mx-auto max-w-3xl space-y-3 p-3">
-        {loading ? (
-          <p className="py-16 text-center text-white/50">
-            Loading channels...
-          </p>
-        ) : filtered.length === 0 ? (
-          <div className="py-20 text-center">
-            <p className="font-bold">Channel မရှိသေးပါ။</p>
-            <p className="mt-2 text-sm text-white/50">
-              ပထမဆုံး Channel ကို ဖန်တီးလိုက်ပါ။
-            </p>
+      {showNotifications && (
+        <section className="mb-5 rounded-2xl border border-[#B99558]/40 bg-[#251D22] p-4">
+          <div className="mb-3 flex justify-between">
+            <h3 className="font-bold text-[#E2C17D]">🔔 Notifications</h3>
+            <button onClick={markAllRead} className="text-xs text-[#E2C17D]">
+              အားလုံးဖတ်ပြီး
+            </button>
           </div>
-        ) : (
-          filtered.map((c) => {
-            const avatarUrl = c.avatar_path
-              ? supabase.storage.from("channel-media").getPublicUrl(c.avatar_path).data.publicUrl
-              : null;
+          {!userId || notifications.length === 0 ? (
+            <p className="py-4 text-center text-sm text-white/50">
+              Notification မရှိသေးပါ။
+            </p>
+          ) : notifications.map((n) => (
+            <button key={n.id} onClick={() => openNotification(n)}
+              className={`mb-2 w-full rounded-xl p-3 text-left ${
+                n.is_read ? "bg-white/5" : "bg-[#791E30]/30"
+              }`}>
+              <p className="text-sm font-semibold">
+                {channels.find((c) => c.id === n.channel_id)?.title || "Channel"}
+              </p>
+              <p className="text-xs text-white/70">
+                Post အသစ်တင်ထားပါတယ်။ ကြည့်ရန်နှိပ်ပါ။
+              </p>
+              <p className="mt-1 text-xs text-white/40">
+                {new Date(n.created_at).toLocaleString()}
+              </p>
+            </button>
+          ))}
+        </section>
+      )}
 
-            return (
-              <article
-                key={c.id}
-                className="flex items-center gap-3 rounded-2xl border border-white/10 bg-[#241E22] p-3"
-              >
-                <Link
-                  href={`/channels/${c.id}`}
-                  className="flex min-w-0 flex-1 items-center gap-3"
-                >
-                  {avatarUrl ? (
-                    <img
-                      src={avatarUrl}
-                      alt=""
-                      className="h-14 w-14 shrink-0 rounded-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[#861D2B] text-xl font-bold">
-                      {c.title.charAt(0).toUpperCase()}
-                    </div>
-                  )}
+      <input value={search} onChange={(e) => setSearch(e.target.value)}
+        placeholder="Channel ရှာဖွေပါ..."
+        className="mb-4 w-full rounded-xl bg-white/10 p-3 text-white" />
 
-                  <div className="min-w-0">
-                    <h2 className="truncate font-bold">{c.title}</h2>
-                    <p className="truncate text-xs text-[#D8B56D]">
-                      @{c.username}
-                    </p>
-                    <p className="mt-1 line-clamp-2 text-xs text-white/50">
-                      {c.description || "No description"}
-                    </p>
-                    <p className="mt-1 text-xs text-white/40">
-                      {counts[c.id] || 0} subscribers
-                    </p>
-                  </div>
-                </Link>
+      {message && <p className="mb-3 text-sm text-red-300">{message}</p>}
 
-                {c.owner_id !== userId && (
-                  <button
-                    onClick={() => toggleSubscribe(c.id)}
-                    className={`shrink-0 rounded-full px-3 py-2 text-xs font-bold ${
-                      joined.includes(c.id)
-                        ? "bg-white/10 text-white"
-                        : "bg-[#861D2B] text-white"
-                    }`}
-                  >
-                    {joined.includes(c.id) ? "Subscribed ✓" : "Subscribe"}
-                  </button>
-                )}
-
-                {c.owner_id === userId && (
-                  <span className="shrink-0 text-xs text-[#D8B56D]">
-                    Owner
-                  </span>
-                )}
-              </article>
-            );
-          })
-        )}
-      </section>
+      {loading ? <p>Loading...</p> : filtered.map((c) => (
+        <article key={c.id}
+          className="mb-3 rounded-2xl border border-[#B99558]/30 bg-[#251D22] p-4">
+          <h3 className="font-bold text-[#E2C17D]">{c.title}</h3>
+          <p className="text-xs text-white/50">@{c.username}</p>
+          <p className="my-3 text-sm">{c.description}</p>
+          <div className="flex gap-2">
+            <Link href={`/channels/${c.id}`}
+              className="flex-1 rounded-xl border border-[#B99558] p-3 text-center">
+              ကြည့်မည်
+            </Link>
+            {c.owner_id !== userId && (
+              <button onClick={() => toggle(c)} disabled={busy === c.id}
+                className="flex-1 rounded-xl bg-[#791E30] p-3">
+                {busy === c.id ? "..." : "Subscribe"}
+              </button>
+            )}
+          </div>
+        </article>
+      ))}
+      {!loading && !filtered.length && (
+        <p className="py-10 text-center">Channel မတွေ့ပါ။</p>
+      )}
     </main>
   );
 }

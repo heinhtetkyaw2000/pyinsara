@@ -163,7 +163,6 @@ export default function AdminDashboardPage() {
     ["Points", "/admin/points", "⭐"],
     ["အမြတ်နှင့် အသုံးစရိတ်", "/admin/finance", "📊"],
     ["Community", "/admin/community", "💬"],
-    ["Short Videos", "/admin/short-videos", "🎬"],
     ["Channels", "/admin/channels", "📺"],
     ["သစ္စာဓမ္မ", "/admin/dhamma", "📚"],
     ["Admin ခွင့်ပြုချက်", "/admin/permissions", "🔐"],

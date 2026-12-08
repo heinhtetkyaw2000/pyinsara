@@ -6,8 +6,6 @@ import { supabase } from "@/lib/supabase";
 type Tab =
   | "rooms"
   | "messages"
-  | "videos"
-  | "reports"
   | "channels"
   | "posts";
 
@@ -26,24 +24,6 @@ type Message = {
   message_type: string;
   media_name: string | null;
   deleted_at: string | null;
-  created_at: string;
-};
-
-type Video = {
-  id: string;
-  user_id: string;
-  caption: string | null;
-  status: string;
-  privacy: string;
-  created_at: string;
-};
-
-type Report = {
-  id: string;
-  video_id: string;
-  reporter_id: string;
-  reason: string;
-  details: string | null;
   created_at: string;
 };
 
@@ -82,8 +62,6 @@ export default function AdminCommunityPage() {
   const [tab, setTab] = useState<Tab>("rooms");
   const [rooms, setRooms] = useState<Room[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [videos, setVideos] = useState<Video[]>([]);
-  const [reports, setReports] = useState<Report[]>([]);
   const [channels, setChannels] = useState<Channel[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
@@ -98,8 +76,6 @@ export default function AdminCommunityPage() {
     const [
       roomResult,
       messageResult,
-      videoResult,
-      reportResult,
       channelResult,
       postResult,
       memberResult,
@@ -115,14 +91,6 @@ export default function AdminCommunityPage() {
         )
         .order("created_at", { ascending: false })
         .limit(100),
-      supabase
-        .from("short_videos")
-        .select("id,user_id,caption,status,privacy,created_at")
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("short_video_reports")
-        .select("id,video_id,reporter_id,reason,details,created_at")
-        .order("created_at", { ascending: false }),
       supabase
         .from("channels")
         .select(
@@ -146,8 +114,6 @@ export default function AdminCommunityPage() {
     const firstError =
       roomResult.error ||
       messageResult.error ||
-      videoResult.error ||
-      reportResult.error ||
       channelResult.error ||
       postResult.error ||
       memberResult.error;
@@ -157,8 +123,6 @@ export default function AdminCommunityPage() {
     } else {
       setRooms(roomResult.data || []);
       setMessages(messageResult.data || []);
-      setVideos(videoResult.data || []);
-      setReports(reportResult.data || []);
       setChannels(channelResult.data || []);
       setPosts(postResult.data || []);
       setMembers(memberResult.data || []);
@@ -186,53 +150,10 @@ export default function AdminCommunityPage() {
     await loadData();
   }
 
-  async function updateVideoStatus(id: string, status: string) {
-    const { error } = await supabase
-      .from("short_videos")
-      .update({ status, updated_at: new Date().toISOString() })
-      .eq("id", id);
-
-    if (error) {
-      alert(error.message);
-      return;
-    }
-    await loadData();
-  }
-
-  async function deleteVideo(id: string) {
-    if (!confirm("ဒီ Short Video ကို ဖျက်မှာ သေချာပါသလား။")) return;
-
-    const { error } = await supabase
-      .from("short_videos")
-      .delete()
-      .eq("id", id);
-
-    if (error) {
-      alert(error.message);
-      return;
-    }
-    await loadData();
-  }
-
   async function updateChannelStatus(id: string, status: string) {
     const { error } = await supabase
       .from("channels")
       .update({ status, updated_at: new Date().toISOString() })
-      .eq("id", id);
-
-    if (error) {
-      alert(error.message);
-      return;
-    }
-    await loadData();
-  }
-
-  async function deleteReport(id: string) {
-    if (!confirm("ဒီ Report ကို ဖယ်ရှားမှာ သေချာပါသလား။")) return;
-
-    const { error } = await supabase
-      .from("short_video_reports")
-      .delete()
       .eq("id", id);
 
     if (error) {
@@ -276,8 +197,6 @@ export default function AdminCommunityPage() {
   const tabs: { id: Tab; label: string; count: number }[] = [
     { id: "rooms", label: "Chat Rooms", count: rooms.length },
     { id: "messages", label: "Chat Messages", count: messages.length },
-    { id: "videos", label: "Short Videos", count: videos.length },
-    { id: "reports", label: "Reports", count: reports.length },
     { id: "channels", label: "Channels", count: channels.length },
     { id: "posts", label: "Channel Posts", count: posts.length },
   ];
@@ -299,7 +218,7 @@ export default function AdminCommunityPage() {
               Community Management
             </h1>
             <p className="mt-1 text-sm text-gray-600">
-              Chat, Videos, Reports နှင့် Channels စီမံရန်
+              Chat နှင့် Channels စီမံရန်
             </p>
           </div>
           <button onClick={() => void loadData()} className={button}>
@@ -431,87 +350,6 @@ export default function AdminCommunityPage() {
                           Message ဖျက်ရန်
                         </button>
                       )}
-                    </div>
-                  ))
-                )}
-              </section>
-            )}
-
-            {tab === "videos" && (
-              <section className="space-y-3">
-                <h2 className="text-lg font-bold text-[#791e30]">
-                  Short Videos
-                </h2>
-                {videos.length === 0 ? (
-                  <div className={card}>Video မရှိသေးပါ။</div>
-                ) : (
-                  videos.map((video) => (
-                    <div key={video.id} className={card}>
-                      <p className="font-semibold">
-                        {video.caption || "Caption မရှိ"}
-                      </p>
-                      <p className="mt-1 break-all text-xs text-gray-500">
-                        User: {video.user_id}
-                      </p>
-                      <p className="text-sm">
-                        Status: <b>{video.status}</b> · {video.privacy}
-                      </p>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <button
-                          className={button}
-                          onClick={() =>
-                            void updateVideoStatus(video.id, "active")
-                          }
-                        >
-                          Active
-                        </button>
-                        <button
-                          className={button}
-                          onClick={() =>
-                            void updateVideoStatus(video.id, "hidden")
-                          }
-                        >
-                          Hide
-                        </button>
-                        <button
-                          className="rounded-xl border border-red-200 px-3 py-2 text-sm font-semibold text-red-700"
-                          onClick={() => void deleteVideo(video.id)}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </section>
-            )}
-
-            {tab === "reports" && (
-              <section className="space-y-3">
-                <h2 className="text-lg font-bold text-[#791e30]">
-                  Video Reports
-                </h2>
-                {reports.length === 0 ? (
-                  <div className={card}>Report မရှိသေးပါ။</div>
-                ) : (
-                  reports.map((report) => (
-                    <div key={report.id} className={card}>
-                      <p className="font-bold">{report.reason}</p>
-                      <p className="mt-1 text-sm">
-                        {report.details || "အသေးစိတ်မရှိ"}
-                      </p>
-                      <p className="mt-1 break-all text-xs text-gray-500">
-                        Video: {report.video_id}
-                      </p>
-                      <p className="break-all text-xs text-gray-500">
-                        Reporter: {report.reporter_id}
-                      </p>
-                      <button
-                        className="mt-3 rounded-xl border border-red-200 px-3 py-2 text-sm font-semibold text-red-700"
-                        onClick={() => void deleteReport(report.id)}
-                      >
-                        Report ဖယ်ရှားရန်
-                      </button>
                     </div>
                   ))
                 )}

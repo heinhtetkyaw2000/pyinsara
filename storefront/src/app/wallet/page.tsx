@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import OwlLoader from "@/components/owl-loader";
 
 type Request = {
   id: string;
@@ -143,7 +144,7 @@ export default function WalletPage() {
   }
 
   if (loading) {
-    return <div className="min-h-screen grid place-items-center bg-[#faf7f1] text-[#791e30] font-bold">Wallet Loading...</div>;
+    return <OwlLoader className="min-h-screen bg-[#faf7f1]" />;
   }
 
   if (!user) {

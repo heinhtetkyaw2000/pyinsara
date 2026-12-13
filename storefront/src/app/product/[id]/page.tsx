@@ -1,5 +1,6 @@
 "use client";
 
+import OwlLoader from "@/components/owl-loader";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Image from "next/image";
@@ -107,6 +108,10 @@ export default function ProductPage() {
 
   function addToCart() {
     if (!product || !selected) return;
+    if (Number(product.stock_qty || 0) <= 0) {
+      setMessage("လက်ရှိ ပစ္စည်းပြတ်နေပါသည်။ Stock ပြန်ဝင်လာမှ ဝယ်ယူနိုင်ပါမည်။");
+      return;
+    }
 
     const qty = Number(quantity);
 
@@ -189,12 +194,7 @@ export default function ProductPage() {
 
   if (loading) {
     return (
-      <main className="min-h-[65vh] flex items-center justify-center bg-[#faf8f3]">
-        <div className="text-center">
-          <div className="text-5xl text-[#b18a4c] animate-pulse">✦</div>
-          <p className="mt-4 font-bold text-[#791e30]">ကုန်ပစ္စည်း ရယူနေသည်...</p>
-        </div>
-      </main>
+      <OwlLoader className="min-h-[65vh] bg-[#faf8f3]" />
     );
   }
 
@@ -237,7 +237,7 @@ export default function ProductPage() {
                   fill
                   unoptimized
                   priority
-                  className="object-contain p-5 sm:p-10"
+                  className={`object-contain p-5 sm:p-10 ${availableStock <= 0 ? "opacity-55 grayscale-[20%]" : ""}`}
                   sizes="(max-width: 1024px) 100vw, 50vw"
                 />
               ) : (
@@ -249,6 +249,7 @@ export default function ProductPage() {
               <div className="absolute top-5 left-5 rounded-full bg-[#791e30] px-4 py-2 text-[10px] font-black tracking-widest text-[#f0d18d] shadow-lg">
                 PYINSARA
               </div>
+              {availableStock <= 0 && <div className="absolute inset-x-0 bottom-0 bg-[#302326]/75 px-4 py-3 text-center text-sm font-black tracking-wide text-white">ပစ္စည်းပြတ်နေသည် · OUT OF STOCK</div>}
               <div className="absolute bottom-5 right-5 rounded-full bg-white/90 px-4 py-2 text-[10px] font-bold text-[#791e30] shadow">
                 ✦ ထွန်းအမှုန့်စုံ
               </div>
@@ -289,10 +290,10 @@ export default function ProductPage() {
                 <div className="mt-1 font-bold text-[#5b4542]">လက်ကျန်ပစ္စည်း</div>
               </div>
               <div className="text-right">
-                <div className="text-xl font-black text-[#791e30]">
-                  {money(availableStock)}
+                <div className={`text-xl font-black ${availableStock > 0 ? "text-[#791e30]" : "text-gray-500"}`}>
+                  {availableStock > 0 ? money(availableStock) : "လက်ကျန်မရှိ"}
                 </div>
-                <div className="text-xs text-[#947d68]">{product.base_unit_label || "ခု"}</div>
+                <div className="text-xs text-[#947d68]">{availableStock > 0 ? (product.base_unit_label || "ခု") : "Out of Stock"}</div>
               </div>
             </div>
 
@@ -314,6 +315,7 @@ export default function ProductPage() {
                       <button
                         key={variant.id}
                         type="button"
+                        disabled={availableStock <= 0}
                         onClick={() => {
                           setSelected(variant);
                           setQuantity(
@@ -327,7 +329,7 @@ export default function ProductPage() {
                           active
                             ? "border-[#791e30] bg-[#fff8ec] shadow-md"
                             : "border-[#eee5d8] bg-white hover:border-[#c5a15e]"
-                        }`}
+                        } ${availableStock <= 0 ? "cursor-not-allowed opacity-50" : ""}`}
                       >
                         {active && (
                           <span className="absolute top-2 right-2 text-[#791e30] font-black">✓</span>
@@ -355,6 +357,7 @@ export default function ProductPage() {
               <div className="mt-3 flex items-center gap-3">
                 <button
                   type="button"
+                  disabled={availableStock <= 0}
                   onClick={() => {
                     const step = selected?.is_custom
                       ? Number(product.custom_step_qty || 0.1)
@@ -371,6 +374,7 @@ export default function ProductPage() {
                 </button>
                 <input
                   type="number"
+                  disabled={availableStock <= 0}
                   min={selected?.is_custom ? product.custom_min_qty ?? 0 : 1}
                   max={selected?.is_custom ? product.custom_max_qty ?? 10000 : 10000}
                   step={selected?.is_custom ? product.custom_step_qty ?? 0.1 : 1}
@@ -383,6 +387,7 @@ export default function ProductPage() {
                 />
                 <button
                   type="button"
+                  disabled={availableStock <= 0}
                   onClick={() => {
                     const step = selected?.is_custom
                       ? Number(product.custom_step_qty || 0.1)
@@ -430,10 +435,10 @@ export default function ProductPage() {
             <button
               type="button"
               onClick={addToCart}
-              disabled={!selected || variants.length === 0}
+              disabled={!selected || variants.length === 0 || availableStock <= 0}
               className="mt-6 w-full rounded-2xl bg-[#791e30] px-5 py-4 font-black text-[#f1d493] shadow-md transition hover:bg-[#541222] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              🛒 ဈေးခြင်းထဲ ထည့်မည်
+              {availableStock <= 0 ? "ပစ္စည်းပြတ်နေပါသည်" : "🛒 ဈေးခြင်းထဲ ထည့်မည်"}
             </button>
 
             <Link

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import OwlLoader from "@/components/owl-loader";
 
 type Order = {
   id: string;
@@ -105,9 +106,7 @@ export default function OrderDetailPage() {
 
   if (loading) {
     return (
-      <main className="min-h-screen bg-[#fffdf9] px-4 py-20 text-center">
-        <p className="font-semibold text-[#8a641d]">အော်ဒါအသေးစိတ် ဖတ်ရှုနေပါသည်...</p>
-      </main>
+      <OwlLoader className="min-h-screen bg-[#fffdf9]" />
     );
   }
 

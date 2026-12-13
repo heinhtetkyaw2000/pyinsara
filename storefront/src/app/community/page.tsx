@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import OwlLoader from "@/components/owl-loader";
 
 type Room = {
   id: string;
@@ -155,6 +156,12 @@ export default function CommunityPage() {
 
     setLoading(false);
   }, []);
+
+  useEffect(() => {
+    const refreshFromRealtime = () => { void loadCommunity(); };
+    window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
+    return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
+  }, [loadCommunity]);
 
   useEffect(() => {
     loadCommunity();
@@ -375,9 +382,7 @@ export default function CommunityPage() {
 
   if (loading) {
     return (
-      <main className="min-h-screen bg-[#fffaf5] p-8 text-center text-[#791e30]">
-        Community ဖွင့်နေပါတယ်...
-      </main>
+      <OwlLoader className="min-h-screen bg-[#fffaf5]" />
     );
   }
 

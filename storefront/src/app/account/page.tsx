@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import OwlLoader from "@/components/owl-loader";
 
 export default function AccountPage() {
   const router = useRouter();
@@ -158,7 +159,7 @@ export default function AccountPage() {
   }
 
   if (loading) {
-    return <main className="mx-auto max-w-xl p-8 text-center">ဖွင့်နေပါတယ်...</main>;
+    return <OwlLoader className="min-h-screen" />;
   }
 
   return (

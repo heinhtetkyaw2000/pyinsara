@@ -1,5 +1,6 @@
 "use client";
 
+import OwlLoader from "@/components/owl-loader";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
@@ -70,6 +71,12 @@ export default function AdminDhammaPage() {
 
     setLoading(false);
   }, []);
+
+  useEffect(() => {
+    const refreshFromRealtime = () => { void loadData(); };
+    window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
+    return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
+  }, [loadData]);
 
   useEffect(() => {
     void loadData();
@@ -321,7 +328,7 @@ export default function AdminDhammaPage() {
           </button>
         </section>
 
-        {loading ? <p className="py-8 text-center">Loading...</p> : (
+        {loading ? <OwlLoader className="!min-h-[150px]" /> : (
           <section className="space-y-3">
             <h2 className="font-bold">{tab === "media" ? "Media စာရင်း" : "စာအုပ်စာရင်း"}</h2>
 

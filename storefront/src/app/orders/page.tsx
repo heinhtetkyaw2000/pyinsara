@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import OwlLoader from "@/components/owl-loader";
 
 type Order = {
   id: string;
@@ -88,9 +89,7 @@ export default function OrdersPage() {
         </div>
 
         {loading ? (
-          <div className="rounded-2xl border border-[#eee2c9] bg-white p-12 text-center">
-            <p className="text-[#8b6b37]">အော်ဒါများကို ဖတ်ရှုနေပါသည်...</p>
-          </div>
+          <OwlLoader className="!min-h-[180px]" />
         ) : error ? (
           <div className="rounded-2xl border border-red-200 bg-red-50 p-5 text-red-700">
             အော်ဒါများ ဖတ်ရှုရာတွင် အမှားရှိနေပါသည်။

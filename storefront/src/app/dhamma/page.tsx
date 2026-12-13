@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import OwlLoader from "@/components/owl-loader";
 import { useRouter } from "next/navigation";
 
 type Book = {
@@ -177,6 +178,12 @@ export default function DhammaPage() {
 
     setLoading(false);
   }, [router]);
+
+  useEffect(() => {
+    const refreshFromRealtime = () => { void loadLibrary(); };
+    window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
+    return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
+  }, [loadLibrary]);
 
   useEffect(() => {
     loadLibrary();
@@ -548,10 +555,7 @@ export default function DhammaPage() {
         )}
 
         {loading ? (
-          <div className="rounded-3xl bg-white p-16 text-center text-[#987b5b]">
-            <div className="animate-pulse text-5xl text-amber-500">❀</div>
-            <p className="mt-4">ဓမ္မစာကြည့်တိုက်ကို ဖွင့်နေပါသည်...</p>
-          </div>
+          <OwlLoader className="!min-h-[180px]" />
         ) : showDownloads ? (
           <section className="space-y-5">
             <div>

@@ -1,5 +1,6 @@
 "use client";
 
+import OwlLoader from "@/components/owl-loader";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
@@ -100,6 +101,12 @@ export default function AdminFinancePage() {
 
     setLoading(false);
   }, []);
+
+  useEffect(() => {
+    const refreshFromRealtime = () => { void loadData(); };
+    window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
+    return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
+  }, [loadData]);
 
   useEffect(() => {
     loadData();
@@ -320,9 +327,7 @@ export default function AdminFinancePage() {
           </div>
 
           {loading ? (
-            <p className="py-8 text-center text-sm text-[#806E68]">
-              Loading...
-            </p>
+            <OwlLoader className="!min-h-[150px]" />
           ) : paidOrders.length === 0 ? (
             <p className="py-8 text-center text-sm text-[#806E68]">
               Paid အော်ဒါ မရှိသေးပါ
@@ -355,9 +360,7 @@ export default function AdminFinancePage() {
           <h2 className="text-lg font-bold">အသုံးစရိတ်မှတ်တမ်း</h2>
 
           {loading ? (
-            <p className="py-6 text-center text-sm text-[#806E68]">
-              Loading...
-            </p>
+            <OwlLoader className="!min-h-[120px]" />
           ) : expenses.length === 0 ? (
             <p className="py-6 text-center text-sm text-[#806E68]">
               အသုံးစရိတ် မရှိသေးပါ

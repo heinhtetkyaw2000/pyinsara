@@ -159,8 +159,7 @@ export default function OwlReactionBar({
   return (
     <div className="mt-2">
       <div className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-full border border-[#eadcc8] bg-[#fffaf5]/95 px-2 py-1 shadow-sm">
-        {reactionDetails.map((reaction) => {
-          if (!reaction.sticker_path) return null;
+        {reactionDetails.filter((reaction) => reaction.count > 0 && !!reaction.sticker_path).map((reaction) => {
           return (
             <button
               key={reaction.code}
@@ -176,7 +175,7 @@ export default function OwlReactionBar({
               } disabled:opacity-60`}
             >
               <img
-                src={reaction.sticker_path}
+                src={reaction.sticker_path || ""}
                 alt={reaction.label}
                 className="h-6 w-6 object-contain"
               />
@@ -217,7 +216,7 @@ export default function OwlReactionBar({
               >
                 {reaction.sticker_path ? (
                   <img
-                    src={reaction.sticker_path}
+                    src={reaction.sticker_path || ""}
                     alt={reaction.label}
                     className="h-10 w-10 object-contain"
                   />

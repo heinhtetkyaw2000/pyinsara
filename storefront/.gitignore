@@ -1,6 +1,10 @@
-node_modules
-.next
-out
+node_modules/
+.next/
+out/
 .env
 .env.local
 .env.*.local
+*.tsbuildinfo
+*.swp
+*.swo
+.DS_Store

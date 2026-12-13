@@ -1,5 +1,6 @@
 "use client";
 
+import OwlLoader from "@/components/owl-loader";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
@@ -77,6 +78,12 @@ export default function AdminPointsPage() {
 
     setLoading(false);
   }, []);
+
+  useEffect(() => {
+    const refreshFromRealtime = () => { void loadData(); };
+    window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
+    return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
+  }, [loadData]);
 
   useEffect(() => {
     loadData();
@@ -319,9 +326,7 @@ export default function AdminPointsPage() {
           )}
 
           {loading ? (
-            <p className="py-8 text-center text-sm text-[#806E68]">
-              Loading...
-            </p>
+            <OwlLoader className="!min-h-[150px]" />
           ) : selectedHistory.length === 0 ? (
             <p className="py-8 text-center text-sm text-[#806E68]">
               Points မှတ်တမ်း မရှိသေးပါ

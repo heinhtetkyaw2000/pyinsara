@@ -3,6 +3,7 @@
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
+import OwlLoader from "@/components/owl-loader";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -145,9 +146,11 @@ export default function PaymentPage() {
       </h1>
 
       {!order ? (
-        <p className="text-center text-gray-500">
-          {error || "ဖတ်ရှုနေပါသည်..."}
-        </p>
+        error ? (
+          <p className="text-center text-red-600">{error}</p>
+        ) : (
+          <OwlLoader className="!min-h-[180px]" />
+        )
       ) : (
         <div className="space-y-5">
           <section className="rounded-xl border bg-white p-5">

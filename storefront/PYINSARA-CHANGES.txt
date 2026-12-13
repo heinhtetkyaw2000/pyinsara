@@ -1,11 +1,10 @@
-Pyinsara archive changes
+Pyinsara project updates
 
-1. Removed the Short Videos customer routes and related components from the app source.
-2. Removed Short Videos and Short Video Reports tabs and database queries from Admin Community.
-3. Preserved the original public/pyinsara-logo.jpg and all other public assets.
-4. Preserved Supabase schema and all database/storage tables, rows, buckets, and policies.
-5. Improved Channel media signed-URL loading: concurrent URL creation, explicit per-post error display, and console diagnostics.
-6. New Channel posts now save media_mime and media_name alongside media_path.
-7. Fixed a duplicated update() call in Admin Channel status handling.
+- Added app-wide Supabase Realtime listener for the app's public data tables.
+- Active route refreshes after database changes; tab focus/visibility and internet reconnect also trigger a re-sync.
+- Added Supabase migration 202612130003_app_wide_realtime.sql. Apply it in the Supabase project to enable the tables in the Realtime publication.
+- Standardized remaining page/list loading placeholders to the existing OwlLoader.
+- Kept per-action pending labels and disabled states to prevent duplicate submissions.
+- Existing order voice notification feature remains included.
 
-Important: The current private channel-media bucket and its RLS policies were not changed. Existing media URL failures still need a runtime retest; the app now displays the actual signed-URL error instead of a generic membership/policy warning.
+Validation: dependency installation timed out in this environment, so a full Next.js build/typecheck was not completed.

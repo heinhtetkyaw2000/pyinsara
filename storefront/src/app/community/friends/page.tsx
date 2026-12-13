@@ -65,6 +65,14 @@ export default function FriendsPage() {
   }, []);
 
   useEffect(() => {
+    const refreshFromRealtime = () => {
+      if (userId) void loadData(userId);
+    };
+    window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
+    return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
+  }, [loadData, userId]);
+
+  useEffect(() => {
     let active = true;
     supabase.auth.getUser().then(async ({ data }) => {
       if (!active) return;

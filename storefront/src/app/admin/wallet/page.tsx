@@ -1,5 +1,6 @@
 "use client";
 
+import OwlLoader from "@/components/owl-loader";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
@@ -87,6 +88,12 @@ export default function AdminWalletPage() {
     setProofs(proofMap);
     setLoading(false);
   }, []);
+
+  useEffect(() => {
+    const refreshFromRealtime = () => { void loadRequests(); };
+    window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
+    return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
+  }, [loadRequests]);
 
   useEffect(() => {
     loadRequests();
@@ -194,7 +201,7 @@ export default function AdminWalletPage() {
         )}
 
         {loading ? (
-          <p className="py-10 text-center">Wallet စာရင်း ရယူနေသည်...</p>
+          <OwlLoader className="!min-h-[150px]" />
         ) : filtered.length === 0 ? (
           <p className="py-10 text-center text-stone-500">
             တောင်းဆိုမှု မရှိပါ။

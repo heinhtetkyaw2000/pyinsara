@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import OwlLoader from "@/components/owl-loader";
 
 type Channel = {
   id: string;
@@ -93,6 +94,12 @@ export default function ChannelsPage() {
 
     setLoading(false);
   }, []);
+
+  useEffect(() => {
+    const refreshFromRealtime = () => { void loadChannels(); };
+    window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
+    return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
+  }, [loadChannels]);
 
   useEffect(() => {
     void loadChannels();
@@ -200,9 +207,7 @@ export default function ChannelsPage() {
         )}
 
         {loading ? (
-          <div className="py-16 text-center text-sm text-[#927f70]">
-            Channel များ ရယူနေသည်...
-          </div>
+          <OwlLoader className="!min-h-[180px]" />
         ) : filteredChannels.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-[#d9c6a6] bg-white p-8 text-center">
             <div className="text-4xl">📢</div>

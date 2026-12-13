@@ -1,5 +1,6 @@
 "use client";
 
+import OwlLoader from "@/components/owl-loader";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
@@ -72,6 +73,12 @@ export default function AdminPermissionsPage() {
 
     setLoading(false);
   }, []);
+
+  useEffect(() => {
+    const refreshFromRealtime = () => { void loadAdmins(); };
+    window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
+    return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
+  }, [loadAdmins]);
 
   useEffect(() => {
     void loadAdmins();
@@ -168,7 +175,7 @@ export default function AdminPermissionsPage() {
           </div>
 
           {loading ? (
-            <p className="py-8 text-center text-gray-500">Loading...</p>
+            <OwlLoader className="!min-h-[150px]" />
           ) : admins.length === 0 ? (
             <p className="py-8 text-center text-gray-500">
               Admin စာရင်း မရှိသေးပါ။

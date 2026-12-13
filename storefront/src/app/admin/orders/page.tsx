@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import OwlLoader from "@/components/owl-loader";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
 type Order = {
@@ -58,6 +59,8 @@ export default function AdminOrdersPage() {
   const [selected, setSelected] = useState<Order | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [message, setMessage] = useState("");
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const announcedOrderIds = useRef(new Set<string>());
 
   const loadOrders = useCallback(async () => {
     setLoading(true);
@@ -75,8 +78,70 @@ export default function AdminOrdersPage() {
   }, []);
 
   useEffect(() => {
-    loadOrders();
+    const refreshFromRealtime = () => { void loadOrders(); };
+    window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
+    return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
   }, [loadOrders]);
+
+  const speakOrder = useCallback((orderNumber: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const announcement = new SpeechSynthesisUtterance(
+      `အသိပေးချက်။ အမှာစာနံပါတ် ${orderNumber} ရောက်ရှိလာပါပြီ။`
+    );
+    announcement.lang = "my-MM";
+    const burmeseVoice = window.speechSynthesis
+      .getVoices()
+      .find((voice) => voice.lang.toLowerCase().startsWith("my"));
+    if (burmeseVoice) announcement.voice = burmeseVoice;
+    announcement.rate = 0.9;
+    announcement.pitch = 1;
+    window.speechSynthesis.speak(announcement);
+  }, []);
+
+  useEffect(() => {
+    void loadOrders();
+
+    const channel = supabase
+      .channel("admin-new-order-announcements")
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "orders" },
+        (payload) => {
+          const newOrder = payload.new as Partial<Order>;
+          if (!newOrder.id || announcedOrderIds.current.has(newOrder.id)) return;
+          announcedOrderIds.current.add(newOrder.id);
+          void loadOrders();
+          if (voiceEnabled) {
+            speakOrder(newOrder.order_number || newOrder.id.slice(0, 8));
+          }
+          setMessage(
+            `အမှာစာအသစ် ${newOrder.order_number || newOrder.id.slice(0, 8)} ရောက်ရှိလာပါပြီ။`
+          );
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [loadOrders, speakOrder, voiceEnabled]);
+
+  function enableOrderVoice() {
+    if (!("speechSynthesis" in window)) {
+      setMessage("ဤ Browser တွင် အသံဖတ်ပြစနစ် မရရှိနိုင်ပါ။");
+      return;
+    }
+    setVoiceEnabled(true);
+    window.speechSynthesis.cancel();
+    const test = new SpeechSynthesisUtterance("အော်ဒါအသံအသိပေးချက် ဖွင့်ပြီးပါပြီ။");
+    test.lang = "my-MM";
+    const burmeseVoice = window.speechSynthesis
+      .getVoices()
+      .find((voice) => voice.lang.toLowerCase().startsWith("my"));
+    if (burmeseVoice) test.voice = burmeseVoice;
+    test.rate = 0.9;
+    window.speechSynthesis.speak(test);
+  }
 
   async function updateOrder(
     order: Order,
@@ -134,12 +199,24 @@ export default function AdminOrdersPage() {
             <h1 className="text-2xl font-bold text-[#791e30]">အော်ဒါစီမံခန့်ခွဲမှု</h1>
             <p className="mt-1 text-sm text-stone-600">နောက်ဆုံးအော်ဒါ ၁၀၀ ခု</p>
           </div>
-          <button
-            onClick={loadOrders}
-            className="rounded-xl border border-[#b99558] px-4 py-2 text-sm font-semibold"
-          >
-            ပြန်လည်ရယူရန်
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={voiceEnabled ? () => {
+                setVoiceEnabled(false);
+                window.speechSynthesis?.cancel();
+              } : enableOrderVoice}
+              className={`rounded-xl px-4 py-2 text-sm font-semibold ${voiceEnabled ? "bg-emerald-700 text-white" : "border border-[#b99558] bg-white"}`}
+              aria-pressed={voiceEnabled}
+            >
+              {voiceEnabled ? "🔊 Order အသံဖွင့်ထားသည်" : "🔇 Order အသံဖွင့်ရန်"}
+            </button>
+            <button
+              onClick={() => void loadOrders()}
+              className="rounded-xl border border-[#b99558] px-4 py-2 text-sm font-semibold"
+            >
+              ပြန်လည်ရယူရန်
+            </button>
+          </div>
         </div>
 
         <div className="mt-5 flex flex-wrap gap-2">
@@ -163,7 +240,7 @@ export default function AdminOrdersPage() {
         )}
 
         {loading ? (
-          <p className="py-10 text-center">အော်ဒါများ ရယူနေသည်...</p>
+          <OwlLoader className="!min-h-[150px]" />
         ) : visibleOrders.length === 0 ? (
           <p className="py-10 text-center text-stone-500">အော်ဒါမရှိသေးပါ။</p>
         ) : (

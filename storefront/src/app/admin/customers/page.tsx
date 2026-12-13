@@ -1,5 +1,6 @@
 "use client";
 
+import OwlLoader from "@/components/owl-loader";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
@@ -101,6 +102,12 @@ export default function AdminCustomersPage() {
   }, []);
 
   useEffect(() => {
+    const refreshFromRealtime = () => { void loadCustomers(); };
+    window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
+    return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
+  }, [loadCustomers]);
+
+  useEffect(() => {
     loadCustomers();
   }, [loadCustomers]);
 
@@ -178,7 +185,7 @@ export default function AdminCustomersPage() {
         )}
 
         {loading ? (
-          <p className="py-10 text-center">ဖောက်သည်စာရင်း ရယူနေသည်...</p>
+          <OwlLoader className="!min-h-[150px]" />
         ) : filtered.length === 0 ? (
           <p className="py-10 text-center text-stone-500">
             ဖောက်သည်မတွေ့ပါ။

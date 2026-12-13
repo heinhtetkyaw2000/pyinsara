@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import * as tus from "tus-js-client";
 import OwlReactionBar from "@/components/community/owl-reaction-bar";
+import OwlLoader from "@/components/owl-loader";
 
 type Channel = {
   id: string;
@@ -44,6 +46,7 @@ export default function ChannelDetailPage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [uploadStatus, setUploadStatus] = useState("");
+  const [uploadPercent, setUploadPercent] = useState(0);
   const [attachmentMenu, setAttachmentMenu] = useState(false);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -132,6 +135,12 @@ export default function ChannelDetailPage() {
   }, [channelId]);
 
   useEffect(() => {
+    const refreshFromRealtime = () => { void loadChannel(); };
+    window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
+    return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
+  }, [loadChannel]);
+
+  useEffect(() => {
     void loadChannel();
   }, [loadChannel]);
 
@@ -183,6 +192,7 @@ export default function ChannelDetailPage() {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl("");
     setSelectedFile(null);
+    setUploadPercent(0);
   }
 
   function chooseFile(file: File | null) {
@@ -197,6 +207,7 @@ export default function ChannelDetailPage() {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setError("");
     setSelectedFile(file);
+    setUploadPercent(0);
     setPreviewUrl(URL.createObjectURL(file));
   }
 
@@ -321,17 +332,69 @@ export default function ChannelDetailPage() {
       mediaName = selectedFile.name;
       mediaMime = selectedFile.type || "application/octet-stream";
 
+      setUploadPercent(0);
       setUploadStatus("ဖိုင် Upload လုပ်နေသည်...");
-      const { error: uploadError } = await supabase.storage
-        .from("py-community-media")
-        .upload(mediaPath, selectedFile, {
-          contentType: selectedFile.type || undefined,
-          upsert: false,
-        });
 
-      if (uploadError) {
+      try {
+        const { data: sessionData, error: sessionError } =
+          await supabase.auth.getSession();
+
+        if (sessionError || !sessionData.session?.access_token) {
+          throw new Error("Login Session မရှိပါ။ ပြန်ဝင်ပေးပါ။");
+        }
+
+        const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+        const supabaseKey =
+          process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+        if (!supabaseUrl || !supabaseKey) {
+          throw new Error("Supabase Environment Variables မရှိပါ။");
+        }
+
+        await new Promise<void>((resolve, reject) => {
+          const upload = new tus.Upload(selectedFile, {
+            endpoint: `${supabaseUrl}/storage/v1/upload/resumable`,
+            headers: {
+              authorization: `Bearer ${sessionData.session!.access_token}`,
+              apikey: supabaseKey,
+              "x-upsert": "false",
+            },
+            metadata: {
+              bucketName: "py-community-media",
+              objectName: mediaPath!,
+              contentType: mediaMime!,
+              cacheControl: "3600",
+            },
+            chunkSize: 6 * 1024 * 1024,
+            retryDelays: [0, 3000, 5000, 10000, 20000],
+            removeFingerprintOnSuccess: true,
+            onError(error) {
+              reject(error);
+            },
+            onProgress(bytesUploaded, bytesTotal) {
+              const percent = bytesTotal > 0
+                ? Math.min(100, Math.round((bytesUploaded / bytesTotal) * 100))
+                : 0;
+              setUploadPercent(percent);
+              setUploadStatus(`ဖိုင် Upload လုပ်နေသည်... ${percent}%`);
+            },
+            onSuccess() {
+              setUploadPercent(100);
+              resolve();
+            },
+          });
+
+          upload.start();
+        });
+      } catch (uploadError) {
         setUploadStatus("");
-        setError(`ဖိုင် Upload မအောင်မြင်ပါ။ ${uploadError.message}`);
+        setUploadPercent(0);
+        setError(
+          `ဖိုင် Upload မအောင်မြင်ပါ။ ${
+            uploadError instanceof Error ? uploadError.message : String(uploadError)
+          }`
+        );
         setSending(false);
         return;
       }
@@ -554,9 +617,7 @@ export default function ChannelDetailPage() {
         )}
 
         {loading ? (
-          <div className="py-16 text-center text-sm text-[#927f70]">
-            Channel ကို ဖွင့်နေသည်...
-          </div>
+          <OwlLoader className="!min-h-[180px]" />
         ) : !channel ? (
           <div className="rounded-2xl bg-white p-6 text-center text-sm text-[#927f70]">
             Channel ကို ဖွင့်မရပါ။
@@ -716,13 +777,41 @@ export default function ChannelDetailPage() {
                 )}
 
                 {uploadStatus && (
-                  <div className="mt-3 rounded-xl border border-[#eadcc5] bg-[#fffaf5] p-3">
-                    <p className="text-xs font-bold text-[#791e30]">{uploadStatus}</p>
-                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#eadcc5]">
-                      <div className="h-full w-1/3 animate-pulse rounded-full bg-[#b99558]" />
-                    </div>
-                  </div>
-                )}
+        <div className="mt-3 rounded-xl border border-[#eadcc5] bg-[#fffaf5] p-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs font-bold text-[#791e30]">{uploadStatus}</p>
+            {selectedFile && (
+              <span className="shrink-0 text-sm font-black tabular-nums text-[#791e30]">
+                {uploadPercent}%
+              </span>
+            )}
+          </div>
+
+          <div className="mt-3 flex items-center justify-center gap-2">
+            {["love", "funny", "wow", "sad", "angry", "thanks"].map((owl) => (
+              <img
+                key={owl}
+                src={`/owls/${owl}.webp`}
+                alt=""
+                className="h-7 w-7 animate-pulse object-contain"
+              />
+            ))}
+          </div>
+
+          <div
+            className="mt-3 h-2.5 overflow-hidden rounded-full bg-[#eadcc5]"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={uploadPercent}
+          >
+            <div
+              className="h-full rounded-full bg-[#b99558] transition-[width] duration-200 ease-out"
+              style={{ width: `${uploadPercent}%` }}
+            />
+          </div>
+        </div>
+      )}
 
                 {attachmentMenu && (
                   <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl border border-[#eadcc5] bg-[#fffaf5] p-2">

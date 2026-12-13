@@ -142,6 +142,12 @@ export default function AdminDashboardPage() {
   }, []);
 
   useEffect(() => {
+    const refreshFromRealtime = () => { void loadDashboard(); };
+    window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
+    return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
+  }, [loadDashboard]);
+
+  useEffect(() => {
     loadDashboard();
   }, [loadDashboard]);
 

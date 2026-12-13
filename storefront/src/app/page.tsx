@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import OwlLoader from "@/components/owl-loader";
 
 type Product = {
   id: string;
@@ -171,7 +172,7 @@ export default function HomePage() {
         {error && <p className="text-sm text-red-600 bg-red-50 p-4 rounded-xl">{error}</p>}
 
         {loading ? (
-          <div className="py-20 text-center text-[#861D2B] font-bold">ပစ္စည်းများ ရယူနေသည်...</div>
+          <OwlLoader className="!min-h-[180px]" />
         ) : filtered.length === 0 ? (
           <div className="bg-white rounded-3xl border border-[#eee5d6] py-16 text-center">
             <div className="text-4xl text-[#bd9856]">✧</div>
@@ -181,16 +182,17 @@ export default function HomePage() {
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
             {filtered.map(p => (
-              <a href={`/product/${p.id}`} key={p.id} className="group bg-white rounded-2xl sm:rounded-3xl overflow-hidden border border-[#B99558]/50 shadow-md hover:shadow-xl hover:-translate-y-1 transition">
+              <a href={`/product/${p.id}`} key={p.id} className={`group bg-white rounded-2xl sm:rounded-3xl overflow-hidden border border-[#B99558]/50 shadow-md hover:shadow-xl hover:-translate-y-1 transition ${Number(p.stock_qty || 0) <= 0 ? "opacity-70" : ""}`}>
                 <div className="aspect-square bg-[#F7F1E8] relative overflow-hidden">
-                  {p.image_url ? <img src={p.image_url} alt={p.name_my || p.name} className="w-full h-full object-cover group-hover:scale-105 transition duration-500" /> : <div className="w-full h-full grid place-items-center text-5xl text-[#B99558]">✦</div>}
+                  {p.image_url ? <img src={p.image_url} alt={p.name_my || p.name} className={`w-full h-full object-cover transition duration-500 ${Number(p.stock_qty || 0) <= 0 ? "opacity-55 grayscale-[20%]" : "group-hover:scale-105"}`} /> : <div className={`w-full h-full grid place-items-center text-5xl text-[#B99558] ${Number(p.stock_qty || 0) <= 0 ? "opacity-55" : ""}`}>✦</div>}
                   <span className="absolute top-3 left-3 bg-white/90 text-[#861D2B] rounded-full px-2.5 py-1 text-[9px] font-black">PYINSARA</span>
+                  {Number(p.stock_qty || 0) <= 0 && <span className="absolute inset-x-0 bottom-0 bg-[#302326]/75 text-white text-center py-2 text-xs font-black tracking-wide">ပစ္စည်းပြတ်နေသည် · OUT OF STOCK</span>}
                 </div>
                 <div className="p-3 sm:p-4">
                   <h3 className="font-bold text-sm text-[#4b3035] line-clamp-2 min-h-10">{p.name_my || p.name}</h3>
                   <div className="text-[#861D2B] font-black mt-2 text-sm">{p.price_mmk ? money(p.price_mmk) : "ဈေးနှုန်းကြည့်ရန်"}</div>
                   <div className="flex justify-between items-center mt-3 pt-3 border-t border-[#f1ece4]">
-                    <span className="text-[10px] text-gray-400">{Number(p.stock_qty || 0) > 0 ? "လက်ကျန်ရှိ" : "စစ်ဆေးရန်"}</span>
+                    <span className={`text-[10px] font-bold ${Number(p.stock_qty || 0) > 0 ? "text-emerald-700" : "text-gray-500"}`}>{Number(p.stock_qty || 0) > 0 ? "လက်ကျန်ရှိ" : "ပစ္စည်းပြတ်နေသည်"}</span>
                     <span className="w-8 h-8 rounded-xl bg-[#861D2B] text-white grid place-items-center">→</span>
                   </div>
                 </div>

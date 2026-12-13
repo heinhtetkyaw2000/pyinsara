@@ -1,5 +1,6 @@
 "use client";
 
+import OwlLoader from "@/components/owl-loader";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
@@ -106,6 +107,12 @@ export default function AdminProductsPage() {
 
     setLoading(false);
   }, []);
+
+  useEffect(() => {
+    const refreshFromRealtime = () => { void loadProducts(); };
+    window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
+    return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
+  }, [loadProducts]);
 
   useEffect(() => {
     loadProducts();
@@ -574,9 +581,7 @@ export default function AdminProductsPage() {
         </div>
 
         {loading ? (
-          <p className="rounded-lg bg-white p-6 text-center text-gray-500">
-            စာရင်းဖတ်နေသည်...
-          </p>
+          <OwlLoader className="!min-h-[150px]" />
         ) : filtered.length === 0 ? (
           <p className="rounded-lg bg-white p-6 text-center text-gray-500">
             ကုန်ပစ္စည်း မတွေ့ပါ။

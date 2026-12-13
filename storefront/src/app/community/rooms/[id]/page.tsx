@@ -1,5 +1,6 @@
 "use client";
 
+import OwlLoader from "@/components/owl-loader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -179,6 +180,12 @@ export default function ChatRoomPage() {
 
     setLoading(false);
   }, [roomId]);
+
+  useEffect(() => {
+    const refreshFromRealtime = () => { void loadRoom(); };
+    window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
+    return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
+  }, [loadRoom]);
 
   useEffect(() => {
     loadRoom();
@@ -480,9 +487,7 @@ export default function ChatRoomPage() {
 
   if (loading) {
     return (
-      <main className="min-h-screen bg-[#fffaf5] p-8 text-center text-[#791e30]">
-        Chat ဖွင့်နေပါတယ်...
-      </main>
+      <OwlLoader className="min-h-screen bg-[#fffaf5]" />
     );
   }
 

@@ -1,0 +1,2233 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { supabase } from "@/lib/supabase";
+
+type Room = {
+  id: string;
+  room_type: "direct" | "group";
+  title: string | null;
+  description: string | null;
+  created_by: string;
+  updated_at: string;
+};
+
+type Member = {
+  room_id: string;
+  user_id: string;
+  role: string;
+  is_archived: boolean;
+  is_pinned: boolean;
+  is_muted: boolean;
+};
+
+type Message = {
+  id: string;
+  room_id: string;
+  sender_id: string;
+  message_type: string;
+  content: string | null;
+  is_deleted: boolean;
+  created_at: string;
+};
+
+type Profile = {
+  id: string;
+  full_name: string | null;
+  username: string | null;
+};
+
+export default function CommunityPage() {
+  const [userId, setUserId] = useState("");
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [allRoomMembers, setAllRoomMembers] = useState<Member[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+
+  const [tab, setTab] = useState<"chats" | "groups" | "channels">("chats");
+  const [search, setSearch] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [showCreateMenu, setShowCreateMenu] = useState(false);
+
+  const [groupName, setGroupName] = useState("");
+  const [groupDescription, setGroupDescription] = useState("");
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const loadCommunity = useCallback(async () => {
+    const { data: auth } = await supabase.auth.getUser();
+
+    if (!auth.user) {
+      window.location.href = "/login";
+      return;
+    }
+
+    const uid = auth.user.id;
+    setUserId(uid);
+
+    const { data: myMembers, error: memberError } = await supabase
+      .from("py_community_members")
+      .select("room_id,user_id,role,is_archived,is_pinned,is_muted")
+      .eq("user_id", uid);
+
+    if (memberError) {
+      setError("Member အချက်အလက် ရယူမရပါ။ " + memberError.message);
+      setLoading(false);
+      return;
+    }
+
+    const memberRows = (myMembers || []) as Member[];
+    setMembers(memberRows);
+
+    const roomIds = memberRows.map((m) => m.room_id);
+
+    if (roomIds.length === 0) {
+      setRooms([]);
+      setMessages([]);
+      setProfiles([]);
+      setLoading(false);
+      return;
+    }
+
+    const { data: roomData, error: roomError } = await supabase
+      .from("py_community_rooms")
+      .select("id,room_type,title,description,created_by,updated_at")
+      .in("id", roomIds)
+      .eq("is_active", true)
+      .order("updated_at", { ascending: false });
+
+    if (roomError) {
+      setError("Chat ခန်း ရယူမရပါ။ " + roomError.message);
+      setLoading(false);
+      return;
+    }
+
+    setRooms((roomData || []) as Room[]);
+
+    const { data: messageData, error: messageError } = await supabase
+      .from("py_community_messages")
+      .select("id,room_id,sender_id,message_type,content,is_deleted,created_at")
+      .in("room_id", roomIds)
+      .order("created_at", { ascending: false })
+      .limit(200);
+
+    if (messageError) {
+      setError("Message ရယူမရပါ။ " + messageError.message);
+    }
+
+    setMessages((messageData || []) as Message[]);
+
+    const { data: allMembers } = await supabase
+      .from("py_community_members")
+      .select("room_id,user_id,role,is_archived,is_pinned,is_muted")
+      .in("room_id", roomIds);
+
+    const allMemberRows = (allMembers || []) as Member[];
+    setAllRoomMembers(allMemberRows);
+
+    const otherIds = Array.from(
+      new Set(
+        allMemberRows
+          .map((m) => m.user_id)
+          .filter((id) => id !== uid)
+      )
+    );
+
+    if (otherIds.length > 0) {
+      const { data: profileData, error: profileError } = await supabase
+        .from("profiles")
+        .select("id,full_name,username")
+        .in("id", otherIds);
+
+      if (profileError) {
+        setError("Profile ရယူမရပါ။ " + profileError.message);
+      }
+
+      setProfiles((profileData || []) as Profile[]);
+    } else {
+      setProfiles([]);
+    }
+
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    loadCommunity();
+
+    const channel = supabase
+      .channel("py-community-list")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "py_community_messages",
+        },
+        () => loadCommunity()
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "py_community_members",
+        },
+        () => loadCommunity()
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [loadCommunity]);
+
+  const latestMessages = useMemo(() => {
+    const result = new Map<string, Message>();
+
+    for (const message of messages) {
+      if (!result.has(message.room_id)) {
+        result.set(message.room_id, message);
+      }
+    }
+
+    return result;
+  }, [messages]);
+
+  const visibleRooms = useMemo(() => {
+    return rooms
+      .filter((room) => {
+        const member = members.find((m) => m.room_id === room.id);
+
+        if (!member) return false;
+        if (member.is_archived !== showArchived) return false;
+
+        if (tab === "groups" && room.room_type !== "group") return false;
+        if (tab === "chats" && room.room_type !== "direct") return false;
+        if (tab === "channels") return false;
+
+        const otherMember = allRoomMembers.find(
+          (m) => m.room_id === room.id && m.user_id !== userId
+        );
+
+        const profile = profiles.find(
+          (p) => p.id === otherMember?.user_id
+        );
+
+        const title =
+          room.title ||
+          profile?.full_name ||
+          profile?.username ||
+          "တိုက်ရိုက်စကားပြော";
+
+        return title.toLowerCase().includes(search.toLowerCase());
+      })
+      .sort((a, b) => {
+        const aMember = members.find((m) => m.room_id === a.id);
+        const bMember = members.find((m) => m.room_id === b.id);
+
+        if (aMember?.is_pinned !== bMember?.is_pinned) {
+          return aMember?.is_pinned ? -1 : 1;
+        }
+
+        const aDate =
+          latestMessages.get(a.id)?.created_at || a.updated_at;
+
+        const bDate =
+          latestMessages.get(b.id)?.created_at || b.updated_at;
+
+        return (
+          new Date(bDate).getTime() -
+          new Date(aDate).getTime()
+        );
+      });
+  }, [
+    rooms,
+    members,
+    profiles,
+    allRoomMembers,
+    userId,
+    tab,
+    search,
+    showArchived,
+    latestMessages,
+  ]);
+
+  async function createGroup(e: React.FormEvent) {
+    e.preventDefault();
+
+    if (!groupName.trim() || !userId) return;
+
+    setSaving(true);
+    setError("");
+
+    const { data: room, error: roomError } = await supabase
+      .from("py_community_rooms")
+      .insert({
+        room_type: "group",
+        title: groupName.trim(),
+        description: groupDescription.trim() || null,
+        created_by: userId,
+      })
+      .select("id")
+      .single();
+
+    if (roomError || !room) {
+      setError("Group ဖန်တီးမရပါ။ " + (roomError?.message || ""));
+      setSaving(false);
+      return;
+    }
+
+    const { error: memberError } = await supabase
+      .from("py_community_members")
+      .insert({
+        room_id: room.id,
+        user_id: userId,
+        role: "owner",
+      });
+
+    if (memberError) {
+      setError("Group Member ထည့်မရပါ။ " + memberError.message);
+      setSaving(false);
+      return;
+    }
+
+    setGroupName("");
+    setGroupDescription("");
+    setShowCreate(false);
+    setTab("groups");
+
+    await loadCommunity();
+    setSaving(false);
+  }
+
+  async function togglePin(roomId: string, current: boolean) {
+    const { error } = await supabase
+      .from("py_community_members")
+      .update({ is_pinned: !current })
+      .eq("room_id", roomId)
+      .eq("user_id", userId);
+
+    if (error) {
+      setError(error.message);
+      return;
+    }
+
+    await loadCommunity();
+  }
+
+  async function toggleArchive(roomId: string, current: boolean) {
+    const { error } = await supabase
+      .from("py_community_members")
+      .update({ is_archived: !current })
+      .eq("room_id", roomId)
+      .eq("user_id", userId);
+
+    if (error) {
+      setError(error.message);
+      return;
+    }
+
+    await loadCommunity();
+  }
+
+  function roomTitle(room: Room) {
+    if (room.title) return room.title;
+
+    const other = allRoomMembers.find(
+      (m) => m.room_id === room.id && m.user_id !== userId
+    );
+
+    const profile = profiles.find(
+      (p) => p.id === other?.user_id
+    );
+
+    return (
+      profile?.full_name ||
+      profile?.username ||
+      "တိုက်ရိုက်စကားပြော"
+    );
+  }
+
+  function messagePreview(roomId: string) {
+    const message = latestMessages.get(roomId);
+
+    if (!message) return "စကားစတင်ပြောဆိုနိုင်ပါပြီ";
+    if (message.is_deleted) return "ဤစာကို ဖျက်ထားသည်";
+    if (message.message_type === "image") return "📷 ဓာတ်ပုံ";
+    if (message.message_type === "video") return "🎥 ဗီဒီယို";
+    if (message.message_type === "audio") return "🎤 အသံဖိုင်";
+    if (message.message_type === "file") return "📎 ဖိုင်";
+
+    return message.content || "စာအသစ်";
+  }
+
+  function formatTime(value: string) {
+    return new Date(value).toLocaleTimeString("my-MM", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  if (loading) {
+    return (
+      <main className="min-h-screen bg-[#fffaf5] p-8 text-center text-[#791e30]">
+        Community ဖွင့်နေပါတယ်...
+      </main>
+    );
+  }
+
+  return (
+    <main className="min-h-screen bg-[#fffaf5] pb-24 text-[#302326]">
+      <header className="sticky top-0 z-20 border-b border-[#eadcc8] bg-[#791e30] px-4 pb-4 pt-5 text-white shadow-sm">
+        <div className="mx-auto flex max-w-2xl items-center justify-between">
+          <div className="flex items-center gap-3">
+            <img
+              src="/pyinsara-logo.jpg"
+              alt="Pyinsara"
+              className="h-11 w-11 rounded-xl border border-[#e2c17d] bg-white object-contain p-1"
+            />
+
+            <div>
+              <h1 className="text-xl font-bold">Community</h1>
+              <p className="text-xs text-[#f2dcae]">
+                ပဉ္စရာ ဆက်သွယ်ရေး
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Link
+              href="/community/friends"
+              className="rounded-xl border border-[#e2c17d] bg-[#e2c17d] px-3 py-2 text-sm font-bold text-[#4a1721]"
+            >
+              👥 Friends
+            </Link>
+
+            <button
+              onClick={() => setShowArchived(!showArchived)}
+              className="rounded-xl border border-white/30 px-3 py-2 text-sm"
+            >
+              {showArchived ? "← Chats" : "Archive"}
+            </button>
+          </div>
+        </div>
+
+        <div className="mx-auto mt-4 max-w-2xl">
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="စကားပြောခန်း ရှာဖွေပါ..."
+            className="w-full rounded-xl border border-white/20 bg-white px-4 py-3 text-sm text-[#302326] outline-none placeholder:text-stone-400 focus:ring-2 focus:ring-[#e2c17d]"
+          />
+        </div>
+
+        <div className="mx-auto mt-4 grid max-w-2xl grid-cols-3 gap-2">
+          {[
+            ["chats", "Chats"],
+            ["groups", "Groups"],
+            ["channels", "Channels"],
+          ].map(([value, label]) => (
+            <button
+              key={value}
+              onClick={() => setTab(value as typeof tab)}
+              className={`rounded-xl py-2 text-sm font-bold ${
+                tab === value
+                  ? "bg-[#e2c17d] text-[#4a1721]"
+                  : "bg-white/10 text-white"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-2xl px-4 pt-4">
+        {error && (
+          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
+        {tab === "channels" ? (
+          <section className="rounded-2xl border border-[#eadcc8] bg-white p-6 text-center">
+            <div className="text-4xl">📢</div>
+            <h2 className="mt-3 font-bold text-[#791e30]">
+              Channels
+            </h2>
+            <p className="mt-2 text-sm text-stone-500">
+              Channel စနစ်ကို နောက်အဆင့်မှာ တည်ဆောက်ပါမယ်။
+            </p>
+          </section>
+        ) : (
+          <>
+            <div className="mb-3 flex items-center justify-between">
+              <p className="text-sm font-bold text-[#791e30]">
+                {showArchived
+                  ? "Archived Chats"
+                  : tab === "groups"
+                    ? "Groups"
+                    : "Chats"}
+              </p>
+
+              <span className="text-xs text-stone-500">
+                {visibleRooms.length} ခန်း
+              </span>
+            </div>
+
+            {visibleRooms.length === 0 ? (
+              <div className="rounded-2xl border border-[#eadcc8] bg-white px-5 py-12 text-center">
+                <div className="text-4xl">💬</div>
+
+                <p className="mt-3 font-bold text-[#791e30]">
+                  စကားပြောခန်း မရှိသေးပါ
+                </p>
+
+                <p className="mt-1 text-sm text-stone-500">
+                  Group အသစ်ဖန်တီးပြီး စတင်အသုံးပြုနိုင်ပါတယ်။
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-hidden rounded-2xl border border-[#eadcc8] bg-white">
+                {visibleRooms.map((room) => {
+                  const member = members.find(
+                    (m) => m.room_id === room.id
+                  );
+
+                  const message = latestMessages.get(room.id);
+
+                  return (
+                    <div
+                      key={room.id}
+                      className="flex items-center gap-3 border-b border-[#f1e8dd] px-3 py-3 last:border-0"
+                    >
+                      <Link
+                        href={`/community/rooms/${room.id}`}
+                        className="flex min-w-0 flex-1 items-center gap-3"
+                      >
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#791e30] text-xl text-[#e2c17d]">
+                          {room.room_type === "group" ? "👥" : "🦉"}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <p className="truncate font-bold text-[#302326]">
+                              {roomTitle(room)}
+                            </p>
+
+                            {member?.is_pinned && (
+                              <span className="text-xs text-[#b99558]">
+                                📌
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="mt-1 truncate text-sm text-stone-500">
+                            {message?.sender_id === userId ? "သင်: " : ""}
+                            {messagePreview(room.id)}
+                          </p>
+                        </div>
+
+                        <span className="shrink-0 text-[11px] text-stone-400">
+                          {message ? formatTime(message.created_at) : ""}
+                        </span>
+                      </Link>
+
+                      <div className="flex shrink-0 flex-col gap-1">
+                        <button
+                          onClick={() =>
+                            togglePin(room.id, !!member?.is_pinned)
+                          }
+                          className="rounded-lg px-2 py-1 text-xs text-[#9b7135]"
+                          title="Pin"
+                        >
+                          {member?.is_pinned ? "📌" : "📍"}
+                        </button>
+
+                        <button
+                          onClick={() =>
+                            toggleArchive(room.id, !!member?.is_archived)
+                          }
+                          className="rounded-lg px-2 py-1 text-xs text-stone-400"
+                          title="Archive"
+                        >
+                          {showArchived ? "↩️" : "📦"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+
+        {showCreate && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <form
+              onSubmit={createGroup}
+              className="w-full max-w-md space-y-4 rounded-2xl bg-white p-5 shadow-xl"
+            >
+              <h2 className="text-lg font-bold text-[#791e30]">
+                Group အသစ်ဖန်တီးရန်
+              </h2>
+
+              <input
+                required
+                maxLength={80}
+                value={groupName}
+                onChange={(e) => setGroupName(e.target.value)}
+                placeholder="Group အမည်"
+                className="w-full rounded-xl border p-3 outline-none focus:border-[#b99558]"
+              />
+
+              <textarea
+                maxLength={500}
+                value={groupDescription}
+                onChange={(e) => setGroupDescription(e.target.value)}
+                placeholder="Group အကြောင်းအရာ (မဖြည့်လည်းရသည်)"
+                className="w-full rounded-xl border p-3 outline-none focus:border-[#b99558]"
+              />
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCreate(false)}
+                  className="flex-1 rounded-xl border p-3 font-bold"
+                >
+                  မလုပ်တော့ပါ
+                </button>
+
+                <button
+                  disabled={saving}
+                  className="flex-1 rounded-xl bg-[#791e30] p-3 font-bold text-white disabled:opacity-50"
+                >
+                  {saving ? "ဖန်တီးနေသည်..." : "ဖန်တီးမည်"}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+      </div>
+
+      {!showArchived && (
+        <>
+          {showCreateMenu && (
+            <div className="fixed bottom-44 right-5 z-40 w-60 overflow-hidden rounded-2xl border border-[#e2c17d] bg-white shadow-2xl">
+              <Link
+                href="/community/new-chat"
+                onClick={() => setShowCreateMenu(false)}
+                className="flex items-center gap-3 border-b border-[#f1e8dd] px-4 py-4 font-semibold text-[#302326] active:bg-[#fffaf5]"
+              >
+                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f7f1e8] text-xl">💬</span>
+                <span>
+                  New Chat
+                  <span className="block text-xs font-normal text-stone-500">တစ်ဦးချင်း စကားပြောရန်</span>
+                </span>
+              </Link>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCreateMenu(false);
+                  setTab("groups");
+                  setShowCreate(true);
+                }}
+                className="flex w-full items-center gap-3 border-b border-[#f1e8dd] px-4 py-4 text-left font-semibold text-[#302326] active:bg-[#fffaf5]"
+              >
+                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f7f1e8] text-xl">👥</span>
+                <span>
+                  New Group
+                  <span className="block text-xs font-normal text-stone-500">Group အသစ်ဖွဲ့ရန်</span>
+                </span>
+              </button>
+
+              <Link
+                href="/community/channels/create"
+                onClick={() => setShowCreateMenu(false)}
+                className="flex items-center gap-3 px-4 py-4 font-semibold text-[#302326] active:bg-[#fffaf5]"
+              >
+                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f7f1e8] text-xl">📢</span>
+                <span>
+                  New Channel
+                  <span className="block text-xs font-normal text-stone-500">Channel အသစ်ဖန်တီးရန်</span>
+                </span>
+              </Link>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowCreateMenu(!showCreateMenu)}
+            className="fixed bottom-24 right-5 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-[#791e30] text-3xl text-[#e2c17d] shadow-lg ring-2 ring-[#e2c17d]"
+            aria-label="Create new chat, group or channel"
+          >
+            {showCreateMenu ? "×" : "+"}
+          </button>
+        </>
+      )}
+    </main>
+  );
+}
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { supabase } from "@/lib/supabase";
+import OwlBackground from "@/components/community/owl-background";
+import CallPanel from "@/components/community/call-panel";
+
+type Message = {
+  id: string;
+  room_id: string;
+  sender_id: string;
+  message_type: string;
+  content: string | null;
+  is_deleted: boolean;
+  is_edited: boolean;
+  reply_to: string | null;
+  media_path: string | null;
+  media_name: string | null;
+  media_mime: string | null;
+  media_size: number | null;
+  created_at: string;
+};
+
+type Room = {
+  id: string;
+  room_type: string;
+  title: string | null;
+  created_by: string;
+};
+
+export default function ChatRoomPage() {
+  const params = useParams<{ id: string }>();
+  const roomId = params.id;
+
+  const [userId, setUserId] = useState("");
+  const [room, setRoom] = useState<Room | null>(null);
+  const [headerName, setHeaderName] = useState("");
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadMediaUrls() {
+      const entries = await Promise.all(
+        messages
+          .filter((message) => message.media_path && !message.is_deleted)
+          .map(async (message) => {
+            const { data } = await supabase.storage
+              .from("py-community-media")
+              .createSignedUrl(message.media_path!, 3600);
+
+            return [message.id, data?.signedUrl || ""] as const;
+          })
+      );
+
+      if (active) setMediaUrls(Object.fromEntries(entries));
+    }
+
+    void loadMediaUrls();
+
+    return () => {
+      active = false;
+    };
+  }, [messages]);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const documentInputRef = useRef<HTMLInputElement>(null);
+  const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [menuMessageId, setMenuMessageId] = useState("");
+
+  function startMessagePress(messageId: string) {
+    if (longPressTimer.current) clearTimeout(longPressTimer.current);
+    longPressTimer.current = setTimeout(() => {
+      setMenuMessageId(messageId);
+    }, 500);
+  }
+
+  function stopMessagePress() {
+    if (longPressTimer.current) {
+      clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+  }
+
+  const loadRoom = useCallback(async () => {
+    const { data: auth } = await supabase.auth.getUser();
+
+    if (!auth.user) {
+      window.location.href = "/login";
+      return;
+    }
+
+    setUserId(auth.user.id);
+
+    const { data: membership, error: memberError } = await supabase
+      .from("py_community_members")
+      .select("room_id")
+      .eq("room_id", roomId)
+      .eq("user_id", auth.user.id)
+      .maybeSingle();
+
+    if (memberError || !membership) {
+      setError("ဒီ Chat ခန်းကို ဝင်ခွင့်မရှိပါ။");
+      setLoading(false);
+      return;
+    }
+
+    const { data: roomData, error: roomError } = await supabase
+      .from("py_community_rooms")
+      .select("id,room_type,title,created_by")
+      .eq("id", roomId)
+      .eq("is_active", true)
+      .single();
+
+    if (roomError || !roomData) {
+      setError("Chat ခန်းကို ရယူမရပါ။");
+      setLoading(false);
+      return;
+    }
+
+    setRoom(roomData as Room);
+
+    if (roomData.room_type === "direct") {
+      const { data: members } = await supabase
+        .from("py_community_members")
+        .select("user_id")
+        .eq("room_id", roomId);
+
+      const otherId = (members || []).find(
+        (member) => member.user_id !== auth.user!.id
+      )?.user_id;
+
+      if (otherId) {
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("full_name,username")
+          .eq("id", otherId)
+          .maybeSingle();
+
+        setHeaderName(
+          profile?.full_name || profile?.username || "တိုက်ရိုက်စကားပြော"
+        );
+      }
+    } else {
+      setHeaderName(roomData.title || "Group Chat");
+    }
+
+    const { data: messageData, error: messageError } = await supabase
+      .from("py_community_messages")
+      .select("id,room_id,sender_id,message_type,content,is_deleted,is_edited,reply_to,media_path,media_name,media_mime,media_size,created_at")
+      .eq("room_id", roomId)
+      .order("created_at", { ascending: true })
+      .limit(300);
+
+    if (messageError) {
+      setError("စာများ ရယူမရပါ။ " + messageError.message);
+    } else {
+      setMessages((messageData || []) as Message[]);
+    }
+
+    setLoading(false);
+  }, [roomId]);
+
+  useEffect(() => {
+    loadRoom();
+
+    const channel = supabase
+      .channel(`py-room-${roomId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "py_community_messages",
+          filter: `room_id=eq.${roomId}`,
+        },
+        () => loadRoom()
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [loadRoom, roomId]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+
+  async function sendMessage(e: React.FormEvent) {
+    e.preventDefault();
+
+    const content = draft.trim();
+    if (!content || !userId || sending) return;
+
+    setSending(true);
+    setError("");
+
+    const { error: sendError } = await supabase
+      .from("py_community_messages")
+      .insert({
+        room_id: roomId,
+        sender_id: userId,
+        message_type: "text",
+        content,
+        reply_to: replyTo?.id || null,
+      });
+
+    if (sendError) {
+      setError("စာပို့မရပါ။ " + sendError.message);
+    } else {
+      setDraft("");
+      setReplyTo(null);
+      await loadRoom();
+    }
+
+    setSending(false);
+  }
+
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [uploading, setUploading] = useState(false);
+
+  function selectFile(file: File | null) {
+    if (!file) return;
+
+    if (file.size > 50 * 1024 * 1024) {
+      setError("ဖိုင်အရွယ်အစား 50MB ထက် မကျော်ရပါ။");
+      return;
+    }
+
+    setError("");
+    setSelectedFile(file);
+    setPreviewUrl(URL.createObjectURL(file));
+  }
+
+  async function sendFile(file: File) {
+    if (!file || !userId || uploading) return;
+
+    if (file.size > 50 * 1024 * 1024) {
+      setError("ဖိုင်အရွယ်အစား 50MB ထက် မကျော်ရပါ။");
+      return;
+    }
+
+    setUploading(true);
+    setError("");
+
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const path = `${roomId}/${userId}/${crypto.randomUUID()}-${safeName}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from("py-community-media")
+      .upload(path, file, {
+        contentType: file.type,
+        upsert: false,
+      });
+
+    if (uploadError) {
+      setError("ဖိုင်တင်မရပါ။ " + uploadError.message);
+      setUploading(false);
+      return;
+    }
+
+    const kind = file.type.startsWith("image/")
+      ? "image"
+      : file.type.startsWith("video/")
+        ? "video"
+        : file.type.startsWith("audio/")
+          ? "audio"
+          : "file";
+
+    const { error: messageError } = await supabase
+      .from("py_community_messages")
+      .insert({
+        room_id: roomId,
+        sender_id: userId,
+        message_type: kind,
+        content: file.name,
+        media_path: path,
+        media_name: file.name,
+        media_mime: file.type,
+        media_size: file.size,
+      });
+
+    if (messageError) {
+      setError("ဖိုင်တင်ပြီးပါပြီ။ Message မသိမ်းနိုင်ပါ။ " + messageError.message);
+    } else {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      setPreviewUrl("");
+      setSelectedFile(null);
+      await loadRoom();
+    }
+
+    setUploading(false);
+  }
+
+  const [editingId, setEditingId] = useState("");
+  const [editDraft, setEditDraft] = useState("");
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+
+  async function saveEdit(messageId: string) {
+    const content = editDraft.trim();
+    if (!content) return;
+
+    const { error } = await supabase
+      .from("py_community_messages")
+      .update({ content, is_edited: true })
+      .eq("id", messageId)
+      .eq("sender_id", userId)
+      .eq("room_id", roomId);
+
+    if (error) {
+      setError("စာပြင်မရပါ။ " + error.message);
+      return;
+    }
+
+    setEditingId("");
+    setEditDraft("");
+    await loadRoom();
+  }
+
+  async function deleteMessage(messageId: string) {
+    if (!window.confirm("ဒီစာကို ဖျက်မှာ သေချာပါသလား။")) return;
+
+    const { error } = await supabase
+      .from("py_community_messages")
+      .update({ is_deleted: true, content: null })
+      .eq("id", messageId)
+      .eq("sender_id", userId)
+      .eq("room_id", roomId);
+
+    if (error) {
+      setError("စာဖျက်မရပါ။ " + error.message);
+      return;
+    }
+
+    await loadRoom();
+  }
+
+  function formatMessageTime(value: string) {
+    return new Date(value).toLocaleTimeString("my-MM", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  if (loading) {
+    return (
+      <main className="min-h-screen bg-[#fffaf5] p-8 text-center text-[#791e30]">
+        Chat ဖွင့်နေပါတယ်...
+      </main>
+    );
+  }
+
+  if (!room) {
+    return (
+      <main className="min-h-screen bg-[#fffaf5] p-6">
+        <Link href="/community" className="text-[#791e30]">
+          ← Community သို့ပြန်ရန်
+        </Link>
+        <p className="mt-6 rounded-xl bg-red-50 p-4 text-red-700">
+          {error || "Chat ခန်း မတွေ့ပါ။"}
+        </p>
+      </main>
+    );
+  }
+
+  return (
+    <main className="flex min-h-screen flex-col bg-[#fffaf5] text-[#302326]">
+      <header className="sticky top-0 z-20 flex items-center gap-2 bg-[#791e30] px-3 py-3 text-white shadow">
+        <Link
+          href="/community"
+          className="rounded-lg border border-white/30 px-3 py-2"
+        >
+          ←
+        </Link>
+
+        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-xl text-[#e2c17d]">
+          {room.room_type === "group" ? "👥" : "🦉"}
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate font-bold">
+            {room.room_type === "direct"
+              ? headerName || "တိုက်ရိုက်စကားပြော"
+              : room.title || "Group Chat"}
+          </h1>
+          <p className="text-xs text-[#f2dcae]">
+            {room.room_type === "group" ? "Group Chat" : "Private Chat"}
+          </p>
+        </div>
+        {userId && room.room_type === "direct" && (
+          <CallPanel
+            roomId={roomId}
+            userId={userId}
+            roomType={room.room_type}
+            inline
+          />
+        )}
+      </header>
+
+      <section className="relative isolate mx-auto w-full max-w-2xl flex-1 overflow-y-auto px-3 py-5">
+        <OwlBackground />
+        <div className="relative z-10 space-y-3">
+        {error && (
+          <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
+        {messages.length === 0 && (
+          <div className="py-16 text-center">
+            <div className="text-4xl">🦉</div>
+            <p className="mt-3 font-bold text-[#791e30]">
+              စကားစတင်ပြောဆိုလိုက်ပါ
+            </p>
+          </div>
+        )}
+
+        {messages.map((message) => {
+          const mine = message.sender_id === userId;
+
+          return (
+            <div
+              key={message.id}
+              className={`flex ${mine ? "justify-end" : "justify-start"}`}
+              onPointerDown={() => startMessagePress(message.id)}
+              onPointerUp={stopMessagePress}
+              onPointerLeave={stopMessagePress}
+              onPointerCancel={stopMessagePress}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setMenuMessageId(message.id);
+              }}
+            >
+              <div
+                className={`max-w-[82%] rounded-2xl px-4 py-3 shadow-sm ${
+                  mine
+                    ? "rounded-br-sm bg-[#791e30] text-white"
+                    : "rounded-bl-sm border border-[#eadcc8] bg-white text-[#302326]"
+                }`}
+              >
+                {message.reply_to && (
+                  <div className="mb-2 rounded-lg bg-black/10 px-2 py-1 text-xs">
+                    {messages.find((m) => m.id === message.reply_to)?.content || "ပြန်စာ"}
+                  </div>
+                )}
+
+                {!message.is_deleted && message.media_path && mediaUrls[message.id] && (
+                  <div className="mb-3 max-w-full overflow-hidden rounded-xl">
+                    {message.message_type === "image" && (
+                      <a href={mediaUrls[message.id]} target="_blank" rel="noreferrer">
+                        <img
+                          src={mediaUrls[message.id]}
+                          alt={message.media_name || "ဓာတ်ပုံ"}
+                          className="max-h-80 w-auto max-w-full rounded-xl object-contain"
+                        />
+                      </a>
+                    )}
+
+                    {message.message_type === "video" && (
+                      <video
+                        src={mediaUrls[message.id]}
+                        controls
+                        playsInline
+                        className="max-h-80 w-full rounded-xl"
+                      />
+                    )}
+
+                    {message.message_type === "audio" && (
+                      <audio
+                        src={mediaUrls[message.id]}
+                        controls
+                        className="w-full"
+                      />
+                    )}
+
+                    {message.message_type === "file" && (
+                      <a
+                        href={mediaUrls[message.id]}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block rounded-xl border border-[#b99558] bg-[#fffaf5] p-3 font-semibold text-[#791e30]"
+                      >
+                        📄 {message.media_name || "ဖိုင်ဖွင့်ရန်"}
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                {editingId === message.id ? (
+                  <div className="space-y-2">
+                    <textarea
+                      value={editDraft}
+                      onChange={(e) => setEditDraft(e.target.value)}
+                      className="w-full rounded-lg bg-white p-2 text-sm text-[#302326]"
+                    />
+                    <div className="flex gap-2">
+                      <button onClick={() => saveEdit(message.id)} className="text-xs font-bold">
+                        သိမ်းမည်
+                      </button>
+                      <button onClick={() => setEditingId("")} className="text-xs">
+                        ပယ်ဖျက်
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="whitespace-pre-wrap break-words text-sm">
+                    {message.is_deleted
+                      ? "ဤစာကို ဖျက်ထားသည်"
+                      : message.content}
+                  </p>
+                )}
+
+                <div
+                  className={`mt-2 flex justify-end text-[10px] ${
+                    mine ? "text-[#f2dcae]" : "text-stone-400"
+                  }`}
+                >
+                  <span>{formatMessageTime(message.created_at)}</span>
+                </div>
+
+                {menuMessageId === message.id && !message.is_deleted && (
+                  <div className="mt-2 flex flex-wrap justify-end gap-2 rounded-xl border border-[#b99558]/40 bg-[#fffaf5] p-2 text-xs text-[#791e30]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyTo(message);
+                        setMenuMessageId("");
+                      }}
+                      className="rounded-lg bg-white px-3 py-2 font-bold"
+                    >
+                      Reply
+                    </button>
+                    {mine && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingId(message.id);
+                            setEditDraft(message.content || "");
+                            setMenuMessageId("");
+                          }}
+                          className="rounded-lg bg-white px-3 py-2 font-bold"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMenuMessageId("");
+                            void deleteMessage(message.id);
+                          }}
+                          className="rounded-lg bg-red-50 px-3 py-2 font-bold text-red-700"
+                        >
+                          Delete
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setMenuMessageId("")}
+                      className="rounded-lg bg-stone-100 px-3 py-2"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+
+        <div ref={bottomRef} />
+        </div>
+      </section>
+
+      <footer className="sticky bottom-0 border-t border-[#eadcc8] bg-white p-3">
+        {selectedFile && (
+          <div className="mx-auto mb-3 w-full max-w-2xl rounded-2xl border border-[#b99558] bg-[#fffaf5] p-3">
+            <div className="mb-2 flex items-center justify-between">
+              <p className="font-bold text-[#791e30]">မပို့ခင် Preview</p>
+              <button
+                type="button"
+                onClick={() => {
+                  if (previewUrl) URL.revokeObjectURL(previewUrl);
+                  setSelectedFile(null);
+                  setPreviewUrl("");
+                }}
+                className="rounded-lg px-3 py-1 text-stone-600"
+              >
+                ✕ ပယ်ဖျက်
+              </button>
+            </div>
+
+            {selectedFile.type.startsWith("image/") && (
+              <img src={previewUrl} alt="Image preview" className="max-h-64 w-auto rounded-xl object-contain" />
+            )}
+
+            {selectedFile.type.startsWith("video/") && (
+              <video src={previewUrl} controls className="max-h-64 w-full rounded-xl" />
+            )}
+
+            {selectedFile.type.startsWith("audio/") && (
+              <audio src={previewUrl} controls className="w-full" />
+            )}
+
+            {selectedFile.type === "application/pdf" && (
+              <a href={previewUrl} target="_blank" rel="noreferrer" className="font-semibold text-[#791e30] underline">
+                PDF ကို ကြည့်ရန်
+              </a>
+            )}
+
+            <p className="mt-2 truncate text-sm text-stone-600">
+              {selectedFile.name}
+            </p>
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => void sendFile(selectedFile)}
+              className="mt-3 w-full rounded-xl bg-[#791e30] px-4 py-3 font-bold text-white disabled:opacity-50"
+            >
+              {uploading ? "ပို့နေသည်..." : "ဖိုင်ပို့မည်"}
+            </button>
+          </div>
+        )}
+
+        <form
+          onSubmit={sendMessage}
+          className="mx-auto flex max-w-2xl flex-col gap-2"
+        >
+          {replyTo && (
+            <div className="flex items-center justify-between rounded-xl border-l-4 border-[#b99558] bg-[#fffaf5] px-3 py-2">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#791e30]">
+                  Reply ပြန်မည့်စာ
+                </p>
+                <p className="truncate text-sm text-stone-600">
+                  {replyTo.content || "ဖျက်ထားသောစာ"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReplyTo(null)}
+                className="px-2 text-stone-500"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
+          <div className="flex items-end gap-2">
+          <input
+            ref={galleryInputRef}
+            type="file"
+            accept="image/*,video/*"
+            className="hidden"
+            onChange={(e) => {
+              selectFile(e.target.files?.[0] || null);
+              e.currentTarget.value = "";
+              setAttachmentMenuOpen(false);
+            }}
+          />
+          <input
+            ref={documentInputRef}
+            type="file"
+            accept="application/pdf,audio/*"
+            className="hidden"
+            onChange={(e) => {
+              selectFile(e.target.files?.[0] || null);
+              e.currentTarget.value = "";
+              setAttachmentMenuOpen(false);
+            }}
+          />
+
+          <div className="relative shrink-0">
+            {attachmentMenuOpen && (
+              <div className="absolute bottom-full left-0 z-30 mb-2 w-48 overflow-hidden rounded-2xl border border-[#e7d7b8] bg-white shadow-xl">
+                <button
+                  type="button"
+                  onClick={() => galleryInputRef.current?.click()}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-bold text-[#791e30] hover:bg-[#fff5e8]"
+                >
+                  <span className="text-xl">🖼️</span>
+                  Gallery
+                  <span className="ml-auto text-xs text-stone-400">ဓာတ်ပုံ / ဗီဒီယို</span>
+                </button>
+                <div className="h-px bg-[#eadcc8]" />
+                <button
+                  type="button"
+                  onClick={() => documentInputRef.current?.click()}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-bold text-[#791e30] hover:bg-[#fff5e8]"
+                >
+                  <span className="text-xl">📎</span>
+                  File
+                  <span className="ml-auto text-xs text-stone-400">PDF / Audio</span>
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setAttachmentMenuOpen((open) => !open)}
+              aria-label="Attachment menu"
+              aria-expanded={attachmentMenuOpen}
+              className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#b99558] text-2xl font-bold text-[#791e30]"
+            >
+              {attachmentMenuOpen ? "×" : "＋"}
+            </button>
+          </div>
+          <textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="စာရေးပါ..."
+            rows={1}
+            maxLength={5000}
+            className="max-h-32 min-h-12 flex-1 resize-y rounded-2xl border border-[#eadcc8] bg-[#fffaf5] px-4 py-3 text-sm outline-none focus:border-[#b99558]"
+          />
+
+          <button
+            type="submit"
+            disabled={!draft.trim() || sending}
+            className="h-12 rounded-2xl bg-[#791e30] px-5 font-bold text-[#e2c17d] disabled:opacity-40"
+          >
+            {sending ? "..." : "ပို့မည်"}
+          </button>
+          </div>
+        </form>
+      </footer>
+    </main>
+  );
+}
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
+
+type Channel = {
+  id: string;
+  title: string;
+  username: string;
+  description: string | null;
+  avatar_path: string | null;
+  visibility: string;
+  owner_id: string;
+};
+
+type Post = {
+  id: string;
+  channel_id: string;
+  author_id: string;
+  content: string | null;
+  media_path: string | null;
+  media_name: string | null;
+  media_mime: string | null;
+  is_pinned: boolean;
+  is_edited: boolean;
+  is_deleted: boolean;
+  created_at: string;
+  media_url?: string | null;
+};
+
+export default function ChannelDetailPage() {
+  const params = useParams();
+  const router = useRouter();
+  const channelId = String(params.id);
+
+  const [channel, setChannel] = useState<Channel | null>(null);
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [userId, setUserId] = useState("");
+  const [memberRole, setMemberRole] = useState("");
+  const [content, setContent] = useState("");
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [attachmentMenu, setAttachmentMenu] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const galleryRef = useRef<HTMLInputElement>(null);
+  const documentRef = useRef<HTMLInputElement>(null);
+
+  const isOwner = !!channel && channel.owner_id === userId;
+  const canPost =
+    isOwner || memberRole === "owner" || memberRole === "admin";
+
+  const loadChannel = useCallback(async () => {
+    setLoading(true);
+    setError("");
+
+    const { data: auth } = await supabase.auth.getUser();
+    const currentUserId = auth.user?.id || "";
+    setUserId(currentUserId);
+
+    if (!currentUserId) {
+      setError("Channel ကြည့်ရန် Login ဝင်ပါ။");
+      setLoading(false);
+      return;
+    }
+
+    const { data: channelData, error: channelError } = await supabase
+      .from("py_community_channels")
+      .select("id,title,username,description,avatar_path,visibility,owner_id")
+      .eq("id", channelId)
+      .eq("is_active", true)
+      .maybeSingle();
+
+    if (channelError || !channelData) {
+      setError(channelError?.message || "Channel ကို ရှာမတွေ့ပါ။");
+      setChannel(null);
+      setLoading(false);
+      return;
+    }
+
+    const currentChannel = channelData as Channel;
+    setChannel(currentChannel);
+
+    const { data: membership } = await supabase
+      .from("py_community_channel_members")
+      .select("role")
+      .eq("channel_id", channelId)
+      .eq("user_id", currentUserId)
+      .maybeSingle();
+
+    setMemberRole(membership?.role || "");
+
+    const { data: postData, error: postError } = await supabase
+      .from("py_community_channel_posts")
+      .select("*")
+      .eq("channel_id", channelId)
+      .eq("is_deleted", false)
+      .order("is_pinned", { ascending: false })
+      .order("created_at", { ascending: false });
+
+    if (postError) {
+      setError(postError.message);
+      setPosts([]);
+      setLoading(false);
+      return;
+    }
+
+    const rows = (postData || []) as Post[];
+
+    const postsWithMedia = await Promise.all(
+      rows.map(async (post) => {
+        if (!post.media_path) return { ...post, media_url: null };
+
+        const { data } = await supabase.storage
+          .from("py-community-media")
+          .createSignedUrl(post.media_path, 3600);
+
+        return { ...post, media_url: data?.signedUrl || null };
+      })
+    );
+
+    setPosts(postsWithMedia);
+    setLoading(false);
+  }, [channelId]);
+
+  useEffect(() => {
+    void loadChannel();
+  }, [loadChannel]);
+
+  async function subscribe() {
+    if (!userId || busy || !channel) return;
+
+    setBusy(true);
+    setError("");
+
+    const { error: joinError } = await supabase
+      .from("py_community_channel_members")
+      .insert({
+        channel_id: channel.id,
+        user_id: userId,
+        role: "subscriber",
+      });
+
+    if (joinError) {
+      setError(joinError.message);
+    } else {
+      await loadChannel();
+    }
+
+    setBusy(false);
+  }
+
+  async function unsubscribe() {
+    if (!userId || busy || !channel || isOwner) return;
+
+    setBusy(true);
+    setError("");
+
+    const { error: leaveError } = await supabase
+      .from("py_community_channel_members")
+      .delete()
+      .eq("channel_id", channel.id)
+      .eq("user_id", userId);
+
+    if (leaveError) {
+      setError(leaveError.message);
+    } else {
+      router.replace("/community/channels");
+    }
+
+    setBusy(false);
+  }
+
+  function chooseFile(file: File | null) {
+    setAttachmentMenu(false);
+    if (!file) return;
+
+    if (file.size > 50 * 1024 * 1024) {
+      setError("ဖိုင်အရွယ်အစား 50MB ထက် မကျော်ရပါ။");
+      return;
+    }
+
+    setError("");
+    setSelectedFile(file);
+  }
+
+  async function sendPost(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!channel || !canPost || sending) return;
+
+    const message = content.trim();
+
+    if (!message && !selectedFile) {
+      setError("စာသား သို့မဟုတ် ဖိုင်တစ်ခု ထည့်ပါ။");
+      return;
+    }
+
+    setSending(true);
+    setError("");
+
+    let mediaPath: string | null = null;
+    let mediaName: string | null = null;
+    let mediaMime: string | null = null;
+
+    if (selectedFile) {
+      const safeName = selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      mediaPath = `${channel.id}/${userId}/${Date.now()}-${safeName}`;
+      mediaName = selectedFile.name;
+      mediaMime = selectedFile.type || "application/octet-stream";
+
+      const { error: uploadError } = await supabase.storage
+        .from("py-community-media")
+        .upload(mediaPath, selectedFile, {
+          contentType: selectedFile.type || undefined,
+          upsert: false,
+        });
+
+      if (uploadError) {
+        setError(`ဖိုင် Upload မအောင်မြင်ပါ။ ${uploadError.message}`);
+        setSending(false);
+        return;
+      }
+    }
+
+    const { error: insertError } = await supabase
+      .from("py_community_channel_posts")
+      .insert({
+        channel_id: channel.id,
+        author_id: userId,
+        content: message || null,
+        media_path: mediaPath,
+        media_name: mediaName,
+        media_mime: mediaMime,
+      });
+
+    if (insertError) {
+      if (mediaPath) {
+        await supabase.storage.from("py-community-media").remove([mediaPath]);
+      }
+      setError(`Post တင်မရပါ။ ${insertError.message}`);
+      setSending(false);
+      return;
+    }
+
+    setContent("");
+    setSelectedFile(null);
+    setSending(false);
+    await loadChannel();
+  }
+
+  async function deletePost(post: Post) {
+    if (!channel || busy) return;
+
+    const confirmed = window.confirm("ဒီ Post ကို ဖျက်မှာ သေချာပါသလား?");
+    if (!confirmed) return;
+
+    setBusy(true);
+    setError("");
+
+    const { error: deleteError } = await supabase
+      .from("py_community_channel_posts")
+      .delete()
+      .eq("id", post.id);
+
+    if (deleteError) {
+      setError(deleteError.message);
+    } else {
+      if (post.media_path) {
+        await supabase.storage
+          .from("py-community-media")
+          .remove([post.media_path]);
+      }
+      await loadChannel();
+    }
+
+    setBusy(false);
+  }
+
+  function renderMedia(post: Post) {
+    if (!post.media_url) {
+      return (
+        <p className="mt-2 text-xs text-[#927f70]">
+          ပူးတွဲဖိုင်ကို ဖွင့်မရပါ။ Storage Policy ကို စစ်ဆေးပါ။
+        </p>
+      );
+    }
+
+    const mime = post.media_mime || "";
+
+    if (mime.startsWith("image/")) {
+      return (
+        <a href={post.media_url} target="_blank" rel="noreferrer">
+          <img
+            src={post.media_url}
+            alt={post.media_name || "Channel image"}
+            className="mt-3 max-h-[420px] w-full rounded-xl bg-[#f5eadb] object-contain"
+          />
+        </a>
+      );
+    }
+
+    if (mime.startsWith("video/")) {
+      return (
+        <video
+          controls
+          playsInline
+          preload="metadata"
+          src={post.media_url}
+          className="mt-3 max-h-[420px] w-full rounded-xl bg-black"
+        />
+      );
+    }
+
+    if (mime.startsWith("audio/")) {
+      return (
+        <audio controls src={post.media_url} className="mt-3 w-full" />
+      );
+    }
+
+    return (
+      <a
+        href={post.media_url}
+        target="_blank"
+        rel="noreferrer"
+        className="mt-3 flex items-center gap-3 rounded-xl border border-[#eadcc5] bg-[#fffaf5] p-3 text-sm font-bold text-[#791e30]"
+      >
+        <span className="text-2xl">📄</span>
+        <span className="min-w-0 flex-1 truncate">
+          {post.media_name || "ဖိုင်ဖွင့်ရန်"}
+        </span>
+        <span>↗</span>
+      </a>
+    );
+  }
+
+  const joined = isOwner || !!memberRole;
+
+  return (
+    <main className="min-h-screen bg-[#fffaf5] pb-8 text-[#302326]">
+      <header className="sticky top-0 z-20 border-b border-[#eadcc5] bg-[#fffaf5]/95 px-4 py-3 backdrop-blur">
+        <div className="mx-auto flex max-w-2xl items-center gap-3">
+          <Link
+            href="/community/channels"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#eadcc5] bg-white text-xl"
+          >
+            ←
+          </Link>
+
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#f5eadb] text-2xl">
+            {channel?.avatar_path ? (
+              <img
+                src={channel.avatar_path}
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              "📢"
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate font-black text-[#791e30]">
+              {channel?.title || "Channel"}
+            </h1>
+            <p className="truncate text-xs text-[#b99558]">
+              {channel ? `@${channel.username}` : "Community Channel"}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void loadChannel()}
+            className="rounded-xl border border-[#eadcc5] bg-white px-3 py-2 text-sm"
+          >
+            ↻
+          </button>
+        </div>
+      </header>
+
+      <section className="mx-auto max-w-2xl space-y-4 px-4 py-4">
+        {error && (
+          <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
+        {loading ? (
+          <div className="py-16 text-center text-sm text-[#927f70]">
+            Channel ကို ဖွင့်နေသည်...
+          </div>
+        ) : !channel ? (
+          <div className="rounded-2xl bg-white p-6 text-center text-sm text-[#927f70]">
+            Channel ကို ဖွင့်မရပါ။
+            <Link
+              href="/community/channels"
+              className="mt-3 block font-bold text-[#791e30]"
+            >
+              Channel စာရင်းသို့ ပြန်သွားရန်
+            </Link>
+          </div>
+        ) : (
+          <>
+            <div className="rounded-2xl border border-[#eadcc5] bg-white p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-black text-[#791e30]">
+                    {channel.title}
+                  </h2>
+                  <p className="mt-1 text-xs text-[#b99558]">
+                    @{channel.username} · {channel.visibility}
+                  </p>
+                </div>
+                <span className="text-3xl">📢</span>
+              </div>
+
+              {channel.description && (
+                <p className="mt-3 whitespace-pre-wrap text-sm text-[#6e5b50]">
+                  {channel.description}
+                </p>
+              )}
+
+              {!joined && channel.visibility === "public" && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void subscribe()}
+                  className="mt-4 w-full rounded-xl bg-[#791e30] py-3 text-sm font-bold text-[#f1d493] disabled:opacity-50"
+                >
+                  {busy ? "လုပ်ဆောင်နေသည်..." : "＋ Subscribe"}
+                </button>
+              )}
+
+              {joined && !isOwner && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void unsubscribe()}
+                  className="mt-4 rounded-xl border border-[#eadcc5] px-4 py-2 text-xs font-bold text-[#927f70] disabled:opacity-50"
+                >
+                  {busy ? "..." : "Leave Channel"}
+                </button>
+              )}
+
+              {isOwner && (
+                <p className="mt-3 text-xs font-bold text-[#b99558]">
+                  Channel Owner
+                </p>
+              )}
+            </div>
+
+            {canPost && (
+              <form
+                onSubmit={sendPost}
+                className="rounded-2xl border border-[#eadcc5] bg-white p-3"
+              >
+                <textarea
+                  rows={3}
+                  maxLength={10000}
+                  value={content}
+                  onChange={(event) => setContent(event.target.value)}
+                  placeholder="Channel မှာ Post တင်ပါ..."
+                  className="w-full resize-none rounded-xl bg-[#fffaf5] p-3 text-sm outline-none focus:ring-1 focus:ring-[#b99558]"
+                />
+
+                <input
+                  ref={galleryRef}
+                  type="file"
+                  accept="image/*,video/*"
+                  className="hidden"
+                  onChange={(event) => {
+                    chooseFile(event.target.files?.[0] || null);
+                    event.currentTarget.value = "";
+                  }}
+                />
+
+                <input
+                  ref={documentRef}
+                  type="file"
+                  accept="application/pdf,audio/*"
+                  className="hidden"
+                  onChange={(event) => {
+                    chooseFile(event.target.files?.[0] || null);
+                    event.currentTarget.value = "";
+                  }}
+                />
+
+                {selectedFile && (
+                  <div className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-[#f5eadb] p-3 text-xs">
+                    <span className="min-w-0 truncate">
+                      📎 {selectedFile.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFile(null)}
+                      className="font-bold text-red-700"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+
+                {attachmentMenu && (
+                  <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl border border-[#eadcc5] bg-[#fffaf5] p-2">
+                    <button
+                      type="button"
+                      onClick={() => galleryRef.current?.click()}
+                      className="rounded-xl bg-white p-3 text-sm font-bold text-[#791e30]"
+                    >
+                      🖼️ Gallery
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => documentRef.current?.click()}
+                      className="rounded-xl bg-white p-3 text-sm font-bold text-[#791e30]"
+                    >
+                      📎 File
+                    </button>
+                  </div>
+                )}
+
+                <div className="mt-3 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAttachmentMenu((value) => !value)}
+                    className="rounded-xl border border-[#eadcc5] px-4 py-2 text-sm font-bold text-[#791e30]"
+                  >
+                    ＋ Attach
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={sending}
+                    className="rounded-xl bg-[#791e30] px-5 py-2.5 text-sm font-bold text-[#f1d493] disabled:opacity-50"
+                  >
+                    {sending ? "တင်နေသည်..." : "Post တင်မည်"}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="flex items-center justify-between">
+              <h2 className="font-black text-[#791e30]">Channel Posts</h2>
+              <span className="text-xs text-[#927f70]">
+                {posts.length} Posts
+              </span>
+            </div>
+
+            {posts.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#d9c6a6] bg-white p-8 text-center">
+                <div className="text-4xl">📝</div>
+                <p className="mt-2 text-sm font-bold text-[#791e30]">
+                  Post မရှိသေးပါ
+                </p>
+                <p className="mt-1 text-xs text-[#927f70]">
+                  ပထမဆုံး Post ကို ဒီနေရာမှာ တင်နိုင်ပါတယ်။
+                </p>
+              </div>
+            ) : (
+              posts.map((post) => (
+                <article
+                  key={post.id}
+                  className="rounded-2xl border border-[#eadcc5] bg-white p-4 shadow-sm"
+                >
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-[#b99558]">
+                      {post.is_pinned ? "📌 Pinned · " : ""}
+                      {new Date(post.created_at).toLocaleString()}
+                      {post.is_edited ? " · Edited" : ""}
+                    </div>
+
+                    {(post.author_id === userId || isOwner) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void deletePost(post)}
+                        className="rounded-lg px-2 py-1 text-xs text-red-600 disabled:opacity-50"
+                      >
+                        ဖျက်ရန်
+                      </button>
+                    )}
+                  </div>
+
+                  {post.content && (
+                    <p className="whitespace-pre-wrap break-words text-sm leading-6 text-[#302326]">
+                      {post.content}
+                    </p>
+                  )}
+
+                  {renderMedia(post)}
+                </article>
+              ))
+            )}
+          </>
+        )}
+      </section>
+    </main>
+  );
+}
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
+
+type Profile = {
+  id: string;
+    full_name: string | null;
+      username: string | null;
+      };
+
+      export default function NewChatPage() {
+        const router = useRouter();
+
+          const [userId, setUserId] = useState("");
+            const [profiles, setProfiles] = useState<Profile[]>([]);
+              const [search, setSearch] = useState("");
+                const [loading, setLoading] = useState(true);
+                  const [savingId, setSavingId] = useState("");
+                    const [error, setError] = useState("");
+
+                      useEffect(() => {
+                          async function loadUsers() {
+                                const { data: auth, error: authError } =
+                                        await supabase.auth.getUser();
+
+                                              if (authError || !auth.user) {
+                                                      window.location.href = "/login";
+                                                              return;
+                                                                    }
+
+                                                                          setUserId(auth.user.id);
+
+                                                                                const { data, error } = await supabase
+                                                                                        .from("profiles")
+                                                                                                .select("id,full_name,username")
+                                                                                                        .neq("id", auth.user.id)
+                                                                                                                .order("full_name", { ascending: true })
+                                                                                                                        .limit(100);
+
+                                                                                                                              if (error) {
+                                                                                                                                      setError("အသုံးပြုသူများ ရယူမရပါ။ " + error.message);
+                                                                                                                                            } else {
+                                                                                                                                                    setProfiles((data || []) as Profile[]);
+                                                                                                                                                          }
+
+                                                                                                                                                                setLoading(false);
+                                                                                                                                                                    }
+
+                                                                                                                                                                        loadUsers();
+                                                                                                                                                                          }, []);
+
+                                                                                                                                                                            const filteredProfiles = profiles.filter((profile) => {
+                                                                                                                                                                                const keyword = search.trim().toLowerCase();
+                                                                                                                                                                                    if (!keyword) return true;
+
+                                                                                                                                                                                        return (
+                                                                                                                                                                                              (profile.full_name || "").toLowerCase().includes(keyword) ||
+                                                                                                                                                                                                    (profile.username || "").toLowerCase().includes(keyword)
+                                                                                                                                                                                                        );
+                                                                                                                                                                                                          });
+
+                                                                                                                                                                                                            async function startChat(otherUserId: string) {
+                                                                                                                                                                                                                if (!userId || savingId) return;
+
+                                                                                                                                                                                                                    setSavingId(otherUserId);
+                                                                                                                                                                                                                        setError("");
+
+                                                                                                                                                                                                                            try {
+                                                                                                                                                                                                                                  const { data: myMembers, error: myError } = await supabase
+                                                                                                                                                                                                                                          .from("py_community_members")
+                                                                                                                                                                                                                                                  .select("room_id")
+                                                                                                                                                                                                                                                          .eq("user_id", userId);
+
+                                                                                                                                                                                                                                                                if (myError) throw myError;
+
+                                                                                                                                                                                                                                                                      const roomIds = (myMembers || []).map((m) => m.room_id);
+
+                                                                                                                                                                                                                                                                            if (roomIds.length > 0) {
+                                                                                                                                                                                                                                                                                    const { data: existingRooms, error: roomError } =
+                                                                                                                                                                                                                                                                                              await supabase
+                                                                                                                                                                                                                                                                                                          .from("py_community_rooms")
+                                                                                                                                                                                                                                                                                                                      .select("id")
+                                                                                                                                                                                                                                                                                                                                  .in("id", roomIds)
+                                                                                                                                                                                                                                                                                                                                              .eq("room_type", "direct")
+                                                                                                                                                                                                                                                                                                                                                          .eq("is_active", true);
+
+                                                                                                                                                                                                                                                                                                                                                                  if (roomError) throw roomError;
+
+                                                                                                                                                                                                                                                                                                                                                                          const directIds = (existingRooms || []).map((r) => r.id);
+
+                                                                                                                                                                                                                                                                                                                                                                                  if (directIds.length > 0) {
+                                                                                                                                                                                                                                                                                                                                                                                            const { data: otherMembers, error: otherError } =
+                                                                                                                                                                                                                                                                                                                                                                                                        await supabase
+                                                                                                                                                                                                                                                                                                                                                                                                                      .from("py_community_members")
+                                                                                                                                                                                                                                                                                                                                                                                                                                    .select("room_id")
+                                                                                                                                                                                                                                                                                                                                                                                                                                                  .in("room_id", directIds)
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                .eq("user_id", otherUserId);
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                          if (otherError) throw otherError;
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    if (otherMembers?.length) {
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                router.push(`/community/rooms/${otherMembers[0].room_id}`);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            return;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      }
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              }
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    }      const { data: newRoomId, error: createError } =
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            await supabase.rpc("py_community_create_direct_chat", {
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      p_target_id: otherUserId,
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              });
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    if (createError) throw createError;
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          if (!newRoomId) {
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  throw new Error("Chat ခန်း ID မရရှိပါ။");
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        }
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              router.push(`/community/rooms/${newRoomId}`);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  } catch (err: unknown) {
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        const message =
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                err instanceof Error ? err.message : "မသိသော Error ဖြစ်နေပါသည်။";
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      setError("Chat ဖန်တီးမရပါ။ " + message);
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            setSavingId("");
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  }
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    if (loading) {
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        return (
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              <main className="min-h-screen bg-[#fffaf5] p-8 text-center text-[#791e30]">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      အသုံးပြုသူများ ရှာဖွေနေပါတယ်...
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            </main>
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                );
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  }
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    return (
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        <main className="min-h-screen bg-[#fffaf5] pb-24 text-[#302326]">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              <header className="sticky top-0 z-20 bg-[#791e30] px-4 py-5 text-white shadow">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      <div className="mx-auto flex max-w-2xl items-center gap-3">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                <Link href="/community" className="rounded-lg border border-white/30 px-3 py-2">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            ←
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      </Link>
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                <div>
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            <h1 className="text-xl font-bold">New Chat</h1>
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        <p className="text-xs text-[#f2dcae]">စကားပြောလိုသူကို ရွေးချယ်ပါ</p>
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  </div>
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          </div>
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  <div className="mx-auto mt-4 max-w-2xl">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            <input
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        value={search}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    onChange={(e) => setSearch(e.target.value)}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                placeholder="အမည် သို့မဟုတ် Username ရှာပါ..."
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            className="w-full rounded-xl bg-white px-4 py-3 text-sm text-[#302326] outline-none"
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      />
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              </div>
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    </header>
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          <section className="mx-auto max-w-2xl px-4 pt-4">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  {error && (
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            <div className="mb-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        {error}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  </div>
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          )}
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  <p className="mb-3 text-sm font-bold text-[#791e30]">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            အသုံးပြုသူများ ({filteredProfiles.length})
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    </p>
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            <div className="overflow-hidden rounded-2xl border border-[#eadcc8] bg-white">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      {filteredProfiles.map((profile) => (
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  <button
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                key={profile.id}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              onClick={() => startChat(profile.id)}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            disabled={!!savingId}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          className="flex w-full items-center gap-3 border-b border-[#f1e8dd] px-4 py-3 text-left last:border-0 disabled:opacity-50"
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      >
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#791e30] text-xl text-[#e2c17d]">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    🦉
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  </div>
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                <div className="min-w-0 flex-1">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                <p className="truncate font-bold">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  {profile.full_name || profile.username || "အသုံးပြုသူ"}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  </p>
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  {profile.username && (
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    <p className="truncate text-sm text-stone-500">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        @{profile.username}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          </p>
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          )}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        </div>
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      <span className="text-sm font-bold text-[#b99558]">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      {savingId === profile.id ? "ဖွင့်နေသည်..." : "Chat →"}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    </span>
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                </button>
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          ))}
+
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    {filteredProfiles.length === 0 && (
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                <p className="p-8 text-center text-sm text-stone-500">
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              အသုံးပြုသူ မတွေ့ပါ။
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          </p>
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    )}
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            </div>
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  </section>
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      </main>
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        );
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  

@@ -13,7 +13,8 @@
 }
 
 html {
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
@@ -23,47 +24,40 @@ body {
   font-family: Arial, "Noto Sans Myanmar", sans-serif;
 }
 
-button, a {
-  cursor: pointer;
-}
-
 a {
   text-decoration: none;
 }
 
 button {
-  transition: all 0.2s ease;
+  transition: background-color 0.15s ease, color 0.15s ease,
+    border-color 0.15s ease, opacity 0.15s ease;
 }
 
 button:hover {
-  filter: brightness(0.95);
+  filter: brightness(0.97);
 }
 
-input, textarea, select {
+input,
+textarea,
+select {
   width: 100%;
   border: 1px solid #e8d9b9;
   border-radius: 10px;
   padding: 12px;
   background: white;
   color: #292524;
-  outline: none;
 }
 
-input:focus, textarea:focus, select:focus {
+input:focus,
+textarea:focus,
+select:focus {
   border-color: var(--gold);
   box-shadow: 0 0 0 3px #d6a83e25;
+  outline: none;
 }
 
 img {
   max-width: 100%;
-}
-
-article {
-  transition: transform 0.25s ease, box-shadow 0.25s ease;
-}
-
-article:hover {
-  box-shadow: 0 12px 28px #7c241b18;
 }
 
 ::selection {
@@ -74,5 +68,15 @@ article:hover {
 @media (max-width: 640px) {
   main {
     overflow-wrap: break-word;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }

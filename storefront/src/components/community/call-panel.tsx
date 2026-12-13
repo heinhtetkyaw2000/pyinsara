@@ -1,0 +1,569 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import OwlBackground from "@/components/community/owl-background";
+
+type Call = {
+  id: string;
+  call_type: "voice" | "video";
+  started_by: string;
+  status: string;
+};
+
+export default function CallPanel({
+  roomId,
+  userId,
+  roomType,
+  inline = false,
+}: {
+  roomId: string;
+  userId: string;
+  roomType: string;
+  inline?: boolean;
+}) {
+  const [call, setCall] = useState<Call | null>(null);
+  const [incoming, setIncoming] = useState<Call | null>(null);
+  const [otherUser, setOtherUser] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [cameraOff, setCameraOff] = useState(false);
+
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const localRef = useRef<MediaStream | null>(null);
+  const remoteRef = useRef<MediaStream | null>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const localVideoRef = useRef<HTMLVideoElement>(null);
+  const callRef = useRef<Call | null>(null);
+  const otherRef = useRef("");
+
+  const setCurrentCall = (value: Call | null) => {
+    callRef.current = value;
+    setCall(value);
+  };
+
+  const cleanup = useCallback(() => {
+    pcRef.current?.close();
+    pcRef.current = null;
+    localRef.current?.getTracks().forEach((track) => track.stop());
+    remoteRef.current?.getTracks().forEach((track) => track.stop());
+    localRef.current = null;
+    remoteRef.current = null;
+    setLocalStream(null);
+    setRemoteStream(null);
+    setCurrentCall(null);
+    setIncoming(null);
+    setOtherUser("");
+    otherRef.current = "";
+    setMuted(false);
+    setCameraOff(false);
+  }, []);
+
+  useEffect(() => {
+    if (localVideoRef.current && localStream) {
+      localVideoRef.current.srcObject = localStream;
+    }
+  }, [localStream]);
+
+  useEffect(() => {
+    if (remoteVideoRef.current && remoteStream) {
+      remoteVideoRef.current.srcObject = remoteStream;
+    }
+  }, [remoteStream]);
+
+  const getOtherUser = async (callId: string) => {
+    const { data, error } = await supabase
+      .from("py_community_call_participants")
+      .select("user_id")
+      .eq("call_id", callId);
+
+    if (error) throw error;
+
+    const other = (data || []).find((item) => item.user_id !== userId)?.user_id;
+    if (!other) throw new Error("အခြား Call အဖွဲ့ဝင် မတွေ့ပါ။");
+
+    otherRef.current = other;
+    setOtherUser(other);
+    return other;
+  };
+
+  const sendSignal = async (
+    callId: string,
+    recipientId: string,
+    type: string,
+    signalData: unknown
+  ) => {
+    const { error } = await supabase
+      .from("py_community_call_signals")
+      .insert({
+        call_id: callId,
+        sender_id: userId,
+        recipient_id: recipientId,
+        signal_type: type,
+        signal_data: signalData,
+      });
+
+    if (error) throw error;
+  };
+
+  const createPeer = async (
+    callId: string,
+    recipientId: string,
+    type: "voice" | "video"
+  ) => {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video: type === "video",
+    });
+
+    localRef.current = stream;
+    setLocalStream(stream);
+
+    const remote = new MediaStream();
+    remoteRef.current = remote;
+    setRemoteStream(remote);
+
+    const pc = new RTCPeerConnection({
+      iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+      ],
+    });
+
+    pcRef.current = pc;
+
+    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+
+    pc.ontrack = (event) => {
+      event.streams[0]?.getTracks().forEach((track) => {
+        if (!remote.getTracks().some((existing) => existing.id === track.id)) {
+          remote.addTrack(track);
+        }
+      });
+      setRemoteStream(remote);
+    };
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate) {
+        void sendSignal(
+          callId,
+          recipientId,
+          "ice-candidate",
+          event.candidate.toJSON()
+        ).catch((err) => setError(err.message));
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "failed") {
+        setError("Call ချိတ်ဆက်မရပါ။ Network ကို စစ်ဆေးပါ။");
+      }
+    };
+
+    return pc;
+  };
+
+  const refreshIncoming = useCallback(async () => {
+    if (!userId) return;
+
+    const { data } = await supabase
+      .from("py_community_calls")
+      .select("id,call_type,started_by,status")
+      .eq("room_id", roomId)
+      .in("status", ["ringing", "active"])
+      .order("started_at", { ascending: false })
+      .limit(5);
+
+    for (const item of data || []) {
+      const { data: participant } = await supabase
+        .from("py_community_call_participants")
+        .select("status")
+        .eq("call_id", item.id)
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      if (!participant) continue;
+
+      const found = item as Call;
+
+      if (
+        found.status === "ringing" &&
+        found.started_by !== userId &&
+        participant.status === "ringing"
+      ) {
+        setIncoming(found);
+        return;
+      }
+
+      if (
+        found.status === "active" &&
+        participant.status === "joined" &&
+        found.started_by === userId
+      ) {
+        setCurrentCall(found);
+        return;
+      }
+    }
+  }, [roomId, userId]);
+
+  useEffect(() => {
+    void refreshIncoming();
+
+    const channel = supabase
+      .channel(`py-call-room-${roomId}-${userId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "py_community_calls",
+          filter: `room_id=eq.${roomId}`,
+        },
+        () => void refreshIncoming()
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "py_community_call_signals",
+          filter: `recipient_id=eq.${userId}`,
+        },
+        (payload) => {
+          const signal = payload.new as {
+            call_id: string;
+            sender_id: string;
+            signal_type: string;
+            signal_data: RTCSessionDescriptionInit | RTCIceCandidateInit;
+          };
+
+          if (signal.call_id !== callRef.current?.id) return;
+
+          const pc = pcRef.current;
+          if (!pc) return;
+
+          void (async () => {
+            try {
+              if (signal.signal_type === "answer") {
+                await pc.setRemoteDescription(
+                  signal.signal_data as RTCSessionDescriptionInit
+                );
+              }
+
+              if (signal.signal_type === "ice-candidate") {
+                await pc.addIceCandidate(
+                  signal.signal_data as RTCIceCandidateInit
+                );
+              }
+
+              if (signal.signal_type === "hangup") cleanup();
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "Call Signal Error");
+            }
+          })();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+      cleanup();
+    };
+  }, [roomId, userId, refreshIncoming, cleanup]);
+
+  async function startCall(type: "voice" | "video") {
+    if (roomType !== "direct" || busy) return;
+
+    setBusy(true);
+    setError("");
+
+    try {
+      const { data, error } = await supabase.rpc(
+        "py_community_start_call",
+        {
+          p_room_id: roomId,
+          p_call_type: type,
+        }
+      );
+
+      if (error) throw error;
+
+      const callId = data as string;
+      const newCall: Call = {
+        id: callId,
+        call_type: type,
+        started_by: userId,
+        status: "ringing",
+      };
+
+      setCurrentCall(newCall);
+
+      const recipient = await getOtherUser(callId);
+      const pc = await createPeer(callId, recipient, type);
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      await sendSignal(callId, recipient, "offer", offer);
+    } catch (err) {
+      cleanup();
+      setError(err instanceof Error ? err.message : "Call စတင်မရပါ။");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function answerCall() {
+    if (!incoming || busy) return;
+
+    setBusy(true);
+    setError("");
+
+    try {
+      const current = incoming;
+      setCurrentCall(current);
+      setIncoming(null);
+
+      const recipient = await getOtherUser(current.id);
+      const pc = await createPeer(current.id, recipient, current.call_type);
+
+      const { data: offers, error: offerError } = await supabase
+        .from("py_community_call_signals")
+        .select("signal_data")
+        .eq("call_id", current.id)
+        .eq("signal_type", "offer")
+        .eq("sender_id", recipient)
+        .eq("recipient_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(1);
+
+      if (offerError) throw offerError;
+      if (!offers?.length) throw new Error("Call ဖိတ်ခေါ်ချက် မတွေ့ပါ။");
+
+      await pc.setRemoteDescription(
+        offers[0].signal_data as RTCSessionDescriptionInit
+      );
+
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+
+      await sendSignal(current.id, recipient, "answer", answer);
+
+      const { error: participantError } = await supabase
+        .from("py_community_call_participants")
+        .update({ status: "joined", joined_at: new Date().toISOString() })
+        .eq("call_id", current.id)
+        .eq("user_id", userId);
+
+      if (participantError) throw participantError;
+
+      await supabase
+        .from("py_community_calls")
+        .update({ status: "active", answered_at: new Date().toISOString() })
+        .eq("id", current.id);
+    } catch (err) {
+      cleanup();
+      setError(err instanceof Error ? err.message : "Call လက်ခံမရပါ။");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function rejectCall() {
+    if (!incoming) return;
+
+    await supabase
+      .from("py_community_call_participants")
+      .update({ status: "rejected", left_at: new Date().toISOString() })
+      .eq("call_id", incoming.id)
+      .eq("user_id", userId);
+
+    await supabase
+      .from("py_community_calls")
+      .update({ status: "rejected", ended_at: new Date().toISOString() })
+      .eq("id", incoming.id);
+
+    setIncoming(null);
+  }
+
+  async function endCall() {
+    const current = callRef.current;
+    if (!current) return;
+
+    try {
+      if (otherRef.current) {
+        await sendSignal(current.id, otherRef.current, "hangup", {});
+      }
+
+      await supabase
+        .from("py_community_call_participants")
+        .update({ status: "left", left_at: new Date().toISOString() })
+        .eq("call_id", current.id)
+        .eq("user_id", userId);
+
+      await supabase
+        .from("py_community_calls")
+        .update({ status: "ended", ended_at: new Date().toISOString() })
+        .eq("id", current.id);
+    } finally {
+      cleanup();
+    }
+  }
+
+  function toggleMute() {
+    const next = !muted;
+    localRef.current?.getAudioTracks().forEach((track) => {
+      track.enabled = !next;
+    });
+    setMuted(next);
+  }
+
+  function toggleCamera() {
+    const next = !cameraOff;
+    localRef.current?.getVideoTracks().forEach((track) => {
+      track.enabled = !next;
+    });
+    setCameraOff(next);
+  }
+
+  if (roomType !== "direct") return null;
+
+  return (
+    <>
+      <div className={inline ? "flex shrink-0 gap-1" : "flex gap-2 px-3 py-2"}>
+        <button
+          type="button"
+          disabled={busy || !!call || !!incoming}
+          onClick={() => void startCall("voice")}
+          className={`${inline ? "rounded-lg px-2 py-2 text-xs" : "flex-1 rounded-xl px-3 py-2 text-sm"} border border-[#b99558] bg-white font-bold text-[#791e30] disabled:opacity-40`}
+        >
+          {busy ? "ခေါ်နေသည်..." : "☎ Voice Call"}
+        </button>
+        <button
+          type="button"
+          disabled={busy || !!call || !!incoming}
+          onClick={() => void startCall("video")}
+          className={`${inline ? "rounded-lg px-2 py-2 text-xs" : "flex-1 rounded-xl px-3 py-2 text-sm"} bg-[#791e30] font-bold text-[#e2c17d] disabled:opacity-40`}
+        >
+          ▣ Video Call
+        </button>
+      </div>
+
+      {error && (
+        <div className="mx-3 mb-2 rounded-xl bg-red-50 p-2 text-xs text-red-700">
+          {error}
+        </div>
+      )}
+
+      {incoming && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-5">
+          <div className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-[#b99558] bg-[#fffaf5] p-7 text-center shadow-2xl">
+            <OwlBackground />
+            <div className="relative z-10">
+              <div className="text-6xl">🦉</div>
+              <h2 className="mt-4 text-xl font-bold text-[#791e30]">
+                {incoming.call_type === "video" ? "Video Call" : "Voice Call"}
+              </h2>
+              <p className="mt-2 text-sm text-stone-600">
+                ဝင်လာသော Call ကို လက်ခံမလား။
+              </p>
+              <div className="mt-7 flex gap-3">
+                <button
+                  onClick={() => void rejectCall()}
+                  className="flex-1 rounded-xl bg-stone-200 p-3 font-bold text-stone-700"
+                >
+                  ငြင်းမည်
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() => void answerCall()}
+                  className="flex-1 rounded-xl bg-[#791e30] p-3 font-bold text-white disabled:opacity-50"
+                >
+                  လက်ခံမည်
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {call && (
+        <div className="fixed inset-0 z-[80] flex flex-col items-center justify-center overflow-hidden bg-[#302326] text-white">
+          <OwlBackground />
+          <div className="relative z-10 flex w-full flex-1 flex-col items-center justify-center gap-5 p-5">
+            {call.call_type === "video" ? (
+              <div className="relative flex h-[65vh] w-full max-w-2xl items-center justify-center overflow-hidden rounded-3xl border border-[#b99558]/50 bg-black">
+                {remoteStream ? (
+                  <video
+                    ref={remoteVideoRef}
+                    autoPlay
+                    playsInline
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="text-center">
+                    <div className="text-6xl">🦉</div>
+                    <p className="mt-3 text-[#e2c17d]">တစ်ဖက်လူ ချိတ်ဆက်နေသည်...</p>
+                  </div>
+                )}
+                {localStream && (
+                  <video
+                    ref={localVideoRef}
+                    autoPlay
+                    muted
+                    playsInline
+                    className="absolute bottom-3 right-3 h-28 w-24 rounded-xl border border-[#e2c17d] bg-black object-cover"
+                  />
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="flex h-36 w-36 items-center justify-center rounded-full border border-[#e2c17d] bg-[#791e30] text-7xl shadow-xl">
+                  🦉
+                </div>
+                {remoteStream && (
+                  <audio
+                    autoPlay
+                    ref={(element) => {
+                      if (element) element.srcObject = remoteStream;
+                    }}
+                  />
+                )}
+                <p className="text-[#e2c17d]">Voice Call ချိတ်ဆက်နေသည်...</p>
+              </>
+            )}
+
+            <p className="text-sm text-[#f2dcae]">
+              {call.status === "active" ? "Call ချိတ်ဆက်ပြီး" : "ခေါ်ဆိုနေသည်..."}
+            </p>
+          </div>
+
+          <div className="relative z-10 flex w-full justify-center gap-4 p-7">
+            <button
+              onClick={toggleMute}
+              className="rounded-full bg-white/15 px-5 py-4 font-bold"
+            >
+              {muted ? "🔇" : "🎙️"}
+            </button>
+            {call.call_type === "video" && (
+              <button
+                onClick={toggleCamera}
+                className="rounded-full bg-white/15 px-5 py-4 font-bold"
+              >
+                {cameraOff ? "📷" : "🎥"}
+              </button>
+            )}
+            <button
+              onClick={() => void endCall()}
+              className="rounded-full bg-red-600 px-7 py-4 font-bold"
+            >
+              ☎ ဖုန်းချမည်
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

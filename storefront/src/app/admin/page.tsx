@@ -162,8 +162,6 @@ export default function AdminDashboardPage() {
     ["Wallet Requests", "/admin/wallet", "💳"],
     ["Points", "/admin/points", "⭐"],
     ["အမြတ်နှင့် အသုံးစရိတ်", "/admin/finance", "📊"],
-    ["Community", "/admin/community", "💬"],
-    ["Channels", "/admin/channels", "📺"],
     ["သစ္စာဓမ္မ", "/admin/dhamma", "📚"],
     ["Admin ခွင့်ပြုချက်", "/admin/permissions", "🔐"],
   ];

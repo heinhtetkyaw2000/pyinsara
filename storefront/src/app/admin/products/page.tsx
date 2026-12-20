@@ -82,6 +82,8 @@ export default function AdminProductsPage() {
   const [savingVariant, setSavingVariant] = useState(false);
   const [message, setMessage] = useState("");
   const [search, setSearch] = useState("");
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState("");
 
   const loadProducts = useCallback(async () => {
     setLoading(true);
@@ -121,6 +123,26 @@ export default function AdminProductsPage() {
   function resetForm() {
     setForm(emptyForm);
     setEditing(null);
+    setImageFile(null);
+    setImagePreview("");
+  }
+
+  function handleImageChange(file: File | null) {
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setMessage("ပုံဖိုင်ကိုသာ ရွေးချယ်ပါ။");
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setMessage("ပုံဖိုင်အရွယ်အစား 5MB ထက် မကြီးရပါ။");
+      return;
+    }
+
+    setImageFile(file);
+    setImagePreview(URL.createObjectURL(file));
+    setMessage("");
   }
 
   function resetVariantForm() {
@@ -131,6 +153,8 @@ export default function AdminProductsPage() {
   function editProduct(p: Product) {
     setEditing(p.id);
     setSelectedProduct(p.id);
+    setImageFile(null);
+    setImagePreview(p.image_url || "");
     setForm({
       name_my: p.name_my || "",
       description_my: p.description_my || "",
@@ -186,6 +210,31 @@ export default function AdminProductsPage() {
     setSaving(true);
     setMessage("");
 
+    let uploadedImageUrl = form.image_url.trim() || null;
+
+    if (imageFile) {
+      const extension = imageFile.name.split(".").pop()?.toLowerCase() || "jpg";
+      const filePath = `${Date.now()}-${crypto.randomUUID()}.${extension}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from("product-images")
+        .upload(filePath, imageFile, {
+          cacheControl: "3600",
+          upsert: false,
+          contentType: imageFile.type,
+        });
+
+      if (uploadError) {
+        setMessage("ပုံ Upload မအောင်မြင်ပါ။ " + uploadError.message);
+        setSaving(false);
+        return;
+      }
+
+      uploadedImageUrl = supabase.storage
+        .from("product-images")
+        .getPublicUrl(filePath).data.publicUrl;
+    }
+
     const payload = {
       name_my: form.name_my.trim(),
       description_my: form.description_my.trim() || null,
@@ -195,7 +244,7 @@ export default function AdminProductsPage() {
       stock_qty: Number(form.stock_qty),
       unit_label: form.unit_label.trim() || form.base_unit_label.trim(),
       base_unit_label: form.base_unit_label.trim(),
-      image_url: form.image_url.trim() || null,
+      image_url: uploadedImageUrl,
       allow_custom_quantity: form.allow_custom_quantity,
       custom_min_qty: Number(form.custom_min_qty),
       custom_max_qty: Number(form.custom_max_qty),
@@ -430,12 +479,57 @@ export default function AdminProductsPage() {
               className="w-full rounded-lg border p-3" />
           </label>
 
-          <label className="space-y-1 text-sm">
-            <span>ပုံ URL</span>
-            <input value={form.image_url}
-              onChange={(e) => setForm({ ...form, image_url: e.target.value })}
-              className="w-full rounded-lg border p-3" placeholder="https://..." />
-          </label>
+          <div className="space-y-3 rounded-lg border border-[#B99558] p-3 sm:col-span-2">
+            <label className="block space-y-2 text-sm">
+              <span className="font-semibold">ကုန်ပစ္စည်းပုံ ရွေးချယ်ရန်</span>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => handleImageChange(e.target.files?.[0] || null)}
+                className="block w-full rounded-lg border bg-white p-3"
+              />
+              <span className="text-xs text-gray-500">
+                ဖုန်း Gallery ထဲမှ ပုံရွေးနိုင်သည်။ အများဆုံး 5MB။
+              </span>
+            </label>
+
+            {imagePreview && (
+              <div className="space-y-2">
+                <p className="text-sm font-semibold text-[#791E30]">
+                  ပုံအကြိုကြည့်ရန်
+                </p>
+                <img
+                  src={imagePreview}
+                  alt="ကုန်ပစ္စည်းပုံ အကြိုကြည့်ရန်"
+                  className="h-40 w-40 rounded-xl border object-cover"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImageFile(null);
+                    setImagePreview("");
+                    setForm({ ...form, image_url: "" });
+                  }}
+                  className="rounded-lg border px-3 py-2 text-xs"
+                >
+                  ပုံဖယ်ရှားရန်
+                </button>
+              </div>
+            )}
+
+            <label className="block space-y-1 text-sm">
+              <span>သို့မဟုတ် ပုံ URL ထည့်ရန်</span>
+              <input
+                value={form.image_url}
+                onChange={(e) => {
+                  setForm({ ...form, image_url: e.target.value });
+                  if (!imageFile) setImagePreview(e.target.value);
+                }}
+                className="w-full rounded-lg border p-3"
+                placeholder="https://..."
+              />
+            </label>
+          </div>
 
           <div className="rounded-lg bg-[#F7F1E8] p-3 sm:col-span-2">
             <label className="flex items-center gap-2 text-sm font-semibold">

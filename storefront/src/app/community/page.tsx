@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import OwlLoader from "@/components/owl-loader";
+import { QRCodeSVG } from "qrcode.react";
+import { useRouter } from "next/navigation";
 
 type Room = {
   id: string;
@@ -39,6 +41,19 @@ type Profile = {
   username: string | null;
 };
 
+type Channel = {
+  id: string;
+  title: string;
+  username: string;
+  description: string | null;
+  avatar_path: string | null;
+  visibility: string;
+  owner_id: string;
+  created_at: string;
+  member_count: number;
+  is_joined: boolean;
+};
+
 export default function CommunityPage() {
   const [userId, setUserId] = useState("");
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -46,12 +61,21 @@ export default function CommunityPage() {
   const [allRoomMembers, setAllRoomMembers] = useState<Member[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
+const [channels, setChannels] = useState<Channel[]>([]);
+const [customerCode, setCustomerCode] = useState("");
+const [showMyQR, setShowMyQR] = useState(false);
+const [qrOpen, setQrOpen] = useState(false);
+const scannerRef = useRef<any>(null);
+const router = useRouter();
+const [channelsLoading, setChannelsLoading] = useState(false);
+
 
   const [tab, setTab] = useState<"chats" | "groups" | "channels">("chats");
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [showCreateMenu, setShowCreateMenu] = useState(false);
+  const [owlSoundEnabled, setOwlSoundEnabled] = useState(true);
 
   const [groupName, setGroupName] = useState("");
   const [groupDescription, setGroupDescription] = useState("");
@@ -60,7 +84,160 @@ export default function CommunityPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const loadCommunity = useCallback(async () => {
+  async function loadChannels(uid: string) {
+  setChannelsLoading(true);
+
+  const { data: profileData } = await supabase
+    .from("profiles")
+    .select("customer_code")
+    .eq("id", uid)
+    .maybeSingle();
+
+  setCustomerCode(profileData?.customer_code || "");
+
+  const { data, error: channelError } = await supabase
+    .from("py_community_channels")
+    .select("id,title,username,description,avatar_path,visibility,owner_id,created_at")
+    .eq("is_active", true)
+    .order("created_at", { ascending: false });
+
+  if (channelError) {
+    setError("Channel ရယူမရပါ။ " + channelError.message);
+    setChannels([]);
+    setChannelsLoading(false);
+    return;
+  }
+
+  const rows = data || [];
+  const ids = rows.map((item) => item.id);
+
+  if (ids.length === 0) {
+    setChannels([]);
+    setChannelsLoading(false);
+    return;
+  }
+
+  const [joinedResult, countResult] = await Promise.all([
+    supabase
+      .from("py_community_channel_members")
+      .select("channel_id")
+      .eq("user_id", uid)
+      .in("channel_id", ids),
+    supabase
+      .from("py_community_channel_members")
+      .select("channel_id")
+      .in("channel_id", ids),
+  ]);
+
+  const joinedIds = new Set(
+    (joinedResult.data || []).map((item) => item.channel_id)
+  );
+
+  const counts = new Map<string, number>();
+  for (const item of countResult.data || []) {
+    counts.set(item.channel_id, (counts.get(item.channel_id) || 0) + 1);
+  }
+
+  setChannels(rows.map((item) => ({
+    ...item,
+    member_count: counts.get(item.id) || 0,
+    is_joined: item.owner_id === uid || joinedIds.has(item.id),
+  })) as Channel[]);
+
+  setChannelsLoading(false);
+}
+
+async function joinChannel(channel: Channel) {
+  if (!userId) return;
+
+  if (channel.owner_id === userId) {
+    window.location.href = `/community/channels/${channel.id}`;
+    return;
+  }
+
+  const { error: joinError } = await supabase
+    .from("py_community_channel_members")
+    .insert({
+      channel_id: channel.id,
+      user_id: userId,
+      role: "subscriber",
+    });
+
+  if (joinError && !joinError.message.toLowerCase().includes("duplicate")) {
+    setError("Subscribe လုပ်မရပါ။ " + joinError.message);
+    return;
+  }
+
+  await loadChannels(userId);
+}
+
+async function leaveChannel(channel: Channel) {
+  if (!userId || channel.owner_id === userId) return;
+
+  const { error: leaveError } = await supabase
+    .from("py_community_channel_members")
+    .delete()
+    .eq("channel_id", channel.id)
+    .eq("user_id", userId);
+
+  if (leaveError) {
+    setError("Channel မှထွက်မရပါ။ " + leaveError.message);
+    return;
+  }
+
+  await loadChannels(userId);
+}
+
+async function findAndStartChat(decoded: string) {
+  const value = decoded.trim();
+  const uuidMatch = value.match(/^pyinsara:user:([0-9a-f-]{36})$/i);
+  const customerMatch = value.match(/^pyinsara:customer:(PY-\d+)$/i);
+  const rawCustomerCode = value.match(/^PY-\d+$/i);
+
+  setQrOpen(false);
+  setError("");
+
+  let query = supabase.from("profiles").select("id");
+
+  if (uuidMatch) {
+    query = query.eq("id", uuidMatch[1]);
+  } else if (customerMatch) {
+    query = query.ilike("customer_code", customerMatch[1]);
+  } else if (rawCustomerCode) {
+    query = query.ilike("customer_code", rawCustomerCode[0]);
+  } else {
+    setError("Pyinsara QR Code မမှန်ပါ။");
+    return;
+  }
+
+  const { data, error: lookupError } = await query.maybeSingle();
+
+  if (lookupError || !data) {
+    setError("ဒီ QR ပိုင်ရှင်ကို ရှာမတွေ့ပါ။");
+    return;
+  }
+
+  if (data.id === userId) {
+    setError("ကိုယ့် QR ကိုယ် ပြန်ဖတ်လို့မရပါ။");
+    return;
+  }
+
+  try {
+    const { data: roomId, error: chatError } = await supabase.rpc(
+      "py_community_create_direct_chat",
+      { p_target_id: data.id }
+    );
+
+    if (chatError) throw chatError;
+    if (!roomId) throw new Error("Chat ခန်း ID မရရှိပါ။");
+
+    router.push(`/community/rooms/${roomId}`);
+  } catch (err) {
+    setError("Chat ဖွင့်မရပါ။ " + (err instanceof Error ? err.message : ""));
+  }
+}
+
+const loadCommunity = useCallback(async () => {
     const { data: auth } = await supabase.auth.getUser();
 
     if (!auth.user) {
@@ -70,6 +247,7 @@ export default function CommunityPage() {
 
     const uid = auth.user.id;
     setUserId(uid);
+    await loadChannels(uid);
 
     const { data: myMembers, error: memberError } = await supabase
       .from("py_community_members")
@@ -158,6 +336,61 @@ export default function CommunityPage() {
   }, []);
 
   useEffect(() => {
+    if (!qrOpen) return;
+
+    let cancelled = false;
+    let scanner: any = null;
+
+    async function openCamera() {
+      try {
+        const { Html5Qrcode } = await import("html5-qrcode");
+        if (cancelled) return;
+
+        scanner = new Html5Qrcode("pyinsara-community-qr-reader");
+        scannerRef.current = scanner;
+
+        await scanner.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 230, height: 230 } },
+          async (decoded: string) => {
+            if (cancelled) return;
+            try {
+              await scanner.stop();
+            } catch {}
+            scannerRef.current = null;
+            await findAndStartChat(decoded);
+          },
+          () => {}
+        );
+      } catch {
+        if (!cancelled) {
+          setQrOpen(false);
+          setError("Camera ဖွင့်မရပါ။ Browser Camera Permission ကို ခွင့်ပြုပေးပါ။");
+        }
+      }
+    }
+
+    void openCamera();
+
+    return () => {
+      cancelled = true;
+      const activeScanner = scannerRef.current;
+      scannerRef.current = null;
+      if (activeScanner) activeScanner.stop().catch(() => {});
+    };
+  }, [qrOpen]);
+
+  useEffect(() => {
+    setOwlSoundEnabled(window.localStorage.getItem("pyinsara-community-owl-sound") !== "off");
+  }, []);
+
+  function toggleOwlSound() {
+    const next = !owlSoundEnabled;
+    setOwlSoundEnabled(next);
+    window.localStorage.setItem("pyinsara-community-owl-sound", next ? "on" : "off");
+  }
+
+  useEffect(() => {
     const refreshFromRealtime = () => { void loadCommunity(); };
     window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
     return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
@@ -205,7 +438,16 @@ export default function CommunityPage() {
     return result;
   }, [messages]);
 
-  const visibleRooms = useMemo(() => {
+  const visibleChannels = useMemo(() => {
+  const keyword = search.trim().toLowerCase();
+  return channels.filter((channel) =>
+    `${channel.title} ${channel.username} ${channel.description || ""}`
+      .toLowerCase()
+      .includes(keyword)
+  );
+}, [channels, search]);
+
+const visibleRooms = useMemo(() => {
     return rooms
       .filter((room) => {
         const member = members.find((m) => m.room_id === room.id);
@@ -405,13 +647,23 @@ export default function CommunityPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Link
-              href="/community/friends"
-              className="rounded-xl border border-[#e2c17d] bg-[#e2c17d] px-3 py-2 text-sm font-bold text-[#4a1721]"
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={toggleOwlSound}
+              aria-pressed={owlSoundEnabled}
+              className="rounded-xl border border-white/30 px-3 py-2 text-xs font-semibold"
+              title="Owl notification sound"
             >
-              👥 Friends
-            </Link>
+              {owlSoundEnabled ? "🦉 အသံဖွင့်" : "🔇 အသံပိတ်"}
+            </button>
+            <button
+          type="button"
+          onClick={() => setShowMyQR(true)}
+          className="rounded-xl border border-[#e2c17d] bg-[#e2c17d] px-3 py-2 text-sm font-bold text-[#4a1721]"
+        >
+          ▦ My QR
+        </button>
 
             <button
               onClick={() => setShowArchived(!showArchived)}
@@ -423,12 +675,27 @@ export default function CommunityPage() {
         </div>
 
         <div className="mx-auto mt-4 max-w-2xl">
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="စကားပြောခန်း ရှာဖွေပါ..."
-            className="w-full rounded-xl border border-white/20 bg-white px-4 py-3 text-sm text-[#302326] outline-none placeholder:text-stone-400 focus:ring-2 focus:ring-[#e2c17d]"
-          />
+          <div className="flex items-center rounded-xl bg-white pr-2">
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="စကားပြောခန်း ရှာဖွေပါ..."
+              className="min-w-0 flex-1 rounded-xl bg-transparent px-4 py-3 text-sm text-[#302326] outline-none placeholder:text-stone-400 focus:ring-2 focus:ring-[#e2c17d]"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setError("");
+                setQrOpen(true);
+              }}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#791e30] text-xl text-[#e2c17d]"
+              aria-label="QR Scan"
+              title="QR Scan"
+            ><svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3" />
+        <path d="M8 8l8 8M13 7l4 4M7 13l4 4" />
+      </svg></button>
+          </div>
         </div>
 
         <div className="mx-auto mt-4 grid max-w-2xl grid-cols-3 gap-2">
@@ -460,16 +727,53 @@ export default function CommunityPage() {
         )}
 
         {tab === "channels" ? (
-          <section className="rounded-2xl border border-[#eadcc8] bg-white p-6 text-center">
+      <section className="space-y-3">
+        <div className="flex items-center justify-between">
+          <p className="font-bold text-[#791e30]">Community Channels</p>
+          <span className="text-xs text-stone-500">{visibleChannels.length} ခု</span>
+        </div>
+
+        {channelsLoading ? (
+          <div className="rounded-2xl bg-white p-8 text-center">Channel များ ရယူနေသည်...</div>
+        ) : visibleChannels.length === 0 ? (
+          <div className="rounded-2xl border border-[#eadcc8] bg-white p-8 text-center">
             <div className="text-4xl">📢</div>
-            <h2 className="mt-3 font-bold text-[#791e30]">
-              Channels
-            </h2>
-            <p className="mt-2 text-sm text-stone-500">
-              Channel စနစ်ကို နောက်အဆင့်မှာ တည်ဆောက်ပါမယ်။
-            </p>
-          </section>
-        ) : (
+            <p className="mt-3 font-bold text-[#791e30]">Channel မရှိသေးပါ</p>
+            <p className="mt-1 text-sm text-stone-500">အောက်ဘက်ရှိ + ခလုတ်မှ Channel အသစ်ဖန်တီးနိုင်ပါတယ်။</p>
+          </div>
+        ) : visibleChannels.map((channel) => (
+          <div key={channel.id} className="flex items-center gap-3 rounded-2xl border border-[#eadcc8] bg-white p-3">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#791e30] text-2xl text-[#e2c17d]">
+              {channel.avatar_path ? (
+                <img src={channel.avatar_path} alt="" className="h-full w-full object-cover" />
+              ) : "📢"}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-bold">{channel.title}</p>
+              <p className="truncate text-xs text-stone-500">@{channel.username}</p>
+              {channel.description && <p className="mt-1 line-clamp-2 text-xs text-stone-500">{channel.description}</p>}
+              <p className="mt-1 text-xs text-stone-500">
+                👥 {channel.member_count} · {channel.visibility === "private" ? "🔒 Private" : "Public"}
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-col gap-2">
+              {channel.is_joined ? (
+                <>
+                  <Link href={`/community/channels/${channel.id}`} className="rounded-lg bg-[#791e30] px-3 py-2 text-center text-xs font-bold text-white">ဖွင့်ရန်</Link>
+                  {channel.owner_id !== userId && (
+                    <button type="button" onClick={() => void leaveChannel(channel)} className="rounded-lg border px-3 py-2 text-xs">Leave</button>
+                  )}
+                </>
+              ) : channel.visibility === "public" ? (
+                <button type="button" onClick={() => void joinChannel(channel)} className="rounded-lg bg-[#e2c17d] px-3 py-2 text-xs font-bold text-[#4a1721]">Subscribe</button>
+              ) : (
+                <span className="rounded-lg bg-stone-100 px-3 py-2 text-xs text-stone-500">Private</span>
+              )}
+            </div>
+          </div>
+        ))}
+      </section>
+    ) : (
           <>
             <div className="mb-3 flex items-center justify-between">
               <p className="text-sm font-bold text-[#791e30]">
@@ -621,7 +925,76 @@ export default function CommunityPage() {
 
       </div>
 
-      {!showArchived && (
+      {qrOpen && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="font-bold text-[#791e30]">QR Code Scan</h2>
+              <button
+                type="button"
+                onClick={() => setQrOpen(false)}
+                className="rounded-lg border px-3 py-1 text-lg"
+              >
+                ×
+              </button>
+            </div>
+            <div
+              id="pyinsara-community-qr-reader"
+              className="w-full overflow-hidden rounded-xl"
+            />
+            <p className="mt-3 text-center text-xs text-stone-500">
+              တစ်ဖက်လူ၏ Pyinsara QR Code ကို ကင်မရာဖြင့် ဖတ်ပါ။
+            </p>
+          </div>
+        </div>
+      )}
+
+      {showMyQR && (
+  <div
+    className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
+    onClick={() => setShowMyQR(false)}
+  >
+    <div
+      className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-2xl"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <div className="flex items-center justify-between">
+        <h2 className="font-bold text-[#791e30]">My QR Code</h2>
+        <button
+          type="button"
+          onClick={() => setShowMyQR(false)}
+          className="rounded-full px-3 py-1 text-xl text-stone-500"
+        >
+          ×
+        </button>
+      </div>
+
+      <div className="mx-auto mt-5 inline-block rounded-2xl border border-[#eadcc8] bg-white p-3">
+        {userId && (
+          <QRCodeSVG
+            value={`pyinsara:user:${userId}`}
+            size={230}
+            level="H"
+          />
+        )}
+      </div>
+
+      <p className="mt-4 text-sm text-stone-500">Customer Code</p>
+      <p className="mt-1 text-xl font-bold tracking-wider text-[#791e30]">
+        {customerCode || "မရရှိသေးပါ"}
+      </p>
+
+      <Link
+        href="/community/friends"
+        className="mt-5 inline-block rounded-xl bg-[#791e30] px-5 py-3 text-sm font-bold text-white"
+      >
+        Friends သို့သွားရန်
+      </Link>
+    </div>
+  </div>
+)}
+
+{!showArchived && (
         <>
           {showCreateMenu && (
             <div className="fixed bottom-44 right-5 z-40 w-60 overflow-hidden rounded-2xl border border-[#e2c17d] bg-white shadow-2xl">

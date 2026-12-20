@@ -181,12 +181,6 @@ export default function ChannelsPage() {
             </div>
           </div>
 
-          <Link
-            href="/community/channels/create"
-            className="rounded-xl bg-[#791e30] px-4 py-2.5 text-sm font-bold text-[#f1d493]"
-          >
-            ＋ Create
-          </Link>
         </div>
 
         <div className="mx-auto mt-4 max-w-2xl">
@@ -215,14 +209,8 @@ export default function ChannelsPage() {
               {search ? "ရှာဖွေမှု မတွေ့ပါ" : "Channel မရှိသေးပါ"}
             </h2>
             <p className="mt-1 text-sm text-[#927f70]">
-              Channel အသစ်တစ်ခု ဖန်တီးနိုင်ပါတယ်။
+              ချန်နယ်အသစ်ဖန်တီးရန် အောက်ညာဘက်ရှိ (+) ခလုတ်ကို နှိပ်ပါ။
             </p>
-            <Link
-              href="/community/channels/create"
-              className="mt-4 inline-block rounded-xl bg-[#791e30] px-5 py-3 text-sm font-bold text-[#f1d493]"
-            >
-              Create Channel
-            </Link>
           </div>
         ) : (
           filteredChannels.map((channel) => (

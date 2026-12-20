@@ -185,7 +185,7 @@ export default function WalletPage() {
               <div className="flex justify-between items-end mt-8">
                 <div>
                   <div className="text-[10px] text-white/50">WALLET HOLDER</div>
-                  <div className="font-bold mt-1">{user.email}</div>
+                  <div className="font-bold mt-1">Pyinsara Customer</div>
                 </div>
                 <div className="text-[#edcf8c] font-black tracking-widest text-sm">PYINSARA</div>
               </div>

@@ -562,7 +562,7 @@ export default function ChatRoomPage() {
           return (
             <div
               key={message.id}
-              className={`flex ${mine ? "justify-end" : "justify-start"}`}
+              className={`flex items-center gap-1.5 ${mine ? "justify-end" : "justify-start"}`}
               onPointerDown={() => startMessagePress(message.id)}
               onPointerUp={stopMessagePress}
               onPointerLeave={stopMessagePress}
@@ -572,8 +572,11 @@ export default function ChatRoomPage() {
                 setMenuMessageId(message.id);
               }}
             >
+              {mine && !message.is_deleted && userId && (
+                <OwlReactionBar targetId={message.id} targetType="message" userId={userId} />
+              )}
               <div
-                className={`max-w-[82%] rounded-2xl px-4 py-3 shadow-sm ${
+                className={`max-w-[calc(100%-3.5rem)] rounded-2xl px-4 py-3 shadow-sm ${
                   mine
                     ? "rounded-br-sm bg-[#791e30] text-white"
                     : "rounded-bl-sm border border-[#eadcc8] bg-white text-[#302326]"
@@ -708,14 +711,6 @@ export default function ChatRoomPage() {
                   <span>{formatMessageTime(message.created_at)}</span>
                 </div>
 
-                {!message.is_deleted && userId && (
-                  <OwlReactionBar
-                    targetId={message.id}
-                    targetType="message"
-                    userId={userId}
-                  />
-                )}
-
                 {menuMessageId === message.id && !message.is_deleted && (
                   <div className="mt-2 flex flex-wrap justify-end gap-2 rounded-xl border border-[#b99558]/40 bg-[#fffaf5] p-2 text-xs text-[#791e30]">
                     <button
@@ -763,6 +758,9 @@ export default function ChatRoomPage() {
                   </div>
                 )}
               </div>
+              {!mine && !message.is_deleted && userId && (
+                <OwlReactionBar targetId={message.id} targetType="message" userId={userId} />
+              )}
             </div>
           );
         })}

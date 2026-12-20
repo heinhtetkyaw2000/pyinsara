@@ -1,7 +1,7 @@
 "use client";
 
 import OwlLoader from "@/components/owl-loader";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
 type Order = {
@@ -16,11 +16,11 @@ type Order = {
   status: string;
   payment_status: string;
   payment_method: string;
-  tracking_number: string | null;
   subtotal_mmk: number;
   delivery_fee_mmk: number;
   total_mmk: number;
   created_at: string;
+  proof_url?: string;
 };
 
 type Item = {
@@ -32,220 +32,338 @@ type Item = {
   line_total_mmk: number;
 };
 
-const statuses = [
-  "pending",
-  "confirmed",
-  "packing",
-  "shipped",
-  "delivered",
-  "cancelled",
-];
+type Proof = {
+  proof_image_url: string;
+  status: string;
+};
 
-const paymentStatuses = [
-  "unpaid",
-  "pending_verification",
-  "paid",
-  "failed",
-  "refunded",
-];
+const money = (n: number) =>
+  `${Number(n || 0).toLocaleString("en-US")} ကျပ်`;
 
-const money = (n: number) => `${Number(n || 0).toLocaleString("en-US")} ကျပ်`;
+const labels: Record<string, string> = {
+  pending: "အမှာစာအသစ်",
+  confirmed: "ငွေလက်ခံရရှိပါပြီ",
+  packing: "ပစ္စည်းထုပ်ပိုးနေပါပြီ",
+  shipped: "ပို့ဆောင်နေပါပြီ",
+  delivered: "လက်ခံရရှိပါပြီ",
+  cancelled: "ပယ်ဖျက်ပြီးပါပြီ",
+};
+
+const paymentLabels: Record<string, string> = {
+  unpaid: "ငွေမချေရသေးပါ",
+  pending_verification: "ငွေလွှဲစစ်ဆေးရန်",
+  paid: "ငွေလက်ခံပြီး",
+  failed: "ငွေပေးချေမှု မအောင်မြင်ပါ",
+  refunded: "ငွေပြန်အမ်းပြီး",
+};
 
 export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
-  const [filter, setFilter] = useState("all");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [selected, setSelected] = useState<Order | null>(null);
   const [items, setItems] = useState<Item[]>([]);
+  const [proofUrl, setProofUrl] = useState("");
+  const [zoom, setZoom] = useState(false);
   const [message, setMessage] = useState("");
-  const [voiceEnabled, setVoiceEnabled] = useState(false);
-  const announcedOrderIds = useRef(new Set<string>());
+  const [filter, setFilter] = useState("all");
 
   const loadOrders = useCallback(async () => {
     setLoading(true);
+
     const { data, error } = await supabase
       .from("orders")
       .select(
-        "id,order_number,customer_name,phone,delivery_address,township,city,note,status,payment_status,payment_method,tracking_number,subtotal_mmk,delivery_fee_mmk,total_mmk,created_at"
+        "id,order_number,customer_name,phone,delivery_address,township,city,note,status,payment_status,payment_method,subtotal_mmk,delivery_fee_mmk,total_mmk,created_at"
       )
       .order("created_at", { ascending: false })
       .limit(100);
 
-    if (error) setMessage(error.message);
-    else setOrders((data || []) as Order[]);
+    if (error) {
+      setMessage(error.message);
+      setLoading(false);
+      return;
+    }
+
+    const rows = (data || []) as Order[];
+    const ids = rows.map((o) => o.id);
+
+    if (ids.length) {
+      const { data: proofs } = await supabase
+        .from("payment_proofs")
+        .select("order_id,proof_image_url")
+        .in("order_id", ids);
+
+      const proofMap = new Map<string, string>();
+
+      for (const proof of proofs || []) {
+        if (!proof.proof_image_url) continue;
+
+        const { data: signed } = await supabase.storage
+          .from("payment-proofs")
+          .createSignedUrl(proof.proof_image_url, 3600);
+
+        if (signed?.signedUrl) {
+          proofMap.set(proof.order_id, signed.signedUrl);
+        }
+      }
+
+      setOrders(
+        rows.map((o) => ({
+          ...o,
+          proof_url: proofMap.get(o.id),
+        }))
+      );
+    } else {
+      setOrders(rows);
+    }
+
     setLoading(false);
-  }, []);
-
-  useEffect(() => {
-    const refreshFromRealtime = () => { void loadOrders(); };
-    window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
-    return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
-  }, [loadOrders]);
-
-  const speakOrder = useCallback((orderNumber: string) => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    const announcement = new SpeechSynthesisUtterance(
-      `အသိပေးချက်။ အမှာစာနံပါတ် ${orderNumber} ရောက်ရှိလာပါပြီ။`
-    );
-    announcement.lang = "my-MM";
-    const burmeseVoice = window.speechSynthesis
-      .getVoices()
-      .find((voice) => voice.lang.toLowerCase().startsWith("my"));
-    if (burmeseVoice) announcement.voice = burmeseVoice;
-    announcement.rate = 0.9;
-    announcement.pitch = 1;
-    window.speechSynthesis.speak(announcement);
   }, []);
 
   useEffect(() => {
     void loadOrders();
 
     const channel = supabase
-      .channel("admin-new-order-announcements")
+      .channel("pyinsara-admin-orders")
       .on(
         "postgres_changes",
-        { event: "INSERT", schema: "public", table: "orders" },
-        (payload) => {
-          const newOrder = payload.new as Partial<Order>;
-          if (!newOrder.id || announcedOrderIds.current.has(newOrder.id)) return;
-          announcedOrderIds.current.add(newOrder.id);
-          void loadOrders();
-          if (voiceEnabled) {
-            speakOrder(newOrder.order_number || newOrder.id.slice(0, 8));
-          }
-          setMessage(
-            `အမှာစာအသစ် ${newOrder.order_number || newOrder.id.slice(0, 8)} ရောက်ရှိလာပါပြီ။`
-          );
-        }
+        { event: "*", schema: "public", table: "orders" },
+        () => void loadOrders()
       )
       .subscribe();
 
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [loadOrders, speakOrder, voiceEnabled]);
+  }, [loadOrders]);
 
-  function enableOrderVoice() {
-    if (!("speechSynthesis" in window)) {
-      setMessage("ဤ Browser တွင် အသံဖတ်ပြစနစ် မရရှိနိုင်ပါ။");
-      return;
+  async function details(order: Order) {
+    setSelected(order);
+    setItems([]);
+    setProofUrl("");
+
+    const [{ data: orderItems, error }, { data: proof }] =
+      await Promise.all([
+        supabase
+          .from("order_items")
+          .select(
+            "id,product_name_my,variant_label,quantity,unit_price_mmk,line_total_mmk"
+          )
+          .eq("order_id", order.id),
+
+        supabase
+          .from("payment_proofs")
+          .select("proof_image_url,status")
+          .eq("order_id", order.id)
+          .maybeSingle(),
+      ]);
+
+    if (error) {
+      setMessage(error.message);
+    } else {
+      setItems((orderItems || []) as Item[]);
     }
-    setVoiceEnabled(true);
-    window.speechSynthesis.cancel();
-    const test = new SpeechSynthesisUtterance("အော်ဒါအသံအသိပေးချက် ဖွင့်ပြီးပါပြီ။");
-    test.lang = "my-MM";
-    const burmeseVoice = window.speechSynthesis
-      .getVoices()
-      .find((voice) => voice.lang.toLowerCase().startsWith("my"));
-    if (burmeseVoice) test.voice = burmeseVoice;
-    test.rate = 0.9;
-    window.speechSynthesis.speak(test);
+
+    if (proof?.proof_image_url) {
+      const { data } = await supabase.storage
+        .from("payment-proofs")
+        .createSignedUrl(proof.proof_image_url, 3600);
+
+      if (data?.signedUrl) {
+        setProofUrl(data.signedUrl);
+      }
+    }
   }
 
-  async function updateOrder(
-    order: Order,
-    field: "status" | "payment_status",
-    value: string
-  ) {
+  async function changeStatus(order: Order, value: string) {
+    if (busy) return;
+
+    if (
+      value === "shipped" &&
+      order.status !== "packing"
+    ) {
+      setMessage("ပစ္စည်းထုပ်ပိုးပြီးမှ ပို့ဆောင်မှုအဆင့် ပြောင်းနိုင်ပါသည်။");
+      return;
+    }
+
     setBusy(order.id);
     setMessage("");
 
+    const patch: Record<string, unknown> = {
+      status: value,
+      updated_at: new Date().toISOString(),
+    };
+
+    if (value === "shipped") {
+      patch.shipped_at = new Date().toISOString();
+    }
+
     const { error } = await supabase
       .from("orders")
-      .update({ [field]: value, updated_at: new Date().toISOString() })
+      .update(patch)
       .eq("id", order.id);
 
     if (error) {
       setMessage(error.message);
     } else {
-      setOrders((old) =>
-        old.map((o) => (o.id === order.id ? { ...o, [field]: value } : o))
-      );
+      setMessage("အမှာစာအခြေအနေ ပြောင်းလဲပြီးပါပြီ။");
+      await loadOrders();
+
       if (selected?.id === order.id) {
-        setSelected({ ...selected, [field]: value });
+        setSelected({ ...order, status: value });
       }
-      setMessage("အော်ဒါအခြေအနေ ပြင်ဆင်ပြီးပါပြီ။");
     }
+
     setBusy("");
   }
 
-  async function openDetails(order: Order) {
-    setSelected(order);
-    setItems([]);
-    const { data, error } = await supabase
-      .from("order_items")
-      .select(
-        "id,product_name_my,variant_label,quantity,unit_price_mmk,line_total_mmk"
-      )
-      .eq("order_id", order.id);
+  async function confirmPayment(order: Order) {
+    if (busy) return;
 
-    if (error) setMessage(error.message);
-    else setItems((data || []) as Item[]);
+    if (
+      order.payment_method !== "cod" &&
+      !order.proof_url
+    ) {
+      setMessage("ငွေလွှဲပြေစာပုံ မတွေ့ပါ။ ပြေစာကို အရင်စစ်ဆေးပါ။");
+      return;
+    }
+
+    if (
+      !confirm(
+        `${order.order_number} အတွက် ငွေလက်ခံရရှိကြောင်း အတည်ပြုမှာ သေချာပါသလား။`
+      )
+    ) {
+      return;
+    }
+
+    setBusy(order.id);
+    setMessage("");
+
+    const { error } = await supabase
+      .from("orders")
+      .update({
+        payment_status: "paid",
+        status: "confirmed",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", order.id)
+      .eq("status", "pending");
+
+    if (error) {
+      setMessage(error.message);
+      setBusy("");
+      return;
+    }
+
+    if (order.payment_method !== "cod") {
+      const { error: proofError } = await supabase
+        .from("payment_proofs")
+        .update({ status: "verified" })
+        .eq("order_id", order.id);
+
+      if (proofError) {
+        setMessage(
+          "ငွေလက်ခံပြီးပါပြီ။ ပြေစာအခြေအနေ ပြောင်းရာတွင် အမှားရှိသည်: " +
+            proofError.message
+        );
+      } else {
+        setMessage("ငွေလက်ခံပြီး အမှာစာ Confirm ဖြစ်ပါပြီ။");
+      }
+    } else {
+      setMessage("အမှာစာ Confirm ဖြစ်ပါပြီ။");
+    }
+
+    await loadOrders();
+    setBusy("");
   }
 
-  const visibleOrders =
-    filter === "all" ? orders : orders.filter((o) => o.status === filter);
+  async function cancel(order: Order) {
+    if (
+      !confirm(
+        `${order.order_number} ကို ပယ်ဖျက်မှာ သေချာပါသလား။`
+      )
+    ) {
+      return;
+    }
+
+    await changeStatus(order, "cancelled");
+  }
+
+  const visible =
+    filter === "all"
+      ? orders
+      : orders.filter((o) => o.status === filter);
 
   return (
     <main className="min-h-screen bg-[#f7f1e8] px-4 py-6 text-[#302326]">
       <div className="mx-auto max-w-5xl">
-        <a href="/admin" className="text-sm font-semibold text-[#791e30]">
+        <a
+          href="/admin"
+          className="text-sm font-semibold text-[#791e30]"
+        >
           ← Admin Dashboard
         </a>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-[#791e30]">အော်ဒါစီမံခန့်ခွဲမှု</h1>
-            <p className="mt-1 text-sm text-stone-600">နောက်ဆုံးအော်ဒါ ၁၀၀ ခု</p>
+            <h1 className="text-2xl font-bold text-[#791e30]">
+              အမှာစာစီမံခန့်ခွဲမှု
+            </h1>
+            <p className="text-sm text-stone-600">
+              နောက်ဆုံးအမှာစာ ၁၀၀ ခု
+            </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={voiceEnabled ? () => {
-                setVoiceEnabled(false);
-                window.speechSynthesis?.cancel();
-              } : enableOrderVoice}
-              className={`rounded-xl px-4 py-2 text-sm font-semibold ${voiceEnabled ? "bg-emerald-700 text-white" : "border border-[#b99558] bg-white"}`}
-              aria-pressed={voiceEnabled}
-            >
-              {voiceEnabled ? "🔊 Order အသံဖွင့်ထားသည်" : "🔇 Order အသံဖွင့်ရန်"}
-            </button>
-            <button
-              onClick={() => void loadOrders()}
-              className="rounded-xl border border-[#b99558] px-4 py-2 text-sm font-semibold"
-            >
-              ပြန်လည်ရယူရန်
-            </button>
-          </div>
+
+          <button
+            onClick={() => void loadOrders()}
+            className="rounded-xl border border-[#b99558] bg-white px-4 py-2"
+          >
+            ပြန်လည်ရယူရန်
+          </button>
         </div>
 
         <div className="mt-5 flex flex-wrap gap-2">
-          {["all", ...statuses].map((s) => (
+          {[
+            "all",
+            "pending",
+            "confirmed",
+            "packing",
+            "shipped",
+            "delivered",
+            "cancelled",
+          ].map((status) => (
             <button
-              key={s}
-              onClick={() => setFilter(s)}
-              className={`rounded-full px-3 py-2 text-xs font-semibold ${
-                filter === s
+              key={status}
+              onClick={() => setFilter(status)}
+              className={`rounded-full px-3 py-2 text-xs font-bold ${
+                filter === status
                   ? "bg-[#791e30] text-white"
-                  : "border border-[#d8c7ad] bg-white"
+                  : "border bg-white"
               }`}
             >
-              {s === "all" ? "အားလုံး" : s}
+              {status === "all"
+                ? "အားလုံး"
+                : labels[status] || status}
             </button>
           ))}
         </div>
 
         {message && (
-          <p className="mt-4 rounded-xl bg-white p-3 text-sm">{message}</p>
+          <p className="mt-3 rounded-xl bg-white p-3 text-sm">
+            {message}
+          </p>
         )}
 
         {loading ? (
           <OwlLoader className="!min-h-[150px]" />
-        ) : visibleOrders.length === 0 ? (
-          <p className="py-10 text-center text-stone-500">အော်ဒါမရှိသေးပါ။</p>
+        ) : visible.length === 0 ? (
+          <p className="py-10 text-center">
+            အမှာစာမရှိသေးပါ။
+          </p>
         ) : (
           <div className="mt-4 space-y-3">
-            {visibleOrders.map((order) => (
+            {visible.map((order) => (
               <section
                 key={order.id}
                 className="rounded-2xl border border-[#e5d7c3] bg-white p-4 shadow-sm"
@@ -253,62 +371,112 @@ export default function AdminOrdersPage() {
                 <div className="flex flex-wrap justify-between gap-2">
                   <div>
                     <p className="font-bold text-[#791e30]">
-                      {order.order_number || order.id.slice(0, 8)}
+                      {order.order_number}
                     </p>
-                    <p className="mt-1 text-sm">{order.customer_name}</p>
-                    <p className="text-sm text-stone-500">{order.phone}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="font-bold">{money(order.total_mmk)}</p>
-                    <p className="mt-1 text-xs text-stone-500">
-                      {new Date(order.created_at).toLocaleString("en-GB")}
+
+                    <p>
+                      {order.customer_name} · {order.phone}
                     </p>
-                  </div>
-                </div>
 
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <label className="text-xs font-semibold text-stone-600">
-                    Order Status
-                    <select
-                      value={order.status}
-                      disabled={busy === order.id}
-                      onChange={(e) =>
-                        updateOrder(order, "status", e.target.value)
-                      }
-                      className="mt-1 w-full rounded-xl border border-[#d8c7ad] bg-[#fffdf9] p-3 text-sm text-[#302326]"
-                    >
-                      {statuses.map((s) => (
-                        <option key={s} value={s}>{s}</option>
-                      ))}
-                    </select>
-                  </label>
-
-                  <label className="text-xs font-semibold text-stone-600">
-                    Payment Status
-                    <select
-                      value={order.payment_status}
-                      disabled={busy === order.id}
-                      onChange={(e) =>
-                        updateOrder(order, "payment_status", e.target.value)
-                      }
-                      className="mt-1 w-full rounded-xl border border-[#d8c7ad] bg-[#fffdf9] p-3 text-sm text-[#302326]"
-                    >
-                      {paymentStatuses.map((s) => (
-                        <option key={s} value={s}>{s}</option>
-                      ))}
-                      {!paymentStatuses.includes(order.payment_status) && (
-                        <option value={order.payment_status}>{order.payment_status}</option>
+                    <p className="text-xs text-stone-500">
+                      {new Date(order.created_at).toLocaleString(
+                        "en-GB"
                       )}
-                    </select>
-                  </label>
+                    </p>
+
+                    {order.proof_url && (
+                      <button
+                        onClick={() => {
+                          setProofUrl(order.proof_url || "");
+                          setZoom(true);
+                        }}
+                        className="mt-2 flex items-center gap-2 text-xs font-bold text-[#791e30]"
+                      >
+                        <img
+                          src={order.proof_url}
+                          alt="ပြေစာ"
+                          className="h-14 w-14 rounded-lg border object-cover"
+                        />
+                        ငွေလွှဲပြေစာ ကြည့်ရန်
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="text-right">
+                    <p className="font-bold">
+                      {money(order.total_mmk)}
+                    </p>
+                    <p className="text-sm">
+                      {labels[order.status] || order.status}
+                    </p>
+                    <p className="text-xs text-stone-500">
+                      {paymentLabels[order.payment_status] ||
+                        order.payment_status}
+                    </p>
+                  </div>
                 </div>
 
-                <button
-                  onClick={() => openDetails(order)}
-                  className="mt-3 rounded-xl bg-[#791e30] px-4 py-2 text-sm font-semibold text-white"
-                >
-                  အော်ဒါအသေးစိတ်ကြည့်ရန်
-                </button>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {order.status === "pending" && (
+                    <button
+                      disabled={
+                        busy === order.id ||
+                        order.payment_status === "paid" ||
+                        (order.payment_method !== "cod" &&
+                          !order.proof_url)
+                      }
+                      onClick={() => void confirmPayment(order)}
+                      className="rounded-xl bg-[#791e30] px-4 py-2 text-sm font-bold text-white disabled:opacity-40"
+                    >
+                      {order.payment_method === "cod"
+                        ? "အမှာစာအတည်ပြုရန်"
+                        : "မှန်ကန်ပါသည်"}
+                    </button>
+                  )}
+
+                  {order.status === "confirmed" && (
+                    <button
+                      disabled={busy === order.id}
+                      onClick={() =>
+                        void changeStatus(order, "packing")
+                      }
+                      className="rounded-xl bg-[#b99558] px-4 py-2 text-sm font-bold text-white disabled:opacity-40"
+                    >
+                      ပစ္စည်းထုပ်ပိုးနေပါပြီ
+                    </button>
+                  )}
+
+                  {order.status === "packing" && (
+                    <button
+                      disabled={busy === order.id}
+                      onClick={() =>
+                        void changeStatus(order, "shipped")
+                      }
+                      className="rounded-xl bg-[#791e30] px-4 py-2 text-sm font-bold text-white disabled:opacity-40"
+                    >
+                      ပို့ဆောင်နေပါပြီ
+                    </button>
+                  )}
+
+                  {["pending", "confirmed", "packing"].includes(
+                    order.status
+                  ) && (
+                    <button
+                      disabled={busy === order.id}
+                      onClick={() => void cancel(order)}
+                      className="rounded-xl border border-red-300 px-4 py-2 text-sm font-bold text-red-700 disabled:opacity-40"
+                    >
+                      ပယ်ဖျက်ခြင်း
+                    </button>
+                  )}
+
+                  <button
+                    onClick={() => void details(order)}
+                    className="rounded-xl border border-[#b99558] px-4 py-2 text-sm font-semibold"
+                  >
+                    အသေးစိတ်
+                  </button>
+                </div>
               </section>
             ))}
           </div>
@@ -316,67 +484,96 @@ export default function AdminOrdersPage() {
 
         {selected && (
           <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 p-4">
-            <div className="mx-auto my-8 max-w-lg rounded-2xl bg-[#fffdf9] p-5 shadow-xl">
-              <div className="flex justify-between gap-3">
-                <h2 className="text-lg font-bold text-[#791e30]">
-                  အော်ဒါအသေးစိတ်
+            <div className="mx-auto my-8 max-w-lg rounded-2xl bg-[#fffdf9] p-5">
+              <div className="flex justify-between">
+                <h2 className="font-bold text-[#791e30]">
+                  အမှာစာအသေးစိတ်
                 </h2>
-                <button
-                  onClick={() => setSelected(null)}
-                  className="text-xl"
-                  aria-label="ပိတ်ရန်"
-                >
+                <button onClick={() => setSelected(null)}>
                   ✕
                 </button>
               </div>
 
-              <p className="mt-3 font-semibold">
-                {selected.order_number || selected.id}
+              <p className="mt-2 font-bold">
+                {selected.order_number}
               </p>
-              <p className="mt-2 text-sm">{selected.customer_name}</p>
-              <p className="text-sm">{selected.phone}</p>
-              <p className="mt-1 text-sm">
-                {selected.delivery_address} {selected.township || ""} {selected.city || ""}
+              <p>
+                {selected.customer_name} · {selected.phone}
               </p>
-              <p className="mt-1 text-sm text-stone-500">
-                မှတ်ချက် - {selected.note || "မရှိ"}
+              <p className="text-sm">
+                {selected.delivery_address} {selected.township}{" "}
+                {selected.city}
               </p>
-
-              <h3 className="mt-5 font-bold">မှာယူထားသောပစ္စည်းများ</h3>
-              {items.length === 0 ? (
-                <p className="py-4 text-sm text-stone-500">
-                  ပစ္စည်းမရှိပါ သို့မဟုတ် ရယူနေဆဲဖြစ်သည်။
+              {selected.note && (
+                <p className="mt-2 text-sm">
+                  မှတ်ချက် - {selected.note}
                 </p>
-              ) : (
-                <div className="mt-2 space-y-2">
-                  {items.map((item) => (
-                    <div key={item.id} className="border-b border-[#eadfce] py-2">
-                      <p className="font-semibold">{item.product_name_my}</p>
-                      <p className="text-xs text-stone-500">
-                        {item.variant_label || ""} · {item.quantity} × {money(item.unit_price_mmk)}
-                      </p>
-                      <p className="text-right text-sm font-semibold">
-                        {money(item.line_total_mmk)}
-                      </p>
-                    </div>
-                  ))}
-                </div>
               )}
 
-              <div className="mt-4 space-y-2 border-t border-[#d8c7ad] pt-3 text-sm">
-                <p className="flex justify-between">
-                  <span>ပစ္စည်းဖိုး</span><b>{money(selected.subtotal_mmk)}</b>
+              <h3 className="mt-4 font-bold">
+                မှာယူထားသောပစ္စည်းများ
+              </h3>
+
+              {items.map((item) => (
+                <div
+                  key={item.id}
+                  className="border-b py-2 text-sm"
+                >
+                  {item.product_name_my} · {item.variant_label} ×{" "}
+                  {item.quantity}
+                  <b className="float-right">
+                    {money(item.line_total_mmk)}
+                  </b>
+                </div>
+              ))}
+
+              <p className="mt-3 font-bold">
+                ပစ္စည်းဖိုး {money(selected.subtotal_mmk)}
+              </p>
+              <p className="text-sm">
+                ပို့ခ {money(selected.delivery_fee_mmk)}
+              </p>
+              <p className="mt-1 font-bold">
+                စုစုပေါင်း {money(selected.total_mmk)}
+              </p>
+
+              <h3 className="mt-4 font-bold">
+                ငွေလွှဲပြေစာ
+              </h3>
+
+              {proofUrl ? (
+                <button
+                  onClick={() => setZoom(true)}
+                  className="mt-2 block w-full"
+                >
+                  <img
+                    src={proofUrl}
+                    alt="ငွေလွှဲပြေစာ"
+                    className="max-h-72 w-full rounded-xl border object-contain"
+                  />
+                  <span className="text-xs text-[#791e30]">
+                    ပုံကိုနှိပ်၍ အကြီးကြည့်ရန်
+                  </span>
+                </button>
+              ) : (
+                <p className="mt-2 rounded-xl bg-stone-100 p-4 text-sm text-stone-500">
+                  ငွေလွှဲပြေစာပုံ မရှိပါ။
                 </p>
-                <p className="flex justify-between">
-                  <span>ပို့ဆောင်ခ</span><b>{money(selected.delivery_fee_mmk)}</b>
-                </p>
-                <p className="flex justify-between text-base text-[#791e30]">
-                  <b>စုစုပေါင်း</b><b>{money(selected.total_mmk)}</b>
-                </p>
-                <p>ငွေပေးချေမှုနည်းလမ်း - {selected.payment_method}</p>
-                <p>Tracking Number - {selected.tracking_number || "မရှိသေးပါ"}</p>
-              </div>
+              )}
             </div>
+          </div>
+        )}
+
+        {zoom && proofUrl && (
+          <div
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 p-3"
+            onClick={() => setZoom(false)}
+          >
+            <img
+              src={proofUrl}
+              alt="ပြေစာအကြီး"
+              className="max-h-full max-w-full object-contain"
+            />
           </div>
         )}
       </div>

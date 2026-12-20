@@ -152,8 +152,8 @@ export default function AdminDashboardPage() {
   }, [loadDashboard]);
 
   const cards = [
-    { title: "စုစုပေါင်း အော်ဒါ", value: stats.orders, icon: "🛍️" },
-    { title: "အော်ဒါအသစ်", value: stats.pending, icon: "📥" },
+    { title: "စုစုပေါင်း အမှာစာ", value: stats.orders, icon: "🛍️" },
+    { title: "အမှာစာအသစ်", value: stats.pending, icon: "📥" },
     { title: "ပို့ဆောင်ပြီး", value: stats.delivered, icon: "🚚" },
     { title: "ဖောက်သည်", value: stats.customers, icon: "👥" },
     { title: "ရောင်းချနေသော ပစ္စည်း", value: stats.products, icon: "📦" },
@@ -162,14 +162,16 @@ export default function AdminDashboardPage() {
   ];
 
   const modules = [
-    ["အော်ဒါများ", "/admin/orders", "🛍️"],
+    ["ဆိုင်အရောင်း POS", "/admin/pos", "🧾"],
+    ["အမှာစာများ", "/admin/orders", "🛍️"],
     ["ကုန်ပစ္စည်းနှင့် Stock", "/admin/products", "📦"],
     ["ဖောက်သည်များ", "/admin/customers", "👥"],
+    ["Customer Password Recovery", "/admin/customer-recovery", "🔐"],
     ["Wallet Requests", "/admin/wallet", "💳"],
     ["Points", "/admin/points", "⭐"],
     ["အမြတ်နှင့် အသုံးစရိတ်", "/admin/finance", "📊"],
     ["သစ္စာဓမ္မ", "/admin/dhamma", "📚"],
-    ["Admin ခွင့်ပြုချက်", "/admin/permissions", "🔐"],
+    ["ငွေပေးချေမှု ဆက်တင်", "/admin/payment-settings", "💰"],
   ];
 
   return (
@@ -186,6 +188,13 @@ export default function AdminDashboardPage() {
             လုပ်ငန်းအချက်အလက်များနှင့် စီမံခန့်ခွဲမှု
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <Link
+          href="/"
+          className="rounded-xl bg-[#e2c17d] px-4 py-2 text-sm font-extrabold text-[#541522]"
+        >
+          ← ပင်မစာမျက်နှာသို့
+        </Link>
         <button
           onClick={loadDashboard}
           disabled={loading}
@@ -193,6 +202,7 @@ export default function AdminDashboardPage() {
         >
           {loading ? "ဖတ်နေသည်..." : "↻ ပြန်လည်ဖတ်ရန်"}
         </button>
+        </div>
       </section>
 
       {error && (

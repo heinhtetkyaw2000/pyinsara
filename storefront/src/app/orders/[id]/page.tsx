@@ -17,6 +17,7 @@ type Order = {
   note: string | null;
   status: string;
   payment_status: string;
+  shipped_at?: string | null;
   subtotal_mmk: number;
   delivery_fee_mmk: number;
   total_mmk: number;
@@ -35,12 +36,12 @@ type OrderItem = {
 };
 
 const statusLabels: Record<string, string> = {
-  pending: "အော်ဒါလက်ခံရရှိပါပြီ",
-  confirmed: "အော်ဒါအတည်ပြုပြီးပါပြီ",
-  packing: "ပစ္စည်းထုပ်ပိုးနေပါသည်",
-  shipped: "ပစ္စည်းပို့ဆောင်နေပါသည်",
-  delivered: "ပစ္စည်းပို့ဆောင်ပြီးပါပြီ",
-  cancelled: "အော်ဒါပယ်ဖျက်ထားပါသည်",
+  pending: "အမှာစာအသစ်",
+  confirmed: "ငွေလက်ခံရရှိပါပြီ",
+  packing: "ငွေလက်ခံရရှိပါပြီ",
+  shipped: "ပို့ဆောင်နေပါပြီ",
+  delivered: "လက်ခံရရှိပါပြီ",
+  cancelled: "ပယ်ဖျက်ပြီးပါပြီ",
 };
 
 const paymentLabels: Record<string, string> = {
@@ -60,25 +61,24 @@ export default function OrderDetailPage() {
   const [items, setItems] = useState<OrderItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionMessage, setActionMessage] = useState("");
 
   useEffect(() => {
     async function loadOrder() {
-      const { data: auth } = await supabase.auth.getUser();
-
-      if (!auth.user) {
-        router.push("/login");
-        return;
-      }
+      const { data: sessionData } = await supabase.auth.getSession();
+      const user = sessionData.session?.user;
+      if (!user) { router.replace(`/login?next=/orders/${orderId}`); return; }
 
       const { data: orderData, error: orderError } = await supabase
         .from("orders")
         .select("*")
         .eq("id", orderId)
-        .eq("user_id", auth.user.id)
+        .eq("user_id", user.id)
         .maybeSingle();
 
       if (orderError || !orderData) {
-        setError("ဤအော်ဒါကို ရှာမတွေ့ပါ။");
+        setError("ဤအမှာစာကို ရှာမတွေ့ပါ။");
         setLoading(false);
         return;
       }
@@ -101,6 +101,16 @@ export default function OrderDetailPage() {
     loadOrder();
   }, [orderId, router]);
 
+  async function updateCustomerStatus(next: "cancelled" | "delivered") {
+    if (!order || actionBusy) return;
+    if (next === "cancelled" && order.status === "shipped") return;
+    setActionBusy(true); setActionMessage("");
+    const { error } = await supabase.rpc("pyinsara_customer_order_action", { p_order_id: order.id, p_action: next === "cancelled" ? "cancel" : "delivered" });
+    if (error) setActionMessage("အခြေအနေပြောင်းလဲမရပါ။ " + error.message);
+    else { setOrder({ ...order, status: next }); setActionMessage(next === "cancelled" ? "ပယ်ဖျက်ပြီးပါပြီ။" : "လက်ခံရရှိကြောင်း အတည်ပြုပြီးပါပြီ။"); }
+    setActionBusy(false);
+  }
+
   const money = (value: number) =>
     new Intl.NumberFormat("en-US").format(Number(value || 0)) + " ကျပ်";
 
@@ -115,10 +125,10 @@ export default function OrderDetailPage() {
       <main className="min-h-screen bg-[#fffdf9] px-4 py-12">
         <div className="mx-auto max-w-3xl rounded-2xl border border-red-200 bg-white p-6 shadow-sm">
           <p className="rounded-xl bg-red-50 p-4 text-red-700">
-            {error || "အော်ဒါမရှိပါ။"}
+            {error || "အမှာစာမရှိပါ။"}
           </p>
           <Link href="/orders" className="mt-5 inline-block font-semibold text-[#991b25]">
-            ← အော်ဒါစာရင်းသို့ ပြန်သွားရန်
+            ← အမှာစာစာရင်းသို့ ပြန်သွားရန်
           </Link>
         </div>
       </main>
@@ -133,7 +143,7 @@ export default function OrderDetailPage() {
             PYINSARA · ပဉ္စရာ
           </p>
           <h1 className="mt-2 text-2xl font-bold sm:text-3xl">
-            အော်ဒါအသေးစိတ်
+            အမှာစာအသေးစိတ်
           </h1>
           <p className="mt-2 text-sm text-red-100">
             သင်မှာယူထားသော ပစ္စည်းနှင့် ငွေပေးချေမှု အချက်အလက်များ
@@ -144,7 +154,7 @@ export default function OrderDetailPage() {
         <section className="mb-5 rounded-2xl border border-[#eee2c9] bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-wrap justify-between gap-4">
             <div>
-              <p className="text-xs text-stone-400">အော်ဒါနံပါတ်</p>
+              <p className="text-xs text-stone-400">အမှာစာနံပါတ်</p>
               <h2 className="mt-1 text-xl font-bold text-[#991b25]">
                 {order.order_number}
               </h2>
@@ -162,9 +172,9 @@ export default function OrderDetailPage() {
 
           <div className="mt-5 grid gap-3 border-t border-[#f1e8d7] pt-5 sm:grid-cols-2">
             <div className="rounded-xl bg-[#fffaf0] p-4">
-              <p className="text-xs text-stone-400">အော်ဒါအခြေအနေ</p>
+              <p className="text-xs text-stone-400">အမှာစာအခြေအနေ</p>
               <p className="mt-2 font-bold text-[#8a641d]">
-                {statusLabels[order.status] || order.status}
+                {order.status === "pending" && order.payment_status === "paid" ? "ငွေလက်ခံရရှိပါပြီ" : statusLabels[order.status] || order.status}
               </p>
             </div>
             <div className="rounded-xl bg-[#fffaf0] p-4">
@@ -285,11 +295,20 @@ export default function OrderDetailPage() {
             )}
         </section>
 
+        {actionMessage && <p className="mt-5 rounded-xl bg-[#fff4dc] p-3 text-sm text-[#791e30]">{actionMessage}</p>}
+        {order.status !== "cancelled" && order.status !== "delivered" && (
+          <section className="mt-5 space-y-3 rounded-2xl border border-[#eee2c9] bg-white p-5">
+            {order.status !== "shipped" && <button disabled={actionBusy} onClick={() => { if (confirm("ဤအမှာစာကို ပယ်ဖျက်မှာ သေချာပါသလား။")) void updateCustomerStatus("cancelled"); }} className="w-full rounded-xl border border-red-300 px-4 py-3 font-bold text-red-700 disabled:opacity-50">ပယ်ဖျက်ခြင်း</button>}
+            {order.status === "shipped" && <button disabled={actionBusy} onClick={() => { if (confirm("ပစ္စည်းလက်ခံရရှိပြီးပြီလား။")) void updateCustomerStatus("delivered"); }} className="w-full rounded-xl bg-[#791e30] px-4 py-3 font-bold text-white disabled:opacity-50">လက်ခံရရှိပါပြီ</button>}
+            {order.status === "shipped" && <p className="text-center text-xs text-stone-500">၄၈ နာရီအတွင်း အတည်မပြုပါက အလိုအလျောက် လက်ခံရရှိပါပြီ ဖြစ်ပါမည်။</p>}
+          </section>
+        )}
+
         <Link
           href="/orders"
           className="mt-7 block text-center text-sm font-semibold text-[#991b25]"
         >
-          ← အော်ဒါစာရင်းသို့ ပြန်သွားရန်
+          ← အမှာစာစာရင်းသို့ ပြန်သွားရန်
         </Link>
       </div>
     </main>

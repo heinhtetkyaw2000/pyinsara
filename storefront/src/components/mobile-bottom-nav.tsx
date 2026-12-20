@@ -9,7 +9,6 @@ const items = [
   { href: "/wallet", icon: "▤", label: "Wallet" },
   { href: "/dhamma", icon: "✧", label: "သစ္စာဓမ္မ" },
   { href: "/account", icon: "♙", label: "အကောင့်" },
-  { href: "/cart", icon: "🛒", label: "ဈေးခြင်း" },
 ];
 
 export default function MobileBottomNav() {
@@ -28,7 +27,7 @@ export default function MobileBottomNav() {
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-50 px-1.5 pb-[max(8px,env(safe-area-inset-bottom))] pt-2">
       <div className="mx-auto max-w-lg rounded-[22px] border border-[#e7d7b8] bg-white/95 shadow-[0_-5px_30px_rgba(76,16,31,0.12)] backdrop-blur-xl">
-        <div className="grid grid-cols-6">
+        <div className="grid grid-cols-5">
           {items.map((item) => {
             const active =
               item.href === "/"

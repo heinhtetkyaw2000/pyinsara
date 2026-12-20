@@ -1,0 +1,22 @@
+Pyinsara Community V4 - focused source fixes
+
+Based on: Pyinsara-channel-community-progress-v3.zip
+
+Changed files:
+1) src/components/community/owl-reaction-bar.tsx
+   - Aligns reaction writes with the database's one-reaction-per-user-per-target unique constraint.
+   - Selecting a different owl reaction replaces the previous reaction using upsert.
+   - Selecting the current reaction removes it.
+   - Displays a visible error message if the database rejects a reaction change.
+
+2) src/app/community/channels/[id]/page.tsx
+   - Prevents the full-page initial loader from appearing again on every realtime refresh.
+   - Releases the local preview object URL when the preview changes or the page unmounts.
+
+Not included / still required:
+- No database schema, RLS policy, or SQL function changes were applied.
+- Current RLS still blocks some requested operations, including channel owner pinning another author's post and owner deletion of another user's comment.
+- Private channel invitations and group member invitation/admin management still need secure database functions and UI.
+- py_community_notifications has no client INSERT policy; notification creation should be implemented with a secure trigger/RPC after reviewing notification event rules.
+- public/sounds/owl-notification.mp3 is not included because no original audio file was supplied.
+- Full Next.js build and runtime tests were not run because this ZIP has no node_modules and required type packages are unavailable in this environment.

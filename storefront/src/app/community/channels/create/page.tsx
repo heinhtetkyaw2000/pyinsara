@@ -14,10 +14,14 @@ export default function CreateChannelPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const cleanUsername = username
-    .toLowerCase()
-    .replace(/[^a-z0-9_]/g, "")
-    .slice(0, 32);
+  const cleanUsername = Array.from(
+    username
+      .normalize("NFC")
+      .trim()
+      .replace(/\s+/g, "_")
+      .toLowerCase()
+      .replace(/[^\p{Script=Myanmar}\p{M}a-z0-9_]/gu, "")
+  ).slice(0, 32).join("");
 
   async function createChannel(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -31,7 +35,7 @@ export default function CreateChannelPage() {
     }
 
     if (cleanUsername.length < 3) {
-      setError("Username ကို အင်္ဂလိပ်အက္ခရာ၊ ဂဏန်း၊ _ ဖြင့် အနည်းဆုံး ၃ လုံး ထည့်ပါ။");
+      setError("Username ကို မြန်မာစာ၊ အင်္ဂလိပ်စာ၊ ဂဏန်း၊ _ ဖြင့် အနည်းဆုံး ၃ လုံး ထည့်ပါ။");
       return;
     }
 
@@ -126,11 +130,10 @@ export default function CreateChannelPage() {
             <span className="pl-4 text-sm text-[#b99558]">@</span>
             <input
               required
-              minLength={3}
-              maxLength={32}
+              maxLength={64}
               value={username}
               onChange={(event) => setUsername(event.target.value)}
-              placeholder="pyinsara_channel"
+              placeholder="ပဉ္စရာ_ချန်နယ်"
               className="min-w-0 flex-1 bg-transparent px-2 py-3 text-sm outline-none"
             />
           </div>

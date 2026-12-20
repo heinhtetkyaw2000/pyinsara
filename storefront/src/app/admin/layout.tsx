@@ -12,59 +12,52 @@ export default function AdminLayout({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [checking, setChecking] = useState(true);
-  const [allowed, setAllowed] = useState(false);
+  const isPublicAdminPage =
+    pathname === "/admin/login" || pathname === "/admin/setup";
 
+  const [checkingSession, setCheckingSession] = useState(!isPublicAdminPage);
+  const [hasSession, setHasSession] = useState(isPublicAdminPage);
+
+  // Admin role ကို Admin Login မှာ တစ်ကြိမ်သာ စစ်ဆေးသည်။
+  // ဒီ Layout မှာ session ရှိ/မရှိသာ စစ်ပြီး is_admin RPC ကို ထပ်မခေါ်ပါ။
   useEffect(() => {
-    let active = true;
-
-    async function verify() {
-      if (pathname === "/admin/login") {
-        if (active) setChecking(false);
-        return;
-      }
-
-      const { data: { session } } = await supabase.auth.getSession();
-
-      if (!session) {
-        router.replace("/admin/login");
-        return;
-      }
-
-      const { data, error } = await supabase.rpc("is_admin");
-
-      if (!active) return;
-
-      if (error || data !== true) {
-        await supabase.auth.signOut();
-        router.replace("/admin/login");
-        return;
-      }
-
-      setAllowed(true);
-      setChecking(false);
+    if (isPublicAdminPage) {
+      setHasSession(true);
+      setCheckingSession(false);
+      return;
     }
 
-    verify();
+    let active = true;
 
+    async function checkSession() {
+      const { data, error } = await supabase.auth.getSession();
+      if (!active) return;
+
+      if (error || !data.session) {
+        router.replace("/admin/login");
+        return;
+      }
+
+      setHasSession(true);
+      setCheckingSession(false);
+    }
+
+    void checkSession();
     return () => {
       active = false;
     };
-  }, [pathname, router]);
+  }, [isPublicAdminPage, router]);
 
-  if (pathname === "/admin/login") return <>{children}</>;
+  if (isPublicAdminPage) return <>{children}</>;
 
-  if (checking || !allowed) {
+  if (checkingSession || !hasSession) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#f7f1e8]">
-        <p className="font-bold text-[#791e30]">Admin ခွင့်ပြုချက် စစ်ဆေးနေပါသည်...</p>
+        <p className="font-bold text-[#791e30]">
+          ဝင်ရောက်မှု စစ်ဆေးနေပါသည်...
+        </p>
       </main>
     );
-  }
-
-  async function logout() {
-    await supabase.auth.signOut();
-    router.replace("/admin/login");
   }
 
   return (
@@ -74,12 +67,14 @@ export default function AdminLayout({
           <Link href="/admin" className="font-extrabold text-lg">
             ပဉ္စရာ <span className="text-[#e2c17d]">ADMIN</span>
           </Link>
-          <button
-            onClick={logout}
-            className="rounded-lg border border-[#e2c17d] px-4 py-2 text-sm font-bold text-[#e2c17d]"
-          >
-            ထွက်မည်
-          </button>
+          <div className="flex items-center gap-2">
+            <Link href="/admin/settings" className="rounded-lg border border-[#e2c17d] px-3 py-2 text-sm font-bold text-[#e2c17d]">
+              ဆက်တင်
+            </Link>
+            <Link href="/" className="rounded-lg bg-[#e2c17d] px-3 py-2 text-sm font-bold text-[#541522]">
+              ပင်မသို့
+            </Link>
+          </div>
         </div>
       </header>
       {children}

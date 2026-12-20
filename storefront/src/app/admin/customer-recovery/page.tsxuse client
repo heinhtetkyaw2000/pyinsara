@@ -1,0 +1,191 @@
+
+import { useCallback, useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
+
+type RecoveryRequest = {
+  id: string;
+  phone: string;
+  status: "pending" | "approved" | "rejected" | "completed";
+  admin_note: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+};
+
+export default function CustomerRecoveryPage() {
+  const [requests, setRequests] = useState<RecoveryRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState("");
+  const [error, setError] = useState("");
+
+  const loadRequests = useCallback(async () => {
+    setLoading(true);
+    setError("");
+
+    const { data, error } = await supabase
+      .from("customer_recovery_requests")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      setError(error.message);
+    } else {
+      setRequests((data || []) as RecoveryRequest[]);
+    }
+
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    loadRequests();
+  }, [loadRequests]);
+
+  async function updateStatus(
+    id: string,
+    status: RecoveryRequest["status"]
+  ) {
+    setBusyId(id);
+    setError("");
+
+    const { error } = await supabase
+      .from("customer_recovery_requests")
+      .update({
+        status,
+        reviewed_at: new Date().toISOString(),
+      })
+      .eq("id", id);
+
+    if (error) {
+      setError(error.message);
+    } else {
+      await loadRequests();
+    }
+
+    setBusyId("");
+  }
+
+  const pendingCount = requests.filter(
+    (item) => item.status === "pending"
+  ).length;
+
+  function statusLabel(status: RecoveryRequest["status"]) {
+    const labels = {
+      pending: "စစ်ဆေးရန်",
+      approved: "အတည်ပြုပြီး",
+      rejected: "ပယ်ချပြီး",
+      completed: "ပြီးဆုံး",
+    };
+
+    return labels[status];
+  }
+
+  return (
+    <main className="mx-auto max-w-5xl px-4 py-6">
+      <div className="mb-6 flex items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-extrabold text-[#791e30]">
+            Customer Recovery
+          </h1>
+          <p className="mt-1 text-sm text-gray-500">
+            Customer Password ပြန်လည်ရယူရန် တောင်းဆိုချက်များ
+          </p>
+        </div>
+
+        <button
+          onClick={loadRequests}
+          className="rounded-lg border border-[#b99558] px-3 py-2 text-sm font-bold text-[#791e30]"
+        >
+          ပြန်စစ်မည်
+        </button>
+      </div>
+
+      <div className="mb-5 rounded-xl border border-[#b99558]/40 bg-white p-4">
+        <p className="text-sm text-gray-500">စစ်ဆေးရန် ကျန်ရှိ</p>
+        <p className="mt-1 text-2xl font-extrabold text-[#791e30]">
+          {pendingCount}
+        </p>
+      </div>
+
+      {error && (
+        <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+          {error}
+        </p>
+      )}
+
+      {loading ? (
+        <p className="py-10 text-center text-gray-500">
+          Loading...
+        </p>
+      ) : requests.length === 0 ? (
+        <div className="rounded-xl bg-white p-8 text-center text-gray-500">
+          Recovery တောင်းဆိုချက် မရှိသေးပါ။
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {requests.map((item) => (
+            <article
+              key={item.id}
+              className="rounded-2xl border border-[#b99558]/30 bg-white p-4 shadow-sm"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-bold text-[#302326]">
+                  {item.phone}
+                </p>
+
+                <span className="rounded-full bg-[#f7f1e8] px-3 py-1 text-xs font-bold text-[#791e30]">
+                  {statusLabel(item.status)}
+                </span>
+              </div>
+
+              <p className="mt-2 text-xs text-gray-500">
+                တောင်းဆိုချိန် -{" "}
+                {new Date(item.created_at).toLocaleString("my-MM")}
+              </p>
+
+              {item.admin_note && (
+                <p className="mt-2 text-sm text-gray-600">
+                  မှတ်ချက် - {item.admin_note}
+                </p>
+              )}
+
+              {item.status === "pending" && (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button
+                    disabled={busyId === item.id}
+                    onClick={() => updateStatus(item.id, "approved")}
+                    className="rounded-lg bg-green-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+                  >
+                    Approve
+                  </button>
+
+                  <button
+                    disabled={busyId === item.id}
+                    onClick={() => updateStatus(item.id, "rejected")}
+                    className="rounded-lg bg-red-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+                  >
+                    Reject
+                  </button>
+                </div>
+              )}
+
+              {item.status === "approved" && (
+                <button
+                  disabled={busyId === item.id}
+                  onClick={() => updateStatus(item.id, "completed")}
+                  className="mt-4 rounded-lg bg-[#791e30] px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+                >
+                  Recovery ပြီးဆုံးကြောင်း မှတ်မည်
+                </button>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+
+      <p className="mt-6 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-800">
+        Approve လုပ်ခြင်းသည် တောင်းဆိုချက်ကိုသာ အတည်ပြုခြင်းဖြစ်ပြီး
+        Password ကို အလိုအလျောက် ပြောင်းလဲပေးခြင်း မဟုတ်ပါ။
+        အကောင့်ပိုင်ရှင်ဖြစ်ကြောင်း စစ်ဆေးပြီးမှ Password ပြန်သတ်မှတ်ပေးပါ။
+      </p>
+    </main>
+  );
+}

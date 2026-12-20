@@ -18,6 +18,30 @@ type Channel = {
   owner_id: string;
 };
 
+type ChannelMember = {
+  user_id: string;
+  role: string;
+  joined_at: string;
+};
+
+type ChannelInvite = {
+  id: string;
+  invite_code: string;
+  expires_at: string;
+  max_uses: number;
+  used_count: number;
+  is_active: boolean;
+  created_at: string;
+};
+
+type ChannelComment = {
+  id: string;
+  post_id: string;
+  user_id: string;
+  content: string;
+  created_at: string;
+};
+
 type Post = {
   id: string;
   channel_id: string;
@@ -40,8 +64,15 @@ export default function ChannelDetailPage() {
 
   const [channel, setChannel] = useState<Channel | null>(null);
   const [posts, setPosts] = useState<Post[]>([]);
+  const [comments, setComments] = useState<Record<string, ChannelComment[]>>({});
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [userId, setUserId] = useState("");
   const [memberRole, setMemberRole] = useState("");
+  const [channelMembers, setChannelMembers] = useState<ChannelMember[]>([]);
+  const [channelInvites, setChannelInvites] = useState<ChannelInvite[]>([]);
+  const [inviteHours, setInviteHours] = useState("72");
+  const [inviteMaxUses, setInviteMaxUses] = useState("1");
+  const [inviteBusy, setInviteBusy] = useState(false);
   const [content, setContent] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
@@ -56,13 +87,14 @@ export default function ChannelDetailPage() {
   const galleryRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLInputElement>(null);
   const documentRef = useRef<HTMLInputElement>(null);
+  const hasLoadedOnce = useRef(false);
 
   const isOwner = !!channel && channel.owner_id === userId;
   const canPost =
     isOwner || memberRole === "owner" || memberRole === "admin";
 
   const loadChannel = useCallback(async () => {
-    setLoading(true);
+    if (!hasLoadedOnce.current) setLoading(true);
     setError("");
 
     const { data: auth } = await supabase.auth.getUser();
@@ -72,6 +104,7 @@ export default function ChannelDetailPage() {
     if (!currentUserId) {
       setError("Channel ကြည့်ရန် Login ဝင်ပါ။");
       setLoading(false);
+      hasLoadedOnce.current = true;
       return;
     }
 
@@ -86,6 +119,7 @@ export default function ChannelDetailPage() {
       setError(channelError?.message || "Channel ကို ရှာမတွေ့ပါ။");
       setChannel(null);
       setLoading(false);
+      hasLoadedOnce.current = true;
       return;
     }
 
@@ -101,6 +135,36 @@ export default function ChannelDetailPage() {
 
     setMemberRole(membership?.role || "");
 
+    const { data: memberRows, error: membersError } = await supabase
+      .from("py_community_channel_members")
+      .select("user_id,role,joined_at")
+      .eq("channel_id", channelId)
+      .order("joined_at", { ascending: true });
+
+    if (membersError) {
+      setChannelMembers([]);
+      setError(`Member စာရင်းဖတ်မရပါ။ ${membersError.message}`);
+    } else {
+      setChannelMembers((memberRows || []) as ChannelMember[]);
+    }
+
+    if (currentChannel.owner_id === currentUserId || membership?.role === "admin") {
+      const { data: inviteRows, error: inviteError } = await supabase
+        .from("py_community_channel_invites")
+        .select("id,invite_code,expires_at,max_uses,used_count,is_active,created_at")
+        .eq("channel_id", channelId)
+        .order("created_at", { ascending: false });
+
+      if (inviteError) {
+        setChannelInvites([]);
+        setError(`ဖိတ်ခေါ်စာရင်း ဖတ်မရပါ။ ${inviteError.message}`);
+      } else {
+        setChannelInvites((inviteRows || []) as ChannelInvite[]);
+      }
+    } else {
+      setChannelInvites([]);
+    }
+
     const { data: postData, error: postError } = await supabase
       .from("py_community_channel_posts")
       .select("*")
@@ -113,6 +177,7 @@ export default function ChannelDetailPage() {
       setError(postError.message);
       setPosts([]);
       setLoading(false);
+      hasLoadedOnce.current = true;
       return;
     }
 
@@ -131,7 +196,29 @@ export default function ChannelDetailPage() {
     );
 
     setPosts(postsWithMedia);
+
+    if (rows.length) {
+      const { data: commentRows, error: commentError } = await supabase
+        .from("py_community_channel_comments")
+        .select("id,post_id,user_id,content,created_at")
+        .in("post_id", rows.map((post) => post.id))
+        .order("created_at", { ascending: true });
+
+      if (commentError) {
+        setError(`Comment များဖတ်မရပါ။ ${commentError.message}`);
+      } else {
+        const grouped: Record<string, ChannelComment[]> = {};
+        (commentRows || []).forEach((comment: ChannelComment) => {
+          (grouped[comment.post_id] ||= []).push(comment);
+        });
+        setComments(grouped);
+      }
+    } else {
+      setComments({});
+    }
+
     setLoading(false);
+    hasLoadedOnce.current = true;
   }, [channelId]);
 
   useEffect(() => {
@@ -143,6 +230,38 @@ export default function ChannelDetailPage() {
   useEffect(() => {
     void loadChannel();
   }, [loadChannel]);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  useEffect(() => {
+    if (!channelId) return;
+    const channel = supabase
+      .channel(`py-community-channel-detail-${channelId}`)
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "py_community_channel_posts",
+        filter: `channel_id=eq.${channelId}`,
+      }, () => { void loadChannel(); })
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "py_community_channel_members",
+        filter: `channel_id=eq.${channelId}`,
+      }, () => { void loadChannel(); })
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "py_community_channel_comments",
+      }, () => { void loadChannel(); })
+      .subscribe();
+
+    return () => { void supabase.removeChannel(channel); };
+  }, [channelId, loadChannel]);
 
   async function subscribe() {
     if (!userId || busy || !channel) return;
@@ -183,6 +302,147 @@ export default function ChannelDetailPage() {
       setError(leaveError.message);
     } else {
       router.replace("/community/channels");
+    }
+
+    setBusy(false);
+  }
+
+  async function manageChannelAdmin(member: ChannelMember) {
+    if (!isOwner || busy || !channel) return;
+
+    const makeAdmin = member.role !== "admin";
+    const message = makeAdmin
+      ? "ဒီ Member ကို Channel Admin ခန့်မှာ သေချာပါသလား?"
+      : "ဒီ Admin ကို Subscriber အဖြစ် ပြန်ပြောင်းမှာ သေချာပါသလား?";
+
+    if (!window.confirm(message)) return;
+
+    setBusy(true);
+    setError("");
+
+    const { error: rpcError } = await supabase.rpc(
+      "py_community_set_channel_admin",
+      {
+        p_channel_id: channel.id,
+        p_user_id: member.user_id,
+        p_make_admin: makeAdmin,
+      }
+    );
+
+    if (rpcError) {
+      setError(`Admin Role ပြောင်းမရပါ။ ${rpcError.message}`);
+    } else {
+      await loadChannel();
+    }
+
+    setBusy(false);
+  }
+
+  async function createChannelInvite() {
+    if (!channel || inviteBusy || !(isOwner || memberRole === "admin")) return;
+
+    const hours = Number(inviteHours);
+    const maxUses = Number(inviteMaxUses);
+    if (!Number.isInteger(hours) || hours < 1 || hours > 720) {
+      setError("ဖိတ်ခေါ်လင့်ခ် သက်တမ်းကို 1 မှ 720 နာရီအတွင်း ရွေးပါ။");
+      return;
+    }
+    if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 1000) {
+      setError("အသုံးပြုခွင့်ကို 1 မှ 1000 အတွင်း ရွေးပါ။");
+      return;
+    }
+
+    setInviteBusy(true);
+    setError("");
+
+    const { data, error: inviteError } = await supabase.rpc(
+      "py_community_create_channel_invite",
+      {
+        p_channel_id: channel.id,
+        p_expires_hours: hours,
+        p_max_uses: maxUses,
+      }
+    );
+
+    if (inviteError) {
+      setError(`ဖိတ်ခေါ်လင့်ခ် ဖန်တီးမရပါ။ ${inviteError.message}`);
+    } else {
+      const result = Array.isArray(data) ? data[0] : data;
+      const code = result?.invite_code;
+      if (!code) {
+        setError("ဖိတ်ခေါ်လင့်ခ် ဖန်တီးပြီးပါပြီ။ Link Code ကို ပြန်မရရှိပါ။ စာမျက်နှာကို Refresh လုပ်ပါ။");
+      } else {
+        const link = `${window.location.origin}/community/channels/invite/${code}`;
+        try {
+          await navigator.clipboard.writeText(link);
+          window.alert("ဖိတ်ခေါ်လင့်ခ်ကို Copy လုပ်ပြီးပါပြီ။");
+        } catch {
+          window.prompt("ဖိတ်ခေါ်လင့်ခ်ကို Copy လုပ်ပါ။", link);
+        }
+        await loadChannel();
+      }
+    }
+
+    setInviteBusy(false);
+  }
+
+  async function revokeChannelInvite(invite: ChannelInvite) {
+    if (inviteBusy || !window.confirm("ဒီဖိတ်ခေါ်လင့်ခ်ကို ပိတ်သိမ်းမှာ သေချာပါသလား?")) return;
+
+    setInviteBusy(true);
+    setError("");
+
+    const { error: revokeError } = await supabase.rpc(
+      "py_community_revoke_channel_invite",
+      { p_invite_id: invite.id }
+    );
+
+    if (revokeError) {
+      setError(`ဖိတ်ခေါ်လင့်ခ် ပိတ်မရပါ။ ${revokeError.message}`);
+    } else {
+      await loadChannel();
+    }
+
+    setInviteBusy(false);
+  }
+
+  async function copyChannelInvite(invite: ChannelInvite) {
+    const link = `${window.location.origin}/community/channels/invite/${invite.invite_code}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      window.alert("ဖိတ်ခေါ်လင့်ခ်ကို Copy လုပ်ပြီးပါပြီ။");
+    } catch {
+      window.prompt("ဖိတ်ခေါ်လင့်ခ်ကို Copy လုပ်ပါ။", link);
+    }
+  }
+
+  async function removeChannelMember(member: ChannelMember) {
+    if (!channel || busy || member.role === "owner") return;
+
+    if (member.role === "admin" && !isOwner) {
+      setError("Admin ကို Owner သာ ဖယ်ရှားနိုင်ပါတယ်။");
+      return;
+    }
+
+    if (!window.confirm("ဒီ Member ကို Channel မှ ဖယ်ရှားမှာ သေချာပါသလား?")) {
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+
+    const { error: rpcError } = await supabase.rpc(
+      "py_community_remove_channel_member",
+      {
+        p_channel_id: channel.id,
+        p_user_id: member.user_id,
+      }
+    );
+
+    if (rpcError) {
+      setError(`Member ဖယ်ရှားမရပါ။ ${rpcError.message}`);
+    } else {
+      await loadChannel();
     }
 
     setBusy(false);
@@ -457,6 +717,119 @@ export default function ChannelDetailPage() {
     setBusy(false);
   }
 
+  async function editChannelDetails() {
+    if (!isOwner || !channel || busy) return;
+
+    const nextTitle = window.prompt("Channel အမည်", channel.title);
+    if (nextTitle === null) return;
+    const cleanTitle = nextTitle.trim();
+    if (!cleanTitle) {
+      setError("Channel အမည် မလွတ်ရပါ။");
+      return;
+    }
+
+    const nextDescription = window.prompt(
+      "Channel အကြောင်းအရာ",
+      channel.description || ""
+    );
+    if (nextDescription === null) return;
+
+    const nextVisibility = window.confirm(
+      "Private Channel ပြုလုပ်မလား?\nOK = Private / Cancel = Public"
+    ) ? "private" : "public";
+
+    setBusy(true);
+    setError("");
+    const { error: updateError } = await supabase
+      .from("py_community_channels")
+      .update({
+        title: cleanTitle,
+        description: nextDescription.trim() || null,
+        visibility: nextVisibility,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", channel.id)
+      .eq("owner_id", userId);
+
+    if (updateError) {
+      setError(`Channel အချက်အလက် ပြင်မရပါ။ ${updateError.message}`);
+    } else {
+      await loadChannel();
+    }
+    setBusy(false);
+  }
+
+  async function deleteComment(comment: ChannelComment) {
+    if (busy || !(comment.user_id === userId || canPost)) return;
+    if (!window.confirm("ဒီ Comment ကို ဖျက်မှာ သေချာပါသလား?")) return;
+
+    setBusy(true);
+    setError("");
+    const { error: deleteError } = await supabase
+      .from("py_community_channel_comments")
+      .delete()
+      .eq("id", comment.id);
+
+    if (deleteError) {
+      setError(`Comment ဖျက်မရပါ။ ${deleteError.message}`);
+    } else {
+      await loadChannel();
+    }
+    setBusy(false);
+  }
+
+  async function addComment(postId: string) {
+    const value = (commentDrafts[postId] || "").trim();
+    if (!value || !userId || busy) return;
+
+    setBusy(true);
+    setError("");
+    const { error: commentError } = await supabase
+      .from("py_community_channel_comments")
+      .insert({ post_id: postId, user_id: userId, content: value });
+
+    if (commentError) {
+      setError(`Comment ပို့မရပါ။ ${commentError.message}`);
+    } else {
+      setCommentDrafts((old) => ({ ...old, [postId]: "" }));
+      await loadChannel();
+    }
+    setBusy(false);
+  }
+
+  async function togglePinPost(post: Post) {
+    if (!canPost || busy) return;
+    setBusy(true);
+    setError("");
+    const { error: updateError } = await supabase
+      .from("py_community_channel_posts")
+      .update({ is_pinned: !post.is_pinned })
+      .eq("id", post.id)
+      .eq("channel_id", channelId);
+    if (updateError) setError(`Pin ပြောင်းမရပါ။ ${updateError.message}`);
+    else await loadChannel();
+    setBusy(false);
+  }
+
+  async function editPost(post: Post) {
+    if (!(post.author_id === userId || canPost) || busy) return;
+    const next = window.prompt("Post စာသားကို ပြင်ဆင်ပါ။", post.content || "");
+    if (next === null) return;
+    if (!next.trim() && !post.media_path) {
+      setError("စာသားမရှိလျှင် Post ကို ဖျက်နိုင်ပါတယ်။");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    const { error: updateError } = await supabase
+      .from("py_community_channel_posts")
+      .update({ content: next.trim() || null, is_edited: true })
+      .eq("id", post.id);
+    if (updateError) setError(`Post ပြင်မရပါ။ ${updateError.message}`);
+    else await loadChannel();
+    setBusy(false);
+  }
+
   function renderPostContent(post: Post) {
     const value = post.content || "";
 
@@ -672,11 +1045,193 @@ export default function ChannelDetailPage() {
               )}
 
               {isOwner && (
-                <p className="mt-3 text-xs font-bold text-[#b99558]">
-                  Channel Owner
-                </p>
+                <div className="mt-3 flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-[#b99558]">
+                    Channel Owner
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void editChannelDetails()}
+                    className="rounded-lg border border-[#eadcc5] px-3 py-2 text-xs font-bold text-[#791e30] disabled:opacity-50"
+                  >
+                    ⚙ Channel Settings
+                  </button>
+                </div>
               )}
             </div>
+
+            {(isOwner || memberRole === "admin") && (
+              <section className="rounded-2xl border border-[#eadcc5] bg-white p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-black text-[#791e30]">
+                    👥 Channel Members
+                  </h2>
+                  <span className="text-xs text-[#927f70]">
+                    {channelMembers.length} ယောက်
+                  </span>
+                </div>
+
+                <p className="mt-1 text-xs text-[#927f70]">
+                  {isOwner
+                    ? "Owner အနေဖြင့် Admin ခန့်ခြင်း၊ ဖြုတ်ခြင်းနှင့် Member ဖယ်ရှားခြင်း ပြုလုပ်နိုင်ပါတယ်။"
+                    : "Admin အနေဖြင့် Subscriber များကိုသာ ဖယ်ရှားနိုင်ပါတယ်။"}
+                </p>
+
+                <div className="mt-3 space-y-2">
+                  {channelMembers.map((member) => (
+                    <div
+                      key={member.user_id}
+                      className="flex items-center gap-2 rounded-xl bg-[#fffaf5] p-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="break-all text-xs font-bold text-[#302326]">
+                          {member.user_id}
+                        </p>
+                        <p className="mt-1 text-[11px] font-bold text-[#b99558]">
+                          {member.role === "owner"
+                            ? "👑 Owner"
+                            : member.role === "admin"
+                              ? "🛡️ Admin"
+                              : "👤 Subscriber"}
+                        </p>
+                      </div>
+
+                      {isOwner && member.role !== "owner" && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void manageChannelAdmin(member)}
+                          className="shrink-0 rounded-lg border border-[#eadcc5] px-2 py-2 text-[11px] font-bold text-[#791e30] disabled:opacity-40"
+                        >
+                          {member.role === "admin" ? "Admin ဖြုတ်" : "Admin ခန့်"}
+                        </button>
+                      )}
+
+                      {member.role !== "owner" &&
+                        (isOwner || (memberRole === "admin" && member.role === "subscriber")) && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void removeChannelMember(member)}
+                            className="shrink-0 rounded-lg px-2 py-2 text-[11px] font-bold text-red-600 disabled:opacity-40"
+                          >
+                            ဖယ်ရှား
+                          </button>
+                        )}
+                    </div>
+                  ))}
+
+                  {channelMembers.length === 0 && (
+                    <p className="py-3 text-center text-xs text-[#927f70]">
+                      Member မရှိသေးပါ။
+                    </p>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {(isOwner || memberRole === "admin") && channel.visibility === "private" && (
+              <section className="rounded-2xl border border-[#eadcc5] bg-white p-4">
+                <h2 className="font-black text-[#791e30]">🔐 Private Channel ဖိတ်ခေါ်မှု</h2>
+                <p className="mt-1 text-xs text-[#927f70]">
+                  ဒီလင့်ခ်ရှိသူများသာ Private Channel ထဲ ဝင်နိုင်ပါတယ်။ သက်တမ်းကုန်ခြင်းနှင့် အသုံးပြုခွင့် ပြည့်ခြင်းရှိပါက ဝင်မရတော့ပါ။
+                </p>
+
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <label className="text-xs font-bold text-[#6e5b50]">
+                    သက်တမ်း
+                    <select
+                      value={inviteHours}
+                      onChange={(event) => setInviteHours(event.target.value)}
+                      className="mt-1 w-full rounded-xl border border-[#eadcc5] bg-[#fffaf5] p-2 text-sm"
+                    >
+                      <option value="24">24 နာရီ</option>
+                      <option value="72">3 ရက်</option>
+                      <option value="168">7 ရက်</option>
+                      <option value="336">14 ရက်</option>
+                      <option value="720">30 ရက်</option>
+                    </select>
+                  </label>
+                  <label className="text-xs font-bold text-[#6e5b50]">
+                    အသုံးပြုခွင့်
+                    <select
+                      value={inviteMaxUses}
+                      onChange={(event) => setInviteMaxUses(event.target.value)}
+                      className="mt-1 w-full rounded-xl border border-[#eadcc5] bg-[#fffaf5] p-2 text-sm"
+                    >
+                      <option value="1">1 ယောက်</option>
+                      <option value="5">5 ယောက်</option>
+                      <option value="10">10 ယောက်</option>
+                      <option value="25">25 ယောက်</option>
+                      <option value="50">50 ယောက်</option>
+                      <option value="100">100 ယောက်</option>
+                      <option value="1000">1000 ယောက်</option>
+                    </select>
+                  </label>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={inviteBusy}
+                  onClick={() => void createChannelInvite()}
+                  className="mt-3 w-full rounded-xl bg-[#791e30] py-3 text-sm font-bold text-[#f1d493] disabled:opacity-50"
+                >
+                  {inviteBusy ? "လုပ်ဆောင်နေသည်..." : "＋ ဖိတ်ခေါ်လင့်ခ် ဖန်တီးပြီး Copy ယူမည်"}
+                </button>
+
+                <div className="mt-4 space-y-2">
+                  <h3 className="text-xs font-black text-[#791e30]">
+                    ဖိတ်ခေါ်လင့်ခ်များ ({channelInvites.length})
+                  </h3>
+                  {channelInvites.map((invite) => {
+                    const expired = new Date(invite.expires_at).getTime() <= Date.now();
+                    const full = invite.used_count >= invite.max_uses;
+                    const active = invite.is_active && !expired && !full;
+                    return (
+                      <div key={invite.id} className="rounded-xl bg-[#fffaf5] p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[#302326]">
+                            {active ? "🟢 အသုံးပြုနိုင်သည်" : "⚪ ပိတ်ထားသည် / သက်တမ်းကုန်"}
+                          </span>
+                          <span className="text-[11px] text-[#927f70]">
+                            {invite.used_count}/{invite.max_uses} ယောက်
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] text-[#927f70]">
+                          သက်တမ်းကုန်ချိန် - {new Date(invite.expires_at).toLocaleString()}
+                        </p>
+                        <div className="mt-2 flex gap-2">
+                          <button
+                            type="button"
+                            disabled={inviteBusy}
+                            onClick={() => void copyChannelInvite(invite)}
+                            className="flex-1 rounded-lg border border-[#eadcc5] px-2 py-2 text-xs font-bold text-[#791e30] disabled:opacity-40"
+                          >
+                            Link Copy
+                          </button>
+                          {invite.is_active && (
+                            <button
+                              type="button"
+                              disabled={inviteBusy}
+                              onClick={() => void revokeChannelInvite(invite)}
+                              className="rounded-lg px-3 py-2 text-xs font-bold text-red-600 disabled:opacity-40"
+                            >
+                              ပိတ်သိမ်း
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {channelInvites.length === 0 && (
+                    <p className="py-2 text-center text-xs text-[#927f70]">
+                      ဖိတ်ခေါ်လင့်ခ် မရှိသေးပါ။
+                    </p>
+                  )}
+                </div>
+              </section>
+            )}
 
             {canPost && (
               <form
@@ -892,29 +1447,109 @@ export default function ChannelDetailPage() {
                       {post.is_edited ? " · Edited" : ""}
                     </div>
 
-                    {(post.author_id === userId || isOwner) && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void deletePost(post)}
-                        className="rounded-lg px-2 py-1 text-xs text-red-600 disabled:opacity-50"
-                      >
-                        ဖျက်ရန်
-                      </button>
+                    <div className="flex items-center gap-1">
+                      {canPost && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void togglePinPost(post)}
+                          className="rounded-lg px-2 py-1 text-xs text-[#9b7135] disabled:opacity-50"
+                        >
+                          {post.is_pinned ? "📌 ဖြုတ်" : "📌 Pin"}
+                        </button>
+                      )}
+                      {(post.author_id === userId || canPost) && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void editPost(post)}
+                            className="rounded-lg px-2 py-1 text-xs text-[#791e30] disabled:opacity-50"
+                          >
+                            ပြင်ရန်
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void deletePost(post)}
+                            className="rounded-lg px-2 py-1 text-xs text-red-600 disabled:opacity-50"
+                          >
+                            ဖျက်ရန်
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      {post.content && renderPostContent(post)}
+                      {renderMedia(post)}
+                    </div>
+                    {userId && (
+                      <OwlReactionBar
+                        targetId={post.id}
+                        targetType="channel"
+                        userId={userId}
+                      />
                     )}
                   </div>
 
-                  {post.content && !post.media_path && renderPostContent(post)}
-
-                  {renderMedia(post)}
-
-                  {userId && (
-                    <OwlReactionBar
-                      targetId={post.id}
-                      targetType="channel"
-                      userId={userId}
-                    />
-                  )}
+                  <div className="mt-4 border-t border-[#f0e5d8] pt-3">
+                    <p className="mb-2 text-xs font-bold text-[#791e30]">
+                      မှတ်ချက်များ ({(comments[post.id] || []).length})
+                    </p>
+                    {(comments[post.id] || []).map((comment) => (
+                      <div key={comment.id} className="mb-2 flex items-start gap-2 rounded-xl bg-[#fffaf5] px-3 py-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[10px] font-bold text-[#b99558]">
+                            {comment.user_id === userId ? "သင်" : "Community Member"}
+                            {" · "}{new Date(comment.created_at).toLocaleString()}
+                          </p>
+                          <p className="whitespace-pre-wrap break-words text-sm text-[#302326]">
+                            {comment.content}
+                          </p>
+                        </div>
+                        {(comment.user_id === userId || canPost) && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void deleteComment(comment)}
+                            className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-bold text-red-600 disabled:opacity-50"
+                          >
+                            ဖျက်
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    {joined && (
+                      <form
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void addComment(post.id);
+                        }}
+                        className="mt-2 flex items-center gap-2"
+                      >
+                        <input
+                          value={commentDrafts[post.id] || ""}
+                          onChange={(event) => setCommentDrafts((old) => ({
+                            ...old,
+                            [post.id]: event.target.value,
+                          }))}
+                          maxLength={2000}
+                          placeholder="မှတ်ချက်ရေးပါ..."
+                          className="min-w-0 flex-1 rounded-xl border border-[#eadcc5] bg-white px-3 py-2 text-sm outline-none focus:border-[#b99558]"
+                        />
+                        <button
+                          type="submit"
+                          disabled={busy || !(commentDrafts[post.id] || "").trim()}
+                          className="rounded-xl bg-[#791e30] px-3 py-2 text-xs font-bold text-[#f1d493] disabled:opacity-40"
+                        >
+                          ပို့မယ်
+                        </button>
+                      </form>
+                    )}
+                  </div>
                 </article>
               ))
             )}

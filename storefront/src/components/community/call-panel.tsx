@@ -432,22 +432,30 @@ export default function CallPanel({
 
   return (
     <>
-      <div className={inline ? "flex shrink-0 gap-1" : "flex gap-2 px-3 py-2"}>
+      <div className={inline ? "flex shrink-0 items-center gap-2" : "flex gap-2 px-3 py-2"}>
         <button
           type="button"
+          title="Voice Call"
+          aria-label="Voice Call"
           disabled={busy || !!call || !!incoming}
           onClick={() => void startCall("voice")}
-          className={`${inline ? "rounded-lg px-2 py-2 text-xs" : "flex-1 rounded-xl px-3 py-2 text-sm"} border border-[#b99558] bg-white font-bold text-[#791e30] disabled:opacity-40`}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#b99558] bg-white text-xl text-[#791e30] disabled:opacity-40"
         >
-          {busy ? "ခေါ်နေသည်..." : "☎ Voice Call"}
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true">
+            <path d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.02-.24c1.12.37 2.33.56 3.57.56.55 0 1 .45 1 1V20c0 .55-.45 1-1 1C10.61 21 3 13.39 3 4c0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.24.19 2.45.56 3.57a1 1 0 0 1-.25 1.02z" />
+          </svg>
         </button>
         <button
           type="button"
+          title="Video Call"
+          aria-label="Video Call"
           disabled={busy || !!call || !!incoming}
           onClick={() => void startCall("video")}
-          className={`${inline ? "rounded-lg px-2 py-2 text-xs" : "flex-1 rounded-xl px-3 py-2 text-sm"} bg-[#791e30] font-bold text-[#e2c17d] disabled:opacity-40`}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#791e30] text-[#e2c17d] disabled:opacity-40"
         >
-          ▣ Video Call
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true">
+            <path d="M17 10.5V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3.5l5 5v-13z" />
+          </svg>
         </button>
       </div>
 

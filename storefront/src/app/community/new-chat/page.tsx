@@ -172,32 +172,29 @@ export default function NewChatPage() {
     setQrOpen(false);
     setError("");
 
-    let query = supabase.from("profiles").select("id");
-
-    if (uuidMatch) {
-      query = query.eq("id", uuidMatch[1]);
-    } else if (customerMatch) {
-      query = query.ilike("customer_code", customerMatch[1]);
-    } else if (rawCustomerCode) {
-      query = query.ilike("customer_code", rawCustomerCode[0]);
-    } else {
+    if (!uuidMatch && !customerMatch && !rawCustomerCode) {
       setError("Pyinsara QR Code မမှန်ပါ။");
       return;
     }
 
-    const { data, error: lookupError } = await query.maybeSingle();
+    const { data, error: lookupError } = await supabase.rpc(
+      "py_community_lookup_qr_user",
+      { p_qr: value }
+    );
 
-    if (lookupError || !data) {
-      setError("ဒီ QR ပိုင်ရှင်ကို ရှာမတွေ့ပါ။");
+    const profile = Array.isArray(data) ? data[0] : null;
+
+    if (lookupError || !profile) {
+      setError("ဒီ QR ပိုင်ရှင်ကို ရှာမတွေ့ပါ။ " + (lookupError?.message || ""));
       return;
     }
 
-    if (data.id === userId) {
+    if (profile.id === userId) {
       setError("ကိုယ့် QR ကိုယ် ပြန်ဖတ်လို့မရပါ။");
       return;
     }
 
-    await startChat(data.id);
+    await startChat(profile.id);
   }
 
   useEffect(() => {

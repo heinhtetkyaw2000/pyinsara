@@ -318,16 +318,29 @@ const loadCommunity = useCallback(async () => {
     );
 
     if (otherIds.length > 0) {
-      const { data: profileData, error: profileError } = await supabase
-        .from("profiles")
-        .select("id,full_name,username")
-        .in("id", otherIds);
+      const profileResults = await Promise.all(
+        otherIds.map(async (id) => {
+          const { data, error } = await supabase.rpc(
+            "py_community_lookup_qr_user",
+            { p_qr: `pyinsara:user:${id}` }
+          );
+          return {
+            data: Array.isArray(data) ? data[0] : data,
+            error,
+          };
+        })
+      );
 
+      const profileError = profileResults.find((item) => item.error)?.error;
       if (profileError) {
         setError("Profile ရယူမရပါ။ " + profileError.message);
       }
 
-      setProfiles((profileData || []) as Profile[]);
+      setProfiles(
+        profileResults
+          .map((item) => item.data)
+          .filter(Boolean) as Profile[]
+      );
     } else {
       setProfiles([]);
     }

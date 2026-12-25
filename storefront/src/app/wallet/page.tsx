@@ -244,6 +244,12 @@ export default function WalletPage() {
                     <span className="text-xs text-gray-400 mt-1">JPG / PNG / WebP · 5MB အောက်</span>
                     <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e => setProof(e.target.files?.[0] || null)} />
                   </label>
+                  {proof && (
+                    <div className="mt-3 rounded-xl border border-[#E5D8C8] bg-white p-3">
+                      <img src={URL.createObjectURL(proof)} alt="Wallet ပြေစာ Preview" className="mx-auto max-h-64 w-auto rounded-lg object-contain" />
+                      <p className="mt-2 text-center text-xs text-green-700">{proof.name}</p>
+                    </div>
+                  )}
                 </div>
               )}
 

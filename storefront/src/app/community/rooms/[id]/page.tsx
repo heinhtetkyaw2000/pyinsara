@@ -49,6 +49,7 @@ export default function ChatRoomPage() {
   const [userId, setUserId] = useState("");
   const [room, setRoom] = useState<Room | null>(null);
   const [headerName, setHeaderName] = useState("");
+  const [headerAvatar, setHeaderAvatar] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
 
@@ -151,15 +152,28 @@ export default function ChatRoomPage() {
       )?.user_id;
 
       if (otherId) {
-        const { data: profile } = await supabase
-          .from("profiles")
-          .select("full_name,username")
-          .eq("id", otherId)
-          .maybeSingle();
+        const { data: profileData, error: profileError } = await supabase.rpc(
+          "py_community_lookup_qr_user",
+          { p_qr: `pyinsara:user:${otherId}` }
+        );
+
+        const profile = Array.isArray(profileData)
+          ? profileData[0]
+          : profileData;
 
         setHeaderName(
-          profile?.full_name || profile?.username || "တိုက်ရိုက်စကားပြော"
+          profile?.full_name ||
+          profile?.username ||
+          (profileError ? "တိုက်ရိုက်စကားပြော" : "အမည်မရှိ")
         );
+        if (profile?.avatar_path) {
+          const { data: avatarData } = await supabase.storage
+            .from("py-community-media")
+            .createSignedUrl(profile.avatar_path, 3600);
+          setHeaderAvatar(avatarData?.signedUrl || "");
+        } else {
+          setHeaderAvatar("");
+        }
       }
     } else {
       setHeaderName(roomData.title || "Group Chat");
@@ -514,12 +528,14 @@ export default function ChatRoomPage() {
           ←
         </Link>
 
-        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-xl text-[#e2c17d]">
-          {room.room_type === "group" ? "👥" : "🦉"}
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#e2c17d] bg-white/15 text-xl text-[#e2c17d]">
+          {room.room_type === "direct" && headerAvatar
+            ? <img src={headerAvatar} alt={headerName} className="h-full w-full object-cover" />
+            : room.room_type === "group" ? "👥" : "🦉"}
         </div>
 
         <div className="min-w-0 flex-1">
-          <h1 className="truncate font-bold">
+          <h1 className="whitespace-normal break-words text-sm font-bold leading-tight">
             {room.room_type === "direct"
               ? headerName || "တိုက်ရိုက်စကားပြော"
               : room.title || "Group Chat"}

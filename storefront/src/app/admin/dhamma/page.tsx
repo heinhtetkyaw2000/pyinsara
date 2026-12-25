@@ -52,6 +52,7 @@ export default function AdminDhammaPage() {
   const [mediaType, setMediaType] = useState("video");
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [file, setFile] = useState<File | null>(null);
+  const [filePreview, setFilePreview] = useState("");
   const [downloadAllowed, setDownloadAllowed] = useState(false);
 
   const loadData = useCallback(async () => {
@@ -81,6 +82,42 @@ export default function AdminDhammaPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    return () => {
+      if (filePreview) URL.revokeObjectURL(filePreview);
+    };
+  }, [filePreview]);
+
+  const chooseFile = (selected: File | undefined) => {
+    if (!selected) return;
+
+    if (tab === "books" && selected.type !== "application/pdf") {
+      setError("PDF ဖိုင်သာ တင်နိုင်ပါတယ်။");
+      return;
+    }
+
+    if (tab === "media" &&
+        !selected.type.startsWith("audio/") &&
+        !selected.type.startsWith("video/")) {
+      setError("Audio သို့မဟုတ် Video ဖိုင်သာ ရွေးချယ်ပါ။");
+      return;
+    }
+
+    if (selected.size > 100 * 1024 * 1024) {
+      setError("ဖိုင်အရွယ်အစား 100MB ထက် မကျော်ရပါ။");
+      return;
+    }
+
+    setError("");
+    setFile(selected);
+    setFilePreview(URL.createObjectURL(selected));
+  };
+
+  const clearSelectedFile = () => {
+    setFile(null);
+    setFilePreview("");
+  };
 
   const saveMedia = async () => {
     if (!title.trim()) {
@@ -135,6 +172,7 @@ export default function AdminDhammaPage() {
       setTeacher("");
       setYoutubeUrl("");
       setFile(null);
+      setFilePreview("");
       setDownloadAllowed(false);
       setNotice("Dhamma Media ထည့်ပြီးပါပြီ။");
       await loadData();
@@ -217,6 +255,7 @@ export default function AdminDhammaPage() {
       setCategory("");
       setTeacher("");
       setFile(null);
+      setFilePreview("");
       setDownloadAllowed(false);
       setNotice("စာအုပ် PDF တင်ပြီးပါပြီ။");
       await loadData();
@@ -310,10 +349,46 @@ export default function AdminDhammaPage() {
             </>
           )}
 
-          <input type="file"
-            accept={tab === "books" ? "application/pdf" : "audio/*,video/*"}
-            onChange={(e) => setFile(e.target.files?.[0] || null)}
-            className="w-full rounded-xl border p-3 text-sm" />
+          <label className="block cursor-pointer rounded-xl border-2 border-dashed border-[#B99558] bg-[#FFFAF5] p-4 text-center font-semibold text-[#791E30]">
+            ＋ Gallery / ဖုန်းထဲမှ ဖိုင်ရွေးရန်
+            <input
+              type="file"
+              accept={tab === "books" ? "application/pdf,.pdf" : "audio/*,video/*"}
+              onChange={(e) => chooseFile(e.target.files?.[0])}
+              className="hidden"
+            />
+          </label>
+
+          {file && (
+            <div className="space-y-3 rounded-xl border bg-[#FFFAF5] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="break-all text-sm font-semibold">{file.name}</p>
+                <button type="button" onClick={clearSelectedFile}
+                  className="shrink-0 rounded-lg border border-red-200 px-3 py-2 text-sm text-red-600">
+                  ဖယ်ရှားရန်
+                </button>
+              </div>
+
+              <p className="text-xs text-gray-500">
+                Preview · {(file.size / (1024 * 1024)).toFixed(2)} MB
+              </p>
+
+              {file.type.startsWith("audio/") && (
+                <audio controls src={filePreview} className="w-full" />
+              )}
+
+              {file.type.startsWith("video/") && (
+                <video controls src={filePreview}
+                  className="max-h-72 w-full rounded-lg bg-black" />
+              )}
+
+              {file.type === "application/pdf" && (
+                <iframe src={filePreview}
+                  title="PDF Preview"
+                  className="h-[500px] w-full rounded-lg border bg-white" />
+              )}
+            </div>
+          )}
 
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={downloadAllowed}

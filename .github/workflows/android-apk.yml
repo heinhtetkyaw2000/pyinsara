@@ -28,8 +28,11 @@ jobs:
         with:
           accept-android-sdk-licenses: true
 
-      - name: Install Android SDK platform
-        run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
+      - name: Update Android SDK packages
+        run: |
+          sdkmanager --update
+          sdkmanager --list | grep -E 'platforms;android-37|build-tools;36.0.0' || true
+          sdkmanager "platforms;android-37" "build-tools;36.0.0"
 
       - name: Install Node dependencies
         run: npm ci

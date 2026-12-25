@@ -9,6 +9,10 @@ permissions:
 jobs:
   build-android:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: storefront
+
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -23,17 +27,17 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           accept-android-sdk-licenses: true
-          log-accepted-android-sdk-licenses: false
 
-      - name: Install Android SDK
+      - name: Install Android SDK platform
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
       - name: Install Node dependencies
-        working-directory: storefront
         run: npm ci
 
+      - name: Prepare Capacitor assets
+        run: mkdir -p android/app/src/main/assets
+
       - name: Sync Capacitor Android
-        working-directory: storefront
         run: npx cap sync android
 
       - name: Build debug APK

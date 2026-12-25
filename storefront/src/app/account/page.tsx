@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import OwlLoader from "@/components/owl-loader";
@@ -38,6 +38,12 @@ export default function AccountPage() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
+  const [avatarPath, setAvatarPath] = useState("");
+  const [avatarUrl, setAvatarUrl] = useState("");
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState("");
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [points, setPoints] = useState(0);
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
@@ -87,12 +93,19 @@ export default function AccountPage() {
       }
       setUserId(user.id); setAuthEmail(user.email || "");
       const [{ data: profile }, { data: pointsData }] = await Promise.all([
-        supabase.from("profiles").select("full_name,phone,address,customer_code").eq("id", user.id).maybeSingle(),
+        supabase.from("profiles").select("full_name,phone,address,customer_code,avatar_path").eq("id", user.id).maybeSingle(),
         supabase.from("customer_points").select("balance").eq("user_id", user.id).maybeSingle(),
       ]);
       if (!alive) return;
       setName(profile?.full_name || ""); setPhone(profile?.phone || "");
       setAddress(profile?.address || ""); setCustomerCode(profile?.customer_code || "");
+      setAvatarPath(profile?.avatar_path || "");
+      if (profile?.avatar_path) {
+        const { data: avatarData } = await supabase.storage
+          .from("py-community-media")
+          .createSignedUrl(profile.avatar_path, 3600);
+        if (alive) setAvatarUrl(avatarData?.signedUrl || "");
+      }
       setPoints(Number(pointsData?.balance || 0));
       try {
         const saved = localStorage.getItem("pyinsara-cart");
@@ -134,6 +147,63 @@ export default function AccountPage() {
     const { error } = await supabase.from("profiles").upsert({ id: userId, full_name: name.trim(), phone, address: address.trim() });
     setMessage(error ? "အချက်အလက် သိမ်းမရပါ။ " + error.message : "ကိုယ်ရေးအချက်အလက် သိမ်းဆည်းပြီးပါပြီ။"); setSaving(false);
   }
+  function chooseAvatar(file: File | null) {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setMessage("ဓာတ်ပုံဖိုင်ကိုသာ ရွေးချယ်ပါ။");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setMessage("Profile ပုံသည် 10MB ထက် မကျော်ရပါ။");
+      return;
+    }
+    if (avatarPreview) URL.revokeObjectURL(avatarPreview);
+    setAvatarFile(file);
+    setAvatarPreview(URL.createObjectURL(file));
+    setMessage("");
+  }
+
+  async function uploadAvatar() {
+    if (!avatarFile || !userId || avatarUploading) return;
+    setAvatarUploading(true);
+    setMessage("");
+    const ext = avatarFile.name.split(".").pop()?.toLowerCase() || "jpg";
+    const path = `profiles/${userId}/avatar-${crypto.randomUUID()}.${ext}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from("py-community-media")
+      .upload(path, avatarFile, { contentType: avatarFile.type, upsert: false });
+
+    if (uploadError) {
+      setMessage("Profile ပုံတင်မရပါ။ " + uploadError.message);
+      setAvatarUploading(false);
+      return;
+    }
+
+    const { error: updateError } = await supabase
+      .from("profiles")
+      .update({ avatar_path: path })
+      .eq("id", userId);
+
+    if (updateError) {
+      setMessage("ပုံတင်ပြီးပါပြီ။ Profile သိမ်းမရပါ။ " + updateError.message);
+      setAvatarUploading(false);
+      return;
+    }
+
+    const { data } = await supabase.storage
+      .from("py-community-media")
+      .createSignedUrl(path, 3600);
+
+    setAvatarPath(path);
+    setAvatarUrl(data?.signedUrl || "");
+    if (avatarPreview) URL.revokeObjectURL(avatarPreview);
+    setAvatarPreview("");
+    setAvatarFile(null);
+    setMessage("Profile ပုံ ပြောင်းလဲပြီးပါပြီ။");
+    setAvatarUploading(false);
+  }
+
   async function changePassword(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); setSaving(true); setMessage("");
     if (newPassword.length < 8) { setMessage("Password အသစ် အနည်းဆုံး ၈ လုံး ရှိရပါမယ်။"); setSaving(false); return; }
@@ -187,7 +257,7 @@ export default function AccountPage() {
         <p className="text-xs font-bold tracking-widest text-[#e2c17d]">PYINSARA · ပဉ္စရာ</p>
         <h1 className="mt-2 text-2xl font-bold">ကျွန်ုပ်၏ အကောင့်</h1>
         <div className="mt-3 flex flex-wrap items-center gap-2"><span className="font-bold">Customer Code: {customerCode || "—"}</span><button type="button" onClick={copyCustomerCode} disabled={!customerCode} className="rounded-lg border border-white/50 bg-white/10 px-3 py-1.5 text-xs font-bold">{codeCopied ? "ကူးယူပြီး ✓" : "📋 Copy"}</button></div>
-        <div className="mt-4 rounded-xl bg-white/10 p-3"><p className="text-xs text-[#f1d493]">လက်ကျန်အမှတ်</p><p className="text-2xl font-bold">{points.toLocaleString()} မှတ်</p><p className="text-xs text-white/70">၁ မှတ် = ၁ ကျပ်</p></div>
+        <div className="mt-4 rounded-xl bg-white/10 p-3"><p className="text-xs text-[#f1d493]">လက်ကျန်ဒင်္ဂါး</p><p className="text-2xl font-bold">{points.toLocaleString()} ဒင်္ဂါး</p><p className="text-xs text-white/70">၁ ဒင်္ဂါး = ၁ ကျပ်</p></div>
       </header>
       {message && <p className="rounded-xl border border-[#e2c17d] bg-[#fff6e5] p-3 text-sm text-[#791e30]">{message}</p>}
 
@@ -218,7 +288,14 @@ export default function AccountPage() {
       </section>
 
       <section className="rounded-2xl border border-[#eadcc5] bg-white p-4 shadow-sm">
-        <h2 className="mb-3 text-lg font-bold text-[#791e30]">အကောင့်ဆက်တင်များ</h2><form onSubmit={saveProfile} className="space-y-3"><label className="block text-sm">အမည်<input required value={name} onChange={e => setName(e.target.value)} className="mt-1 w-full rounded-lg border p-3"/></label><label className="block text-sm">ဖုန်းနံပါတ်<input value={phone} readOnly className="mt-1 w-full rounded-lg border bg-stone-50 p-3 text-stone-500"/></label><label className="block text-sm">နေရပ်လိပ်စာ<textarea required value={address} onChange={e => setAddress(e.target.value)} className="mt-1 w-full rounded-lg border p-3"/></label><button disabled={saving} className="w-full rounded-xl bg-[#791e30] p-3 font-bold text-white">{saving ? "သိမ်းဆည်းနေသည်..." : "ကိုယ်ရေးအချက်အလက် သိမ်းမည်"}</button></form>
+        <h2 className="mb-3 text-lg font-bold text-[#791e30]">အကောင့်ဆက်တင်များ</h2>
+        <div className="mb-4 flex flex-col items-center gap-3 rounded-xl bg-[#fffaf3] p-4">
+          <img src={avatarPreview || avatarUrl || "/pyinsara-logo.jpg"} alt="Profile ပုံ" className="h-24 w-24 rounded-full border-2 border-[#b99558] bg-white object-cover"/>
+          <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={e => chooseAvatar(e.target.files?.[0] || null)}/>
+          <button type="button" onClick={() => avatarInputRef.current?.click()} className="rounded-lg border border-[#b99558] px-4 py-2 text-sm font-bold text-[#791e30]">Gallery မှ Profile ပုံရွေးရန်</button>
+          {avatarFile && <><p className="text-xs text-stone-500">{avatarFile.name}</p><button type="button" disabled={avatarUploading} onClick={() => void uploadAvatar()} className="rounded-lg bg-[#791e30] px-5 py-2 text-sm font-bold text-white disabled:opacity-50">{avatarUploading ? "တင်နေသည်..." : "Profile ပုံ သိမ်းမည်"}</button></>}
+        </div>
+        <form onSubmit={saveProfile} className="space-y-3"><label className="block text-sm">အမည်<input required value={name} onChange={e => setName(e.target.value)} className="mt-1 w-full rounded-lg border p-3"/></label><label className="block text-sm">ဖုန်းနံပါတ်<input value={phone} readOnly className="mt-1 w-full rounded-lg border bg-stone-50 p-3 text-stone-500"/></label><label className="block text-sm">နေရပ်လိပ်စာ<textarea required value={address} onChange={e => setAddress(e.target.value)} className="mt-1 w-full rounded-lg border p-3"/></label><button disabled={saving} className="w-full rounded-xl bg-[#791e30] p-3 font-bold text-white">{saving ? "သိမ်းဆည်းနေသည်..." : "ကိုယ်ရေးအချက်အလက် သိမ်းမည်"}</button></form>
         <div className="my-4 border-t border-[#eadcc5]"/><h3 className="mb-3 font-bold text-[#791e30]">Password ပြောင်းရန်</h3><form onSubmit={changePassword} className="space-y-3"><input type="password" required value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} placeholder="လက်ရှိ Password" className="w-full rounded-lg border p-3"/><input type="password" required value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Password အသစ် (အနည်းဆုံး ၈ လုံး)" className="w-full rounded-lg border p-3"/><input type="password" required value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="Password အသစ် ထပ်ထည့်ပါ" className="w-full rounded-lg border p-3"/><button disabled={saving} className="w-full rounded-xl border border-[#b99558] p-3 font-bold text-[#791e30]">Password ပြောင်းမည်</button></form>
         <div className="my-4 border-t border-[#eadcc5]"/>
         <button type="button" onClick={logout} className="w-full rounded-xl border border-red-300 bg-white p-3 font-bold text-red-700">အကောင့်မှ ထွက်မည်</button>

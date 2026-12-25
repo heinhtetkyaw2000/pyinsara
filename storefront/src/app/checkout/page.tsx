@@ -441,6 +441,12 @@ export default function CheckoutPage() {
                   onChange={(e) => setReceipt(e.target.files?.[0] || null)}
                 />
               </label>
+              {receipt && (
+                <div className="mt-3 rounded-xl border border-[#E5D8C8] bg-white p-3">
+                  <img src={URL.createObjectURL(receipt)} alt="ပြေစာ Preview" className="mx-auto max-h-64 w-auto rounded-lg object-contain" />
+                  <p className="mt-2 text-center text-xs text-green-700">{receipt.name}</p>
+                </div>
+              )}
               <button
                 type="button"
                 disabled={loading || !receipt}
@@ -680,6 +686,12 @@ export default function CheckoutPage() {
                           onChange={(e) => setReceipt(e.target.files?.[0] || null)}
                         />
                       </label>
+                      {receipt && (
+                        <div className="mt-3 rounded-xl border border-[#E5D8C8] bg-white p-3">
+                          <img src={URL.createObjectURL(receipt)} alt="ပြေစာ Preview" className="mx-auto max-h-64 w-auto rounded-lg object-contain" />
+                          <p className="mt-2 text-center text-xs text-green-700">{receipt.name}</p>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}

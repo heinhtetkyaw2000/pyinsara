@@ -22,17 +22,19 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Android SDK platform
+      - name: Install Android SDK
         run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
 
       - name: Install Node dependencies
+        working-directory: storefront
         run: npm ci
 
       - name: Sync Capacitor Android
+        working-directory: storefront
         run: npx cap sync android
 
       - name: Build debug APK
-        working-directory: android
+        working-directory: storefront/android
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon assembleDebug
@@ -41,6 +43,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pyinsara-debug-apk
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: storefront/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14

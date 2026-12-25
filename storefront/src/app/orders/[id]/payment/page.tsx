@@ -201,9 +201,10 @@ export default function PaymentPage() {
             </label>
 
             {file && (
-              <p className="text-sm text-green-700">
-                ရွေးထားသောဖိုင် - {file.name}
-              </p>
+              <div className="mt-3 rounded-xl border border-[#E5D8C8] bg-white p-3">
+                <img src={URL.createObjectURL(file)} alt="ငွေလွှဲပြေစာ Preview" className="mx-auto max-h-72 w-auto rounded-lg object-contain" />
+                <p className="mt-2 text-center text-xs text-green-700">{file.name}</p>
+              </div>
             )}
           </section>
 

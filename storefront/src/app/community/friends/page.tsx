@@ -89,18 +89,19 @@ export default function FriendsPage() {
   }, [loadData]);
 
   const lookupProfile = async (id: string) => {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("id,username,full_name,avatar_path")
-      .eq("id", id)
-      .maybeSingle();
+    const { data, error } = await supabase.rpc(
+      "py_community_lookup_qr_user",
+      { p_qr: `pyinsara:user:${id}` }
+    );
 
-    if (error || !data) {
-      setMessage("အသုံးပြုသူ မတွေ့ပါ။");
+    const profile = Array.isArray(data) ? data[0] : null;
+
+    if (error || !profile) {
+      setMessage("အသုံးပြုသူ မတွေ့ပါ။ " + (error?.message || ""));
       setScanTarget(null);
       return;
     }
-    setScanTarget(data as Profile);
+    setScanTarget(profile as Profile);
     setMessage("");
   };
 

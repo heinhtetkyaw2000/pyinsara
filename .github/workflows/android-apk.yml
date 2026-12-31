@@ -32,7 +32,7 @@ jobs:
         run: |
           sdkmanager --update
           sdkmanager --list | grep -E 'platforms;android-37|build-tools;36.0.0' || true
-          sdkmanager "platforms;android-37" "build-tools;36.0.0"
+          sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
 
       - name: Install Node dependencies
         run: npm ci

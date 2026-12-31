@@ -76,6 +76,9 @@ const [channelsLoading, setChannelsLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [showCreateMenu, setShowCreateMenu] = useState(false);
   const [owlSoundEnabled, setOwlSoundEnabled] = useState(true);
+  const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
 
   const [groupName, setGroupName] = useState("");
   const [groupDescription, setGroupDescription] = useState("");
@@ -300,6 +303,52 @@ const loadCommunity = useCallback(async () => {
     }
 
     setMessages((messageData || []) as Message[]);
+
+    // Phase 1: tolerant queries — columns may not exist in live DB yet.
+    try {
+      const { data: readRows, error: readError } = await supabase
+        .from("py_community_members")
+        .select("room_id,last_read_at")
+        .eq("user_id", uid)
+        .limit(100);
+      if (!readError && readRows) {
+        const counts = await Promise.all(readRows.map(async (row: any) => {
+          let query = supabase
+            .from("py_community_messages")
+            .select("id", { count: "exact", head: true })
+            .eq("room_id", row.room_id)
+            .neq("sender_id", uid)
+            .eq("is_deleted", false);
+          if (row.last_read_at) query = query.gt("created_at", row.last_read_at);
+          const { count, error: countError } = await query;
+          return [row.room_id, countError ? 0 : (count || 0)] as const;
+        }));
+        setUnreadCounts(Object.fromEntries(counts));
+      } else {
+        setUnreadCounts({});
+      }
+    } catch {
+      setUnreadCounts({});
+    }
+
+    try {
+      let result = await supabase
+        .from("py_community_notifications")
+        .select("*")
+        .eq("recipient_id", uid)
+        .order("created_at", { ascending: false })
+        .limit(30);
+      if (result.error) {
+        result = await supabase
+          .from("py_community_notifications")
+          .select("*")
+          .eq("recipient_id", uid)
+          .limit(30);
+      }
+      setNotifications(result.error ? [] : (result.data || []));
+    } catch {
+      setNotifications([]);
+    }
 
     const { data: allMembers } = await supabase
       .from("py_community_members")
@@ -597,6 +646,54 @@ const visibleRooms = useMemo(() => {
     await loadCommunity();
   }
 
+  async function toggleMute(roomId: string, current: boolean) {
+    const { error } = await supabase
+      .from("py_community_members")
+      .update({ is_muted: !current })
+      .eq("room_id", roomId)
+      .eq("user_id", userId);
+    if (error) {
+      setError(error.message);
+      return;
+    }
+    await loadCommunity();
+  }
+
+  const unreadNotificationCount = notifications.filter((item) =>
+    item.is_read === false || ("read_at" in item && !item.read_at)
+  ).length;
+
+  async function openNotifications() {
+    const next = !notificationsOpen;
+    setNotificationsOpen(next);
+    if (!next || !userId) return;
+    // Mark read tolerantly: column name is not in repo, try known conventions.
+    try {
+      const { error } = await supabase
+        .from("py_community_notifications")
+        .update({ is_read: true })
+        .eq("recipient_id", userId)
+        .eq("is_read", false);
+      if (error) {
+        await supabase
+          .from("py_community_notifications")
+          .update({ read_at: new Date().toISOString() })
+          .eq("recipient_id", userId)
+          .is("read_at", null);
+      }
+    } catch {}
+    setNotifications((previous) => previous.map((item) => ({
+      ...item,
+      is_read: true,
+      read_at: item.read_at || new Date().toISOString(),
+    })));
+  }
+
+  function notificationText(item: any) {
+    return item.title || item.body || item.message || item.content ||
+      (item.type ? `အသိပေးချက်: ${item.type}` : "အသိပေးချက်အသစ် ရရှိထားသည်");
+  }
+
   function roomTitle(room: Room) {
     if (room.title) return room.title;
 
@@ -663,6 +760,19 @@ const visibleRooms = useMemo(() => {
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
+              onClick={() => void openNotifications()}
+              aria-label="အသိပေးချက်များ"
+              className="relative rounded-xl border border-white/30 px-3 py-2 text-sm"
+            >
+              🔔
+              {unreadNotificationCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">
+                  {unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
               onClick={toggleOwlSound}
               aria-pressed={owlSoundEnabled}
               className="rounded-xl border border-white/30 px-3 py-2 text-xs font-semibold"
@@ -686,6 +796,24 @@ const visibleRooms = useMemo(() => {
             </button>
           </div>
         </div>
+
+        {notificationsOpen && (
+          <div className="mx-auto mt-4 max-h-72 max-w-2xl overflow-y-auto rounded-2xl bg-white p-3 text-[#302326]">
+            <p className="mb-2 text-sm font-bold text-[#791e30]">🔔 အသိပေးချက်များ</p>
+            {notifications.length === 0 ? (
+              <p className="py-4 text-center text-sm text-stone-500">အသိပေးချက် မရှိသေးပါ။</p>
+            ) : notifications.map((item, index) => (
+              <div key={item.id || index} className="border-b border-[#f1e8dd] py-2 last:border-0">
+                <p className="text-sm">{notificationText(item)}</p>
+                {item.created_at && (
+                  <p className="mt-0.5 text-[11px] text-stone-400">
+                    {new Date(item.created_at).toLocaleString("my-MM")}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className="mx-auto mt-4 max-w-2xl">
           <div className="flex items-center rounded-xl bg-white pr-2">
@@ -847,6 +975,7 @@ const visibleRooms = useMemo(() => {
                                 📌
                               </span>
                             )}
+                            {member?.is_muted && <span className="text-xs">🔕</span>}
                           </div>
 
                           <p className="mt-1 truncate text-sm text-stone-500">
@@ -855,8 +984,15 @@ const visibleRooms = useMemo(() => {
                           </p>
                         </div>
 
-                        <span className="shrink-0 text-[11px] text-stone-400">
-                          {message ? formatTime(message.created_at) : ""}
+                        <span className="flex shrink-0 flex-col items-end gap-1">
+                          <span className="text-[11px] text-stone-400">
+                            {message ? formatTime(message.created_at) : ""}
+                          </span>
+                          {(unreadCounts[room.id] || 0) > 0 && (
+                            <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#791e30] px-1 text-[10px] font-bold text-white">
+                              {unreadCounts[room.id] > 99 ? "99+" : unreadCounts[room.id]}
+                            </span>
+                          )}
                         </span>
                       </Link>
 
@@ -879,6 +1015,14 @@ const visibleRooms = useMemo(() => {
                           title="Archive"
                         >
                           {showArchived ? "↩️" : "📦"}
+                        </button>
+
+                        <button
+                          onClick={() => toggleMute(room.id, !!member?.is_muted)}
+                          className="rounded-lg px-2 py-1 text-xs text-stone-400"
+                          title={member?.is_muted ? "အသံပြန်ဖွင့်ရန်" : "အသံပိတ်ရန်"}
+                        >
+                          {member?.is_muted ? "🔕" : "🔔"}
                         </button>
                       </div>
                     </div>

@@ -882,6 +882,8 @@ export default function ChannelDetailPage() {
   }
 
   function renderMedia(post: Post) {
+    if (!post.media_path) return null;
+
     if (!post.media_url) {
       return (
         <p className="mt-2 text-xs text-[#927f70]">

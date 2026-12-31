@@ -1,7 +1,7 @@
 "use client";
 
 import OwlLoader from "@/components/owl-loader";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -51,6 +51,14 @@ export default function ChatRoomPage() {
   const [headerName, setHeaderName] = useState("");
   const [headerAvatar, setHeaderAvatar] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
+  const [senderNames, setSenderNames] = useState<Record<string, string>>({});
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [viewerImage, setViewerImage] = useState("");
+  const [showScrollButton, setShowScrollButton] = useState(false);
+  const scrollRef = useRef<HTMLElement>(null);
+  const nearBottomRef = useRef(true);
+  const firstLoadRef = useRef(true);
   const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -177,23 +185,109 @@ export default function ChatRoomPage() {
       }
     } else {
       setHeaderName(roomData.title || "Group Chat");
+
+      const { data: groupMembers } = await supabase
+        .from("py_community_members")
+        .select("user_id")
+        .eq("room_id", roomId);
+
+      const memberIds = (groupMembers || []).map((member) => member.user_id);
+      if (memberIds.length) {
+        const { data: memberProfiles } = await supabase
+          .from("profiles")
+          .select("id,full_name,username")
+          .in("id", memberIds);
+
+        setSenderNames(
+          Object.fromEntries(
+            (memberProfiles || []).map((profile) => [
+              profile.id,
+              profile.full_name || profile.username || "အမည်မရှိ",
+            ])
+          )
+        );
+      }
     }
 
     const { data: messageData, error: messageError } = await supabase
       .from("py_community_messages")
       .select("id,room_id,sender_id,message_type,content,is_deleted,is_edited,reply_to,media_path,media_name,media_mime,media_size,created_at")
       .eq("room_id", roomId)
-      .order("created_at", { ascending: true })
+      .order("created_at", { ascending: false })
       .limit(300);
 
     if (messageError) {
       setError("စာများ ရယူမရပါ။ " + messageError.message);
     } else {
-      setMessages((messageData || []) as Message[]);
+      const latest = ((messageData || []) as Message[]).slice().reverse();
+      setHasOlder(latest.length === 300);
+      // Realtime reload တွင် load-older ဖြင့် ယူထားသော အဟောင်းများ မပျောက်စေရန် ပေါင်းစပ်သည်။
+      setMessages((previous) => {
+        const latestIds = new Set(latest.map((message) => message.id));
+        const older = previous.filter((message) => !latestIds.has(message.id));
+        return [...older, ...latest].sort((a, b) =>
+          a.created_at.localeCompare(b.created_at)
+        );
+      });
     }
 
     setLoading(false);
   }, [roomId]);
+
+  async function loadOlderMessages() {
+    const oldest = messages[0];
+    if (!oldest || loadingOlder) return;
+
+    setLoadingOlder(true);
+    const container = scrollRef.current;
+    const previousHeight = container?.scrollHeight || 0;
+    const previousTop = container?.scrollTop || 0;
+
+    const { data, error: olderError } = await supabase
+      .from("py_community_messages")
+      .select("id,room_id,sender_id,message_type,content,is_deleted,is_edited,reply_to,media_path,media_name,media_mime,media_size,created_at")
+      .eq("room_id", roomId)
+      .lt("created_at", oldest.created_at)
+      .order("created_at", { ascending: false })
+      .limit(300);
+
+    if (olderError) {
+      setError("အဟောင်းစာများ ရယူမရပါ။ " + olderError.message);
+    } else {
+      const older = ((data || []) as Message[]).slice().reverse();
+      setHasOlder(older.length === 300);
+      setMessages((previous) => {
+        const existingIds = new Set(previous.map((message) => message.id));
+        return [
+          ...older.filter((message) => !existingIds.has(message.id)),
+          ...previous,
+        ];
+      });
+      requestAnimationFrame(() => {
+        if (container) {
+          container.scrollTop =
+            container.scrollHeight - previousHeight + previousTop;
+        }
+      });
+    }
+
+    setLoadingOlder(false);
+  }
+
+  function handleScroll() {
+    const container = scrollRef.current;
+    if (!container) return;
+    const nearBottom =
+      container.scrollHeight - container.scrollTop - container.clientHeight < 200;
+    nearBottomRef.current = nearBottom;
+    setShowScrollButton(!nearBottom);
+  }
+
+  function scrollToLatest() {
+    nearBottomRef.current = true;
+    setShowScrollButton(false);
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }
 
   useEffect(() => {
     const refreshFromRealtime = () => { void loadRoom(); };
@@ -224,7 +318,12 @@ export default function ChatRoomPage() {
   }, [loadRoom, roomId]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (firstLoadRef.current && messages.length) {
+      firstLoadRef.current = false;
+      bottomRef.current?.scrollIntoView();
+    } else if (nearBottomRef.current) {
+      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
   }, [messages]);
 
   const [draft, setDraft] = useState("");
@@ -323,6 +422,7 @@ export default function ChatRoomPage() {
         media_name: file.name,
         media_mime: file.type,
         media_size: file.size,
+        reply_to: replyTo?.id || null,
       });
 
     if (messageError) {
@@ -331,6 +431,7 @@ export default function ChatRoomPage() {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       setPreviewUrl("");
       setSelectedFile(null);
+      setReplyTo(null);
       await loadRoom();
     }
 
@@ -357,11 +458,13 @@ export default function ChatRoomPage() {
             sender_id: userId,
             message_type: "location",
             content: JSON.stringify({ latitude, longitude }),
+            reply_to: replyTo?.id || null,
           });
 
         if (sendError) {
           setError("Location မပို့နိုင်ပါ။ " + sendError.message);
         } else {
+          setReplyTo(null);
           await loadRoom();
         }
       },
@@ -417,10 +520,11 @@ export default function ChatRoomPage() {
         full_name: profile.full_name || "",
         username: profile.username || "",
       }),
+      reply_to: replyTo?.id || null,
     });
 
     if (sendError) setError("Contact မမျှဝေနိုင်ပါ။ " + sendError.message);
-    else await loadRoom();
+    else { setReplyTo(null); await loadRoom(); }
   }
 
   async function shareArticle() {
@@ -443,10 +547,11 @@ export default function ChatRoomPage() {
       sender_id: userId,
       message_type: "article",
       content: JSON.stringify({ url: url.toString(), title: title.trim() || url.hostname }),
+      reply_to: replyTo?.id || null,
     });
 
     if (sendError) setError("Article မမျှဝေနိုင်ပါ။ " + sendError.message);
-    else await loadRoom();
+    else { setReplyTo(null); await loadRoom(); }
   }
 
   const [editingId, setEditingId] = useState("");
@@ -490,6 +595,42 @@ export default function ChatRoomPage() {
     }
 
     await loadRoom();
+  }
+
+  async function copyMessage(message: Message) {
+    const text = message.content || "";
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      document.body.removeChild(textarea);
+    }
+    setMenuMessageId("");
+  }
+
+  function dateSeparatorLabel(value: string) {
+    const date = new Date(value);
+    const today = new Date();
+    const yesterday = new Date();
+    yesterday.setDate(today.getDate() - 1);
+    const sameDay = (a: Date, b: Date) =>
+      a.getFullYear() === b.getFullYear() &&
+      a.getMonth() === b.getMonth() &&
+      a.getDate() === b.getDate();
+    if (sameDay(date, today)) return "ယနေ့";
+    if (sameDay(date, yesterday)) return "မနေ့က";
+    return date.toLocaleDateString("my-MM", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
   }
 
   function formatMessageTime(value: string) {
@@ -554,12 +695,29 @@ export default function ChatRoomPage() {
         )}
       </header>
 
-      <section className="relative isolate mx-auto w-full max-w-2xl flex-1 overflow-y-auto px-3 py-5">
+      <section
+        ref={scrollRef}
+        onScroll={handleScroll}
+        className="relative isolate mx-auto w-full max-w-2xl flex-1 overflow-y-auto px-3 py-5"
+      >
         <OwlBackground />
         <div className="relative z-10 space-y-3">
         {error && (
           <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
             {error}
+          </div>
+        )}
+
+        {hasOlder && messages.length > 0 && (
+          <div className="text-center">
+            <button
+              type="button"
+              disabled={loadingOlder}
+              onClick={() => void loadOlderMessages()}
+              className="rounded-full border border-[#b99558] bg-white px-4 py-2 text-xs font-bold text-[#791e30] disabled:opacity-50"
+            >
+              {loadingOlder ? "ယူနေသည်..." : "↑ အဟောင်းစာများ ကြည့်ရန်"}
+            </button>
           </div>
         )}
 
@@ -572,12 +730,24 @@ export default function ChatRoomPage() {
           </div>
         )}
 
-        {messages.map((message) => {
+        {messages.map((message, index) => {
           const mine = message.sender_id === userId;
+          const previous = messages[index - 1];
+          const showDateSeparator =
+            !previous ||
+            new Date(previous.created_at).toDateString() !==
+              new Date(message.created_at).toDateString();
 
           return (
+            <Fragment key={message.id}>
+            {showDateSeparator && (
+              <div className="py-1 text-center">
+                <span className="rounded-full bg-[#eadcc8] px-3 py-1 text-[11px] font-bold text-[#791e30]">
+                  {dateSeparatorLabel(message.created_at)}
+                </span>
+              </div>
+            )}
             <div
-              key={message.id}
               className={`flex items-center gap-1.5 ${mine ? "justify-end" : "justify-start"}`}
               onPointerDown={() => startMessagePress(message.id)}
               onPointerUp={stopMessagePress}
@@ -598,6 +768,12 @@ export default function ChatRoomPage() {
                     : "rounded-bl-sm border border-[#eadcc8] bg-white text-[#302326]"
                 }`}
               >
+                {room.room_type === "group" && !mine && (
+                  <p className="mb-1 text-xs font-bold text-[#b99558]">
+                    {senderNames[message.sender_id] || "အမည်မရှိ"}
+                  </p>
+                )}
+
                 {message.reply_to && (
                   <div className="mb-2 rounded-lg bg-black/10 px-2 py-1 text-xs">
                     {messages.find((m) => m.id === message.reply_to)?.content || "ပြန်စာ"}
@@ -607,13 +783,17 @@ export default function ChatRoomPage() {
                 {!message.is_deleted && message.media_path && mediaUrls[message.id] && (
                   <div className="mb-3 max-w-full overflow-hidden rounded-xl">
                     {message.message_type === "image" && (
-                      <a href={mediaUrls[message.id]} target="_blank" rel="noreferrer">
+                      <button
+                        type="button"
+                        onClick={() => setViewerImage(mediaUrls[message.id])}
+                        className="block"
+                      >
                         <img
                           src={mediaUrls[message.id]}
                           alt={message.media_name || "ဓာတ်ပုံ"}
                           className="max-h-80 w-auto max-w-full rounded-xl object-contain"
                         />
-                      </a>
+                      </button>
                     )}
 
                     {message.message_type === "video" && (
@@ -724,7 +904,12 @@ export default function ChatRoomPage() {
                     mine ? "text-[#f2dcae]" : "text-stone-400"
                   }`}
                 >
-                  <span>{formatMessageTime(message.created_at)}</span>
+                  <span>
+                    {message.is_edited && !message.is_deleted
+                      ? "ပြင်ထားသည် · "
+                      : ""}
+                    {formatMessageTime(message.created_at)}
+                  </span>
                 </div>
 
                 {menuMessageId === message.id && !message.is_deleted && (
@@ -739,8 +924,18 @@ export default function ChatRoomPage() {
                     >
                       Reply
                     </button>
+                    {message.message_type === "text" && message.content && (
+                      <button
+                        type="button"
+                        onClick={() => void copyMessage(message)}
+                        className="rounded-lg bg-white px-3 py-2 font-bold"
+                      >
+                        ကူးယူရန်
+                      </button>
+                    )}
                     {mine && (
                       <>
+                        {message.message_type === "text" && (
                         <button
                           type="button"
                           onClick={() => {
@@ -752,6 +947,7 @@ export default function ChatRoomPage() {
                         >
                           Edit
                         </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -778,12 +974,45 @@ export default function ChatRoomPage() {
                 <OwlReactionBar targetId={message.id} targetType="message" userId={userId} />
               )}
             </div>
+            </Fragment>
           );
         })}
 
         <div ref={bottomRef} />
         </div>
       </section>
+
+      {showScrollButton && (
+        <button
+          type="button"
+          onClick={scrollToLatest}
+          aria-label="နောက်ဆုံးစာသို့ သွားရန်"
+          className="fixed bottom-28 right-4 z-30 flex h-11 w-11 items-center justify-center rounded-full border border-[#b99558] bg-white text-lg font-bold text-[#791e30] shadow-lg"
+        >
+          ↓
+        </button>
+      )}
+
+      {viewerImage && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/90 p-4"
+          onClick={() => setViewerImage("")}
+        >
+          <button
+            type="button"
+            aria-label="ပိတ်ရန်"
+            className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-xl text-white"
+            onClick={() => setViewerImage("")}
+          >
+            ✕
+          </button>
+          <img
+            src={viewerImage}
+            alt="ဓာတ်ပုံ"
+            className="max-h-full max-w-full object-contain"
+          />
+        </div>
+      )}
 
       <footer className="sticky bottom-0 border-t border-[#eadcc8] bg-white p-3">
         {selectedFile && (

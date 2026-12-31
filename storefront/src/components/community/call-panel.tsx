@@ -30,6 +30,8 @@ export default function CallPanel({
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [muted, setMuted] = useState(false);
+  const [connectedAt, setConnectedAt] = useState<number | null>(null);
+  const [durationSecs, setDurationSecs] = useState(0);
   const [cameraOff, setCameraOff] = useState(false);
 
   const pcRef = useRef<RTCPeerConnection | null>(null);
@@ -38,6 +40,7 @@ export default function CallPanel({
   const remoteVideoRef = useRef<HTMLVideoElement>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const callRef = useRef<Call | null>(null);
+  const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const otherRef = useRef("");
 
   const setCurrentCall = (value: Call | null) => {
@@ -60,6 +63,29 @@ export default function CallPanel({
     otherRef.current = "";
     setMuted(false);
     setCameraOff(false);
+    setConnectedAt(null);
+    setDurationSecs(0);
+    pendingIceRef.current = [];
+  }, []);
+
+  useEffect(() => {
+    if (!connectedAt) return;
+    const timer = setInterval(() => {
+      setDurationSecs(Math.floor((Date.now() - connectedAt) / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [connectedAt]);
+
+  const flushPendingIce = useCallback(async () => {
+    const pc = pcRef.current;
+    if (!pc || !pc.remoteDescription) return;
+    const queued = pendingIceRef.current;
+    pendingIceRef.current = [];
+    for (const candidate of queued) {
+      try {
+        await pc.addIceCandidate(candidate);
+      } catch {}
+    }
   }, []);
 
   useEffect(() => {
@@ -158,6 +184,9 @@ export default function CallPanel({
     };
 
     pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "connected") {
+        setConnectedAt((previous) => previous ?? Date.now());
+      }
       if (pc.connectionState === "failed") {
         setError("Call ချိတ်ဆက်မရပါ။ Network ကို စစ်ဆေးပါ။");
       }
@@ -242,6 +271,16 @@ export default function CallPanel({
 
           if (signal.call_id !== callRef.current?.id) return;
 
+          if (signal.signal_type === "ice-candidate") {
+            const pc = pcRef.current;
+            if (!pc || !pc.remoteDescription) {
+              pendingIceRef.current.push(
+                signal.signal_data as RTCIceCandidateInit
+              );
+              return;
+            }
+          }
+
           const pc = pcRef.current;
           if (!pc) return;
 
@@ -251,6 +290,8 @@ export default function CallPanel({
                 await pc.setRemoteDescription(
                   signal.signal_data as RTCSessionDescriptionInit
                 );
+                setConnectedAt((previous) => previous ?? Date.now());
+                await flushPendingIce();
               }
 
               if (signal.signal_type === "ice-candidate") {
@@ -272,7 +313,7 @@ export default function CallPanel({
       supabase.removeChannel(channel);
       cleanup();
     };
-  }, [roomId, userId, refreshIncoming, cleanup]);
+  }, [roomId, userId, refreshIncoming, cleanup, flushPendingIce]);
 
   async function startCall(type: "voice" | "video") {
     if (roomType !== "direct" || busy) return;
@@ -345,11 +386,13 @@ export default function CallPanel({
       await pc.setRemoteDescription(
         offers[0].signal_data as RTCSessionDescriptionInit
       );
+      await flushPendingIce();
 
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
 
       await sendSignal(current.id, recipient, "answer", answer);
+      setConnectedAt((previous) => previous ?? Date.now());
 
       const { error: participantError } = await supabase
         .from("py_community_call_participants")
@@ -373,6 +416,10 @@ export default function CallPanel({
 
   async function rejectCall() {
     if (!incoming) return;
+
+    try {
+      await sendSignal(incoming.id, incoming.started_by, "hangup", {});
+    } catch {}
 
     await supabase
       .from("py_community_call_participants")
@@ -544,7 +591,11 @@ export default function CallPanel({
             )}
 
             <p className="text-sm text-[#f2dcae]">
-              {call.status === "active" ? "Call ချိတ်ဆက်ပြီး" : "ခေါ်ဆိုနေသည်..."}
+              {connectedAt
+                ? `Call ချိတ်ဆက်ပြီး · ${String(Math.floor(durationSecs / 60)).padStart(2, "0")}:${String(durationSecs % 60).padStart(2, "0")}`
+                : call.status === "active"
+                  ? "Call ချိတ်ဆက်ပြီး"
+                  : "ခေါ်ဆိုနေသည်..."}
             </p>
           </div>
 

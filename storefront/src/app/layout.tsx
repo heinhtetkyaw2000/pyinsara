@@ -3,6 +3,7 @@ import "./globals.css";
 import SiteHeader from "@/components/site-header";
 import MobileBottomNav from "@/components/mobile-bottom-nav";
 import AppLiveRefresh from "@/components/app-live-refresh";
+import AuthGuard from "@/components/auth-guard";
 
 export const metadata: Metadata = {
   title: "ပဉ္စရာ | Pyinsara",
@@ -18,9 +19,11 @@ export default function RootLayout({
     <html lang="my">
       <body className="min-h-screen bg-[#fffdf9] text-stone-800">
         <AppLiveRefresh />
-        <SiteHeader />
-        {children}
-        <MobileBottomNav />
+        <AuthGuard>
+          <SiteHeader />
+          {children}
+          <MobileBottomNav />
+        </AuthGuard>
         <div className="h-20 md:hidden" />
       </body>
     </html>

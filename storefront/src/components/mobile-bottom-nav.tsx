@@ -15,6 +15,7 @@ export default function MobileBottomNav() {
   const pathname = usePathname();
 
   if (pathname.startsWith("/admin")) return null;
+  if (["/login", "/register", "/forgot-password"].includes(pathname)) return null;
 
   // Community ပင်မစာမျက်နှာမှာသာ Bottom Nav ပြမည်။
   if (

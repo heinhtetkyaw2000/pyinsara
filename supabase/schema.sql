@@ -96,6 +96,12 @@ create or replace function public.is_admin()
 returns boolean language sql stable security definer set search_path = public
 as $$ select exists (select 1 from public.admin_users where user_id = auth.uid()); $$;
 
+-- RLS policies call is_admin() for anon/authenticated reads (e.g. public
+-- product listing); without EXECUTE those queries fail with
+-- "permission denied for function is_admin". The function only reports
+-- whether the current user is an admin, so granting EXECUTE is safe.
+grant execute on function public.is_admin() to anon, authenticated;
+
 alter table public.profiles enable row level security;
 alter table public.categories enable row level security;
 alter table public.products enable row level security;

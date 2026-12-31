@@ -27,7 +27,7 @@ export default function LoginPage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Login ဝင်မရပါ။");
 
-      router.replace(result.mustChangePassword ? "/change-password" : "/account");
+      router.replace(result.mustChangePassword ? "/change-password" : "/");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login ဝင်မရပါ။");

@@ -5,8 +5,8 @@ import { usePathname } from "next/navigation";
 
 const items = [
   { href: "/", icon: "⌂", label: "ပင်မ" },
-  { href: "/community", icon: "◎", label: "Community" },
-  { href: "/wallet", icon: "▤", label: "Wallet" },
+  { href: "/community", icon: "◎", label: "ဆက်သွယ်ရေး" },
+  { href: "/wallet", icon: "▤", label: "ပိုက်ဆံအိတ်" },
   { href: "/dhamma", icon: "✧", label: "သစ္စာဓမ္မ" },
   { href: "/account", icon: "♙", label: "အကောင့်" },
 ];
@@ -52,7 +52,7 @@ export default function MobileBottomNav() {
                   {item.icon}
                 </span>
                 <span
-                  className={`whitespace-nowrap text-[8px] font-bold ${
+                  className={`max-w-full truncate whitespace-nowrap px-0.5 text-[8px] font-bold ${
                     active ? "text-[#791e30]" : "text-[#927f70]"
                   }`}
                 >

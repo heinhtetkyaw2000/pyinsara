@@ -9,6 +9,7 @@ type Product = {
   name_my: string;
   description_my: string | null;
   sku: string | null;
+  barcode?: string | null;
   price_mmk: number;
   cost_price_mmk: number;
   stock_qty: number;
@@ -39,6 +40,7 @@ const emptyForm = {
   name_my: "",
   description_my: "",
   sku: "",
+  barcode: "",
   price_mmk: "0",
   cost_price_mmk: "0",
   stock_qty: "0",
@@ -159,6 +161,7 @@ export default function AdminProductsPage() {
       name_my: p.name_my || "",
       description_my: p.description_my || "",
       sku: p.sku || "",
+      barcode: p.barcode || "",
       price_mmk: String(p.price_mmk ?? 0),
       cost_price_mmk: String(p.cost_price_mmk ?? 0),
       stock_qty: String(p.stock_qty ?? 0),
@@ -235,10 +238,11 @@ export default function AdminProductsPage() {
         .getPublicUrl(filePath).data.publicUrl;
     }
 
-    const payload = {
+    const payload: Record<string, unknown> = {
       name_my: form.name_my.trim(),
       description_my: form.description_my.trim() || null,
       sku: form.sku.trim() || null,
+      barcode: form.barcode.trim() || null,
       price_mmk: Number(form.price_mmk),
       cost_price_mmk: Number(form.cost_price_mmk),
       stock_qty: Number(form.stock_qty),
@@ -251,9 +255,15 @@ export default function AdminProductsPage() {
       custom_step_qty: Number(form.custom_step_qty),
     };
 
-    const result = editing
-      ? await supabase.from("products").update(payload).eq("id", editing)
+    let result = editing
+      ? await supabase.from("products").update(payload).eq("id", editing).select("id").maybeSingle()
       : await supabase.from("products").insert(payload).select("id").single();
+    if (result.error && /barcode/i.test(result.error.message)) {
+      const { barcode: _barcode, ...rest } = payload;
+      result = editing
+        ? await supabase.from("products").update(rest).eq("id", editing).select("id").maybeSingle()
+        : await supabase.from("products").insert(rest).select("id").single();
+    }
 
     if (result.error) {
       setMessage(result.error.message);

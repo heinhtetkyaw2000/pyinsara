@@ -688,6 +688,48 @@ export default function DhammaPage() {
           </section>
         )}
 
+        <section className="overflow-hidden rounded-[1.75rem] border border-[#e2c17d]/60 bg-gradient-to-br from-[#541522] to-[#791e30] p-4 text-white shadow-[0_14px_40px_rgba(84,21,34,0.18)] sm:p-5">
+          <div className="flex items-center gap-2.5">
+            <span className="text-xl leading-none text-[#e2c17d]">☸</span>
+            <h2 className="text-lg font-black leading-7">သစ္စာပါရမီ ဓမ္မအလှူ</h2>
+          </div>
+
+          <div className="mt-3 rounded-2xl bg-white/10 p-3 ring-1 ring-[#e2c17d]/40">
+            <p className="text-sm font-bold leading-6 text-[#f3dfae]">
+              📻 ၂၄နာရီ ဓမ္မရေဒီယို
+            </p>
+            <audio
+              controls
+              preload="none"
+              src="https://radio.thitsarparami.org/listen/radio/radio.mp3"
+              className="mt-2 w-full"
+            />
+          </div>
+
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            {[
+              { href: "https://thitsarparami.org/ebooks", icon: "📚", label: "ဓမ္မစာအုပ်များ" },
+              { href: "https://thitsarparami.org/dhamma-talk", icon: "🎧", label: "တရားတော်များ" },
+              { href: "https://thitsarparami.org/chanting", icon: "🙏", label: "ပရိတ်တော်များ" },
+            ].map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-2xl bg-[#fffaf0] px-2 py-3 text-center text-[#541522] transition hover:bg-[#f7ecd4] active:scale-[0.98]"
+              >
+                <span className="block text-xl leading-7">{item.icon}</span>
+                <span className="block text-xs font-bold leading-5">{item.label}</span>
+              </a>
+            ))}
+          </div>
+
+          <p className="mt-3 text-[11px] leading-5 text-[#e2c17d]/85">
+            အရင်းအမြစ် — သစ္စာပါရမီ ဓမ္မရိပ်သာ
+          </p>
+        </section>
+
         <section className="rounded-[1.75rem] border border-[#e2c17d]/55 bg-white/95 p-4 shadow-[0_12px_36px_rgba(84,21,34,0.08)] sm:p-5 md:p-7">
           <div className="flex flex-col gap-3 md:flex-row md:gap-4">
             <div className="relative flex-1">

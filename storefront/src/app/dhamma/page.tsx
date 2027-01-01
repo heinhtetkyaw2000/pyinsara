@@ -347,7 +347,7 @@ function PdfViewer({
         </button>
       </div>
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto px-2 py-3">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto px-0 py-1">
         {error ? (
           <div className="mx-auto mt-16 max-w-xs text-center">
             <p className="text-sm font-bold leading-6 text-[#541522]">{error}</p>
@@ -382,10 +382,11 @@ function PdfViewer({
               ref={(el) => {
                 pageEls.current[pageNo - 1] = el;
               }}
-              className="mx-auto mb-3 overflow-hidden rounded-md bg-white shadow"
+              className="mb-1 overflow-hidden rounded-none bg-white"
               style={{
-                width: zoom > 1 ? `${zoom * 100}%` : "100%",
-                maxWidth: zoom > 1 ? "none" : 720,
+                width: `${zoom * 100}%`,
+                maxWidth: zoom > 1 ? "none" : 900,
+                marginInline: zoom > 1 ? undefined : "auto",
                 aspectRatio: "1 / 1.414",
               }}
             />

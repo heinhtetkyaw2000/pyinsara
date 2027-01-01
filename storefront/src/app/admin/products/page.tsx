@@ -1,7 +1,7 @@
 "use client";
 
 import OwlLoader from "@/components/owl-loader";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
 type Product = {
@@ -71,6 +71,65 @@ const quantity = (n: number) =>
     maximumFractionDigits: 4,
   });
 
+const LOW_STOCK = 5;
+
+type RestockProposal = {
+  key: string;
+  productId: string;
+  variantId: string;
+  qty: string;
+  mode: "add" | "set";
+  unitNote: string;
+};
+
+const MY_DIGITS = "၀၁၂၃၄၅၆၇၈၉";
+function normalizeDigits(s: string) {
+  return s.replace(/[၀-၉]/g, (d) => String(MY_DIGITS.indexOf(d)));
+}
+
+const ONES: [string, number][] = [
+  ["တစ်", 1], ["နှစ်", 2], ["သုံး", 3], ["လေး", 4], ["ငါး", 5],
+  ["ခြောက်", 6], ["ခုနစ်", 7], ["ရှစ်", 8], ["ကိုး", 9],
+];
+const NUM_WORDS: [string, number][] = (() => {
+  const words: [string, number][] = [
+    ["တစ်သောင်း", 10000], ["တစ်ထောင်", 1000], ["တစ်ရာ", 100],
+    ["တစ်ဝက်", 0.5], ["ဝက်", 0.5], ["ခွန်", 7], ["ဆယ်", 10],
+    ...ONES,
+  ];
+  for (const [w, v] of ONES) {
+    if (v !== 1) {
+      words.push([`${w}ထောင်`, v * 1000]);
+      words.push([`${w}ရာ`, v * 100]);
+    }
+    words.push([`${w}ဆယ်`, v * 10]);
+    for (const [ow, ov] of ONES) {
+      words.push([`${w}ဆယ့်${ow}`, v * 10 + ov]);
+      words.push([`${w}ဆယ်${ow}`, v * 10 + ov]);
+    }
+  }
+  return words.sort((a, b) => b[0].length - a[0].length);
+})();
+
+function parseQtyNear(text: string): number {
+  const digits = normalizeDigits(text).match(/\d+(?:\.\d+)?/);
+  if (digits) {
+    const value = Number(digits[0]);
+    return text.includes("ခွဲ") && Number.isInteger(value) ? value + 0.5 : value;
+  }
+  for (const [word, value] of NUM_WORDS) {
+    if (text.includes(word)) {
+      return text.includes("ခွဲ") && Number.isInteger(value) ? value + 0.5 : value;
+    }
+  }
+  return 1;
+}
+
+const RESTOCK_UNITS = [
+  "ကျပ်သား", "ပိဿာ", "ပြည်", "ကီလို", "ဂရမ်", "လီတာ",
+  "ဘူး", "ပုလင်း", "ထုပ်", "အိတ်", "လုံး", "ခု", "ချောင်း", "ဗူး",
+];
+
 export default function AdminProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [variants, setVariants] = useState<ProductVariant[]>([]);
@@ -86,6 +145,16 @@ export default function AdminProductsPage() {
   const [search, setSearch] = useState("");
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState("");
+  const [restockOpen, setRestockOpen] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [voiceText, setVoiceText] = useState("");
+  const [manualText, setManualText] = useState("");
+  const [proposals, setProposals] = useState<RestockProposal[]>([]);
+  const [restocking, setRestocking] = useState(false);
+  const restockPanelRef = useRef<HTMLElement | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  useEffect(() => () => { recognitionRef.current?.stop(); }, []);
 
   const loadProducts = useCallback(async () => {
     setLoading(true);
@@ -395,6 +464,239 @@ export default function AdminProductsPage() {
     }
   }
 
+  function variantsFor(productId: string) {
+    return variants.filter((v) => v.product_id === productId);
+  }
+
+  function proposalBaseQty(proposal: RestockProposal) {
+    const qty = Number(normalizeDigits(proposal.qty));
+    if (!Number.isFinite(qty)) return NaN;
+    const variant = variants.find((v) => v.id === proposal.variantId);
+    return qty * (variant ? Number(variant.conversion_qty || 0) : 1);
+  }
+
+  function parseRestockText(text: string): RestockProposal[] {
+    const clauses = text
+      .split(/[,၊]|နှင့်|ပြီး|နဲ့/)
+      .map((c) => c.trim())
+      .filter(Boolean);
+    const found: RestockProposal[] = [];
+    for (const clause of clauses.length ? clauses : [text]) {
+      const compact = clause.replace(/\s+/g, "");
+      let best: Product | null = null;
+      let bestScore = 0;
+      for (const p of products) {
+        const name = p.name_my.replace(/\s+/g, "");
+        let score = 0;
+        if (name && compact.includes(name)) score = name.length * 2;
+        else {
+          for (const token of p.name_my.split(/\s+/)) {
+            if (token.length > 1 && clause.includes(token)) score += token.length;
+          }
+        }
+        if ((p.sku && compact.includes(p.sku)) || (p.barcode && compact.includes(p.barcode))) {
+          score = Math.max(score, 100);
+        }
+        if (score > bestScore) { bestScore = score; best = p; }
+      }
+      if (!best || bestScore < 2) continue;
+      const product: Product = best;
+      const spokenVariant = variantsFor(product.id)
+        .filter((v) => clause.includes(v.unit_label) || clause.includes(v.name_my))
+        .sort((a, b) => b.unit_label.length - a.unit_label.length)[0];
+      const unitNote = RESTOCK_UNITS.find((u) => clause.includes(u)) || "";
+      // ပစ္စည်း/Variant အမည်ထဲက ကိန်းကို ပမာဏလို့ မမှားအောင် ဖယ်ပြီးမှ ဖတ်သည်
+      let qtyText = clause.split(product.name_my).join(" ");
+      if (spokenVariant) qtyText = qtyText.split(spokenVariant.name_my).join(" ");
+      for (const token of product.name_my.split(/\s+/)) {
+        if (token.length > 1) qtyText = qtyText.split(token).join(" ");
+      }
+      const qty = parseQtyNear(qtyText);
+      const existing = found.find(
+        (f) => f.productId === product.id && f.variantId === (spokenVariant?.id || "")
+      );
+      if (existing) {
+        existing.qty = String(Number(existing.qty || 0) + qty);
+      } else {
+        found.push({
+          key: `${product.id}-${spokenVariant?.id || "base"}-${found.length}`,
+          productId: product.id,
+          variantId: spokenVariant?.id || "",
+          qty: String(qty),
+          mode: "add",
+          unitNote,
+        });
+      }
+    }
+    return found;
+  }
+
+  function addProposals(incoming: RestockProposal[]) {
+    if (!incoming.length) {
+      setMessage("ပစ္စည်း မတွေ့ပါ။ အမည်ကို ရှင်းရှင်းပြောပါ သို့မဟုတ် စာရိုက်ထည့်ပါ။");
+      return;
+    }
+    setMessage("");
+    setProposals((old) => {
+      const next = [...old];
+      for (const item of incoming) {
+        const existing = next.find(
+          (f) => f.productId === item.productId && f.variantId === item.variantId && f.mode === "add"
+        );
+        if (existing && existing.qty) {
+          existing.qty = String(Number(existing.qty) + Number(item.qty || 0));
+        } else if (!existing) {
+          next.push(item);
+        } else {
+          existing.qty = item.qty;
+          existing.unitNote = item.unitNote;
+        }
+      }
+      return next;
+    });
+  }
+
+  function scrollToRestock() {
+    window.setTimeout(() => {
+      restockPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+  }
+
+  function openRestock(product?: Product) {
+    setRestockOpen(true);
+    if (product) {
+      setProposals((old) =>
+        old.some((f) => f.productId === product.id)
+          ? old
+          : [...old, {
+              key: `${product.id}-manual-${Date.now()}`,
+              productId: product.id,
+              variantId: "",
+              qty: "",
+              mode: "add" as const,
+              unitNote: "",
+            }]
+      );
+    }
+    scrollToRestock();
+  }
+
+  function startVoiceRestock() {
+    setRestockOpen(true);
+    scrollToRestock();
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const Rec = (window as unknown as { SpeechRecognition?: new () => Record<string, unknown>; webkitSpeechRecognition?: new () => Record<string, unknown> }).SpeechRecognition
+      || (window as unknown as { webkitSpeechRecognition?: new () => Record<string, unknown> }).webkitSpeechRecognition;
+    if (!Rec) {
+      setVoiceText("ဤဖုန်း/browser တွင် အသံဖြင့် ပြန်ဖြည့်ခြင်း မရပါ။ အောက်တွင် စာရိုက်ထည့်ပါ။");
+      return;
+    }
+    const rec = new Rec() as {
+      lang: string; interimResults: boolean; start: () => void; stop: () => void;
+      onresult: ((e: { results: { [i: number]: { [j: number]: { transcript: string } } } }) => void) | null;
+      onerror: (() => void) | null; onend: (() => void) | null;
+    };
+    recognitionRef.current = rec;
+    rec.lang = "my-MM";
+    rec.interimResults = false;
+    setListening(true);
+    setVoiceText("နားထောင်နေသည်... ပစ္စည်းအမည်နှင့် ပမာဏ ပြောပါ။ ဥပမာ - ဆန် ၂ ပြည်၊ ဆီ ၁ ပိဿာ");
+    rec.onresult = (e) => {
+      const transcript = e.results[0][0].transcript;
+      setVoiceText(transcript);
+      addProposals(parseRestockText(transcript));
+    };
+    rec.onerror = () => {
+      setListening(false);
+      setMessage("အသံ မကြားရပါ။ ပြန်ကြိုးစားပါ သို့မဟုတ် စာရိုက်ထည့်ပါ။");
+    };
+    rec.onend = () => setListening(false);
+    try { rec.start(); } catch { setListening(false); }
+  }
+
+  async function confirmRestock() {
+    if (!proposals.length || restocking) return;
+    for (const proposal of proposals) {
+      const baseQty = proposalBaseQty(proposal);
+      const product = products.find((p) => p.id === proposal.productId);
+      if (!product || !Number.isFinite(baseQty) || baseQty < 0 ||
+          (proposal.mode === "add" && baseQty <= 0)) {
+        setMessage("ပြန်ဖြည့်မည့် ပမာဏကို မှန်ကန်စွာ ဖြည့်ပါ။");
+        return;
+      }
+    }
+
+    setRestocking(true);
+    setMessage("");
+
+    // Admin စစ်ဆေးခြင်း — POS နည်းတူ is_admin() အရင်၊ admin_users fallback
+    let isAdmin = false;
+    const { data: rpcAdmin } = await supabase.rpc("is_admin");
+    if (rpcAdmin === true) isAdmin = true;
+    if (!isAdmin) {
+      const { data: userData } = await supabase.auth.getUser();
+      if (userData.user) {
+        const { data: row } = await supabase
+          .from("admin_users").select("user_id")
+          .eq("user_id", userData.user.id).maybeSingle();
+        isAdmin = Boolean(row);
+      }
+    }
+    if (!isAdmin) {
+      setMessage("Admin ခွင့်ပြုချက် မရှိပါ။");
+      setRestocking(false);
+      return;
+    }
+
+    // လက်ကျန်အသစ်ကို ပြန်ယူပြီးမှ တွက်သည် (stale stock မဖြစ်အောင်)
+    const ids = [...new Set(proposals.map((p) => p.productId))];
+    const { data: freshRows } = await supabase
+      .from("products").select("id,stock_qty").in("id", ids);
+    const freshStock = new Map<string, number>(
+      ((freshRows || []) as { id: string; stock_qty: number }[])
+        .map((r) => [r.id, Number(r.stock_qty || 0)])
+    );
+
+    const done: string[] = [];
+    const failed: RestockProposal[] = [];
+    // တူညီသော ပစ္စည်းအတွက် အစဉ်လိုက် update လုပ်ပြီး လက်ကျန်ကို ဆက်တွက်သည်
+    const running = new Map(freshStock);
+    for (const proposal of proposals) {
+      const product = products.find((p) => p.id === proposal.productId);
+      if (!product) { failed.push(proposal); continue; }
+      const baseQty = proposalBaseQty(proposal);
+      const current = running.get(product.id) ?? Number(product.stock_qty || 0);
+      const newStock = proposal.mode === "add" ? current + baseQty : baseQty;
+      const { error } = await supabase
+        .from("products").update({ stock_qty: newStock }).eq("id", product.id);
+      if (error) {
+        failed.push(proposal);
+      } else {
+        running.set(product.id, newStock);
+        const unit = product.base_unit_label || product.unit_label;
+        done.push(proposal.mode === "add"
+          ? `${product.name_my} +${quantity(baseQty)} ${unit} (လက်ကျန် ${quantity(newStock)} ${unit})`
+          : `${product.name_my} လက်ကျန် ${quantity(newStock)} ${unit} ထား`);
+      }
+    }
+
+    setProposals(failed);
+    if (done.length) {
+      setVoiceText("");
+      setManualText("");
+      setMessage(`✅ ပြန်ဖြည့်ပြီးပါပြီ - ${done.join("၊ ")}`);
+      await loadProducts();
+    }
+    if (failed.length) {
+      setMessage(`အချို့ မအောင်မြင်ပါ။ ပြန်ကြိုးစားပါ။${done.length ? ` အောင်မြင်ပြီး - ${done.join("၊ ")}` : ""}`);
+    }
+    setRestocking(false);
+  }
+
   const filtered = products.filter((p) =>
     `${p.name_my} ${p.sku || ""}`.toLowerCase().includes(search.toLowerCase())
   );
@@ -415,15 +717,192 @@ export default function AdminProductsPage() {
             အလေးချိန်နှင့် အရေအတွက် Stock နှစ်မျိုးလုံး စီမံနိုင်သည်။
           </p>
         </div>
-        <a href="/admin" className="rounded-lg border border-[#B99558] px-4 py-2 text-sm">
-          Admin Dashboard
-        </a>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={startVoiceRestock}
+            className={`rounded-full px-4 py-2 text-sm font-bold text-white shadow-sm ${listening ? "animate-pulse bg-red-600" : "bg-[#791E30]"}`}
+          >
+            🎙️ အသံနဲ့ ပြန်ဖြည့်ရန်
+          </button>
+          <a href="/admin" className="rounded-lg border border-[#B99558] px-4 py-2 text-sm">
+            Admin Dashboard
+          </a>
+        </div>
       </div>
 
       {message && (
         <div className="rounded-lg border border-[#B99558] bg-[#F7F1E8] p-3 text-sm">
           {message}
         </div>
+      )}
+
+      {restockOpen && (
+        <section
+          ref={restockPanelRef}
+          className="space-y-3 rounded-xl border border-[#B99558] bg-[#541522] p-4 text-white shadow-sm"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-bold text-[#E2C17D]">🎙️ အသံနဲ့ ပစ္စည်းပြန်ဖြည့်ရန်</h2>
+            <button
+              type="button"
+              onClick={() => { recognitionRef.current?.stop(); setListening(false); setRestockOpen(false); }}
+              className="rounded-full border border-white/40 px-3 py-1 text-xs"
+            >
+              ပိတ်ရန်
+            </button>
+          </div>
+          <p className="text-xs text-white/80">
+            ဥပမာ - “ဆန် ၂ ပြည်၊ ဆီ ၁ ပိဿာ” လို့ ပြောပါ။ အတည်ပြုပြီးမှသာ Stock ပြောင်းမည်။
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={startVoiceRestock}
+              className={`rounded-full px-4 py-2 text-sm font-bold ${listening ? "animate-pulse bg-red-600 text-white" : "bg-[#E2C17D] text-[#541522]"}`}
+            >
+              {listening ? "⏹ ရပ်ရန်" : "🎙️ ပြောရန်"}
+            </button>
+            {voiceText && <p className="min-w-0 flex-1 text-sm">🎙️ {voiceText}</p>}
+          </div>
+          <div className="flex gap-2">
+            <input
+              value={manualText}
+              onChange={(e) => setManualText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addProposals(parseRestockText(manualText));
+                  setManualText("");
+                }
+              }}
+              placeholder="သို့မဟုတ် စာရိုက်ပါ - ဆန် ၂ ပြည်"
+              className="min-w-0 flex-1 rounded-full border border-white/30 bg-white px-4 py-2 text-sm text-[#302326]"
+            />
+            <button
+              type="button"
+              onClick={() => { addProposals(parseRestockText(manualText)); setManualText(""); }}
+              className="shrink-0 rounded-full bg-[#E2C17D] px-4 py-2 text-sm font-bold text-[#541522]"
+            >
+              ထည့်ရန်
+            </button>
+          </div>
+
+          {proposals.map((proposal) => {
+            const product = products.find((p) => p.id === proposal.productId);
+            if (!product) return null;
+            const productVariants = variantsFor(product.id);
+            const variant = productVariants.find((v) => v.id === proposal.variantId);
+            const baseUnit = product.base_unit_label || product.unit_label;
+            const baseQty = proposalBaseQty(proposal);
+            const validQty = Number.isFinite(baseQty) && baseQty >= 0;
+            const newStock = validQty
+              ? proposal.mode === "add" ? Number(product.stock_qty || 0) + baseQty : baseQty
+              : NaN;
+            const update = (patch: Partial<RestockProposal>) =>
+              setProposals((old) => old.map((f) => f.key === proposal.key ? { ...f, ...patch } : f));
+            return (
+              <article key={proposal.key} className="space-y-2 rounded-xl bg-white p-3 text-[#302326]">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="truncate font-bold text-[#791E30]">{product.name_my}</h3>
+                    <p className="text-xs text-gray-600">
+                      လက်ကျန် {quantity(product.stock_qty)} {baseUnit}
+                      {proposal.unitNote ? ` · ပြောသောယူနစ် - ${proposal.unitNote}` : ""}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="ဖယ်ရန်"
+                    onClick={() => setProposals((old) => old.filter((f) => f.key !== proposal.key))}
+                    className="shrink-0 rounded-full border px-2 py-0.5 text-xs"
+                  >
+                    ✕
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    inputMode="decimal"
+                    value={proposal.qty}
+                    onChange={(e) => update({ qty: e.target.value })}
+                    placeholder="ပမာဏ"
+                    className="w-24 rounded-lg border p-2 text-sm"
+                  />
+                  {productVariants.length > 0 ? (
+                    <select
+                      value={proposal.variantId}
+                      onChange={(e) => update({ variantId: e.target.value })}
+                      className="min-w-0 flex-1 rounded-lg border p-2 text-sm"
+                      aria-label="Variant ရွေးရန်"
+                    >
+                      <option value="">{baseUnit} (အခြေခံယူနစ်)</option>
+                      {productVariants.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name_my} ({v.unit_label} = {quantity(v.conversion_qty)} {baseUnit})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="text-sm text-gray-600">{baseUnit}</span>
+                  )}
+                  <div className="flex overflow-hidden rounded-full border text-xs font-bold">
+                    <button
+                      type="button"
+                      onClick={() => update({ mode: "add" })}
+                      className={`px-3 py-2 ${proposal.mode === "add" ? "bg-[#791E30] text-white" : "bg-white"}`}
+                    >
+                      ထပ်ဖြည့်
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => update({ mode: "set" })}
+                      className={`px-3 py-2 ${proposal.mode === "set" ? "bg-[#791E30] text-white" : "bg-white"}`}
+                    >
+                      စုစုပေါင်းထား
+                    </button>
+                  </div>
+                </div>
+                <p className="text-sm font-semibold">
+                  {validQty ? (
+                    <>
+                      {proposal.mode === "add"
+                        ? `+${quantity(baseQty)} ${baseUnit} ဖြည့်မည်`
+                        : `စုစုပေါင်း ${quantity(baseQty)} ${baseUnit} ထားမည်`}
+                      {variant && Number(proposal.qty) > 0
+                        ? ` (${quantity(Number(proposal.qty))} ${variant.unit_label} × ${quantity(variant.conversion_qty)})`
+                        : ""}
+                      {" → လက်ကျန်အသစ် "}
+                      <span className="text-[#791E30]">{quantity(newStock)} {baseUnit}</span>
+                    </>
+                  ) : "ပမာဏ ဖြည့်ပါ"}
+                </p>
+              </article>
+            );
+          })}
+
+          {proposals.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={restocking}
+                onClick={() => void confirmRestock()}
+                className="rounded-full bg-[#E2C17D] px-5 py-2.5 text-sm font-bold text-[#541522] disabled:opacity-50"
+              >
+                {restocking ? "ပြန်ဖြည့်နေသည်..." : `✅ အတည်ပြု ပြန်ဖြည့်မည် (${proposals.length} မျိုး)`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setProposals([])}
+                className="rounded-full border border-white/40 px-4 py-2.5 text-sm"
+              >
+                အားလုံး ရှင်းရန်
+              </button>
+            </div>
+          )}
+        </section>
       )}
 
       <section className="rounded-xl border bg-white p-4 shadow-sm">
@@ -721,6 +1200,11 @@ export default function AdminProductsPage() {
                       <p className="mt-1 text-sm font-semibold">
                         လက်ကျန် Stock - {quantity(p.stock_qty)}{" "}
                         {p.base_unit_label || p.unit_label}
+                        {Number(p.stock_qty) <= LOW_STOCK && (
+                          <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-700">
+                            ⚠️ နည်းနေပြီ
+                          </span>
+                        )}
                       </p>
                       <p className="text-xs text-gray-500">
                         Variant {count} မျိုး
@@ -739,6 +1223,15 @@ export default function AdminProductsPage() {
                   </div>
 
                   <div className="mt-4 flex flex-wrap gap-2">
+                    {Number(p.stock_qty) <= LOW_STOCK && (
+                      <button
+                        type="button"
+                        onClick={() => openRestock(p)}
+                        className="rounded-lg bg-[#E2C17D] px-3 py-2 text-sm font-bold text-[#541522]"
+                      >
+                        🎙️ ပြန်ဖြည့်ရန်
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => editProduct(p)}

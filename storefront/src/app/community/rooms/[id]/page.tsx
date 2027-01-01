@@ -73,6 +73,25 @@ export default function ChatRoomPage() {
   const [pinnedMessage, setPinnedMessage] = useState<Message | null>(null);
   const [forwardLoading, setForwardLoading] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  // Phase 2: safety + groups (all tolerant until SQL runs)
+  const [blockedIds, setBlockedIds] = useState<string[]>([]);
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+  const [notice, setNotice] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const [disappearingHours, setDisappearingHours] = useState<number | null>(null);
+  const [groupAvatar, setGroupAvatar] = useState("");
+  const [myRole, setMyRole] = useState("");
+  const [groupMembers, setGroupMembers] = useState<{ user_id: string; role: string; name: string }[]>([]);
+  const [inviteQuery, setInviteQuery] = useState("");
+  const [inviteResults, setInviteResults] = useState<{ id: string; name: string }[]>([]);
+  const [reportTarget, setReportTarget] = useState<{ userId: string; messageId?: string } | null>(null);
+  const [reportReason, setReportReason] = useState("");
+  const [showReadReceipts, setShowReadReceipts] = useState(true);
+  const [hideOnline, setHideOnline] = useState(false);
+  const hideOnlineRef = useRef(false);
+  const sendTimesRef = useRef<number[]>([]);
+  const groupPhotoInputRef = useRef<HTMLInputElement>(null);
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const presenceChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
@@ -193,7 +212,23 @@ export default function ChatRoomPage() {
         setOtherLastReadAt(others.length ? others[others.length - 1] : null);
       }
     } catch {}
-    if (Date.now() - lastMarkReadRef.current > 1000) {
+    // Phase 2 privacy: read own settings tolerantly before marking read.
+    let receiptsOn = true;
+    try {
+      const { data: priv, error: privError } = await supabase
+        .from("profiles")
+        .select("show_read_receipts,show_last_seen")
+        .eq("id", auth.user.id)
+        .maybeSingle();
+      if (!privError && priv) {
+        receiptsOn = (priv as any).show_read_receipts !== false;
+        setShowReadReceipts(receiptsOn);
+        const hide = (priv as any).show_last_seen === false;
+        setHideOnline(hide);
+        hideOnlineRef.current = hide;
+      }
+    } catch {}
+    if (receiptsOn && Date.now() - lastMarkReadRef.current > 1000) {
       lastMarkReadRef.current = Date.now();
       try {
         await supabase
@@ -230,7 +265,13 @@ export default function ChatRoomPage() {
           profile?.username ||
           (profileError ? "တိုက်ရိုက်စကားပြော" : "အမည်မရှိ")
         );
-        if (profile?.avatar_path) {
+        let showPhoto = true;
+        try {
+          const { data: photoPriv, error: photoError } = await supabase
+            .from("profiles").select("show_profile_photo").eq("id", otherId).maybeSingle();
+          if (!photoError && photoPriv) showPhoto = (photoPriv as any).show_profile_photo !== false;
+        } catch {}
+        if (profile?.avatar_path && showPhoto) {
           const { data: avatarData } = await supabase.storage
             .from("py-community-media")
             .createSignedUrl(profile.avatar_path, 3600);
@@ -315,6 +356,54 @@ export default function ChatRoomPage() {
         .order("created_at", { ascending: false })
         .limit(1);
       if (!pinnedError) setPinnedMessage((pinnedRows?.[0] as Message) || null);
+    } catch {}
+
+    // Phase 2 tolerant loads: blocks, hides, room extras, member roles.
+    try {
+      const { data, error } = await supabase
+        .from("py_community_blocks").select("blocked_id").eq("blocker_id", auth.user.id);
+      if (!error && data) setBlockedIds(data.map((r: any) => r.blocked_id));
+    } catch {}
+    try {
+      const { data, error } = await supabase
+        .from("py_community_message_hides").select("message_id").eq("user_id", auth.user.id).limit(1000);
+      if (!error && data) setHiddenIds(data.map((r: any) => r.message_id));
+    } catch {}
+    try {
+      const { data, error } = await supabase
+        .from("py_community_rooms").select("announcement,avatar_path,disappearing_hours")
+        .eq("id", roomId).maybeSingle();
+      if (!error && data) {
+        setAnnouncement((data as any).announcement || "");
+        setDisappearingHours((data as any).disappearing_hours ?? null);
+        const ap = (data as any).avatar_path as string | null;
+        if (ap) {
+          if (ap.startsWith("http")) setGroupAvatar(ap);
+          else {
+            const { data: signed } = await supabase.storage.from("py-community-media").createSignedUrl(ap, 3600);
+            setGroupAvatar(signed?.signedUrl || "");
+          }
+        }
+      }
+    } catch {}
+    try {
+      const { data: roleRows, error: roleError } = await supabase
+        .from("py_community_members").select("user_id,role").eq("room_id", roomId);
+      if (!roleError && roleRows) {
+        const mine = roleRows.find((r: any) => r.user_id === auth.user!.id);
+        setMyRole(mine?.role || (roomData.created_by === auth.user.id ? "owner" : "member"));
+        if (roomData.room_type === "group") {
+          const ids = roleRows.map((r: any) => r.user_id);
+          const { data: profs } = await supabase.from("profiles")
+            .select("id,full_name,username").in("id", ids);
+          const nameById = new Map((profs || []).map((pr: any) => [pr.id, pr.full_name || pr.username || "အမည်မရှိ"]));
+          setGroupMembers(roleRows.map((r: any) => ({
+            user_id: r.user_id,
+            role: r.role || "member",
+            name: nameById.get(r.user_id) || senderNames[r.user_id] || "အမည်မရှိ",
+          })));
+        }
+      }
     } catch {}
 
     setLoading(false);
@@ -416,7 +505,7 @@ export default function ChatRoomPage() {
         const typing: string[] = [];
         Object.values(state).flat().forEach((entry: any) => {
           if (!entry?.user_id || entry.user_id === userId) return;
-          if (!online.includes(entry.user_id)) online.push(entry.user_id);
+          if (!entry.hide_online && !online.includes(entry.user_id)) online.push(entry.user_id);
           if (entry.typing && !typing.includes(entry.user_id)) typing.push(entry.user_id);
         });
         setOnlineUserIds(online);
@@ -424,7 +513,7 @@ export default function ChatRoomPage() {
       })
       .subscribe(async (status) => {
         if (status === "SUBSCRIBED") {
-          await channel.track({ user_id: userId, typing: false, online_at: new Date().toISOString() });
+          await channel.track({ user_id: userId, typing: false, hide_online: hideOnlineRef.current, online_at: new Date().toISOString() });
         }
       });
     return () => {
@@ -441,11 +530,11 @@ export default function ChatRoomPage() {
     const now = Date.now();
     if (now - lastTypingTrackRef.current > 1500) {
       lastTypingTrackRef.current = now;
-      void channel.track({ user_id: userId, typing: true, online_at: new Date().toISOString() }).catch(() => {});
+      void channel.track({ user_id: userId, typing: true, hide_online: hideOnlineRef.current, online_at: new Date().toISOString() }).catch(() => {});
     }
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     typingTimeoutRef.current = setTimeout(() => {
-      void channel.track({ user_id: userId, typing: false, online_at: new Date().toISOString() }).catch(() => {});
+      void channel.track({ user_id: userId, typing: false, hide_online: hideOnlineRef.current, online_at: new Date().toISOString() }).catch(() => {});
     }, 2500);
   }
 
@@ -461,11 +550,27 @@ export default function ChatRoomPage() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
 
+  function checkCanSend(): boolean {
+    if (room?.room_type === "direct" && partnerId && blockedIds.includes(partnerId)) {
+      setError("ဒီသူကို ပိတ်ဆို့ (Block) ထားသောကြောင့် စာပို့၍ မရပါ။");
+      return false;
+    }
+    const now = Date.now();
+    sendTimesRef.current = sendTimesRef.current.filter((t) => now - t < 15000);
+    if (sendTimesRef.current.length >= 10) {
+      setError("စာများ အရမ်းမြန်မြန် ပို့နေပါသည်။ ခဏစောင့်ပြီးမှ ထပ်ပို့ပါ။");
+      return false;
+    }
+    sendTimesRef.current.push(now);
+    return true;
+  }
+
   async function sendMessage(e: React.FormEvent) {
     e.preventDefault();
 
     const content = draft.trim();
     if (!content || !userId || sending) return;
+    if (!checkCanSend()) return;
 
     setSending(true);
     setError("");
@@ -510,6 +615,7 @@ export default function ChatRoomPage() {
 
   async function sendFile(file: File) {
     if (!file || !userId || uploading) return;
+    if (!checkCanSend()) return;
 
     if (file.size > 50 * 1024 * 1024) {
       setError("ဖိုင်အရွယ်အစား 50MB ထက် မကျော်ရပါ။");
@@ -761,6 +867,146 @@ export default function ChatRoomPage() {
     }
   }
 
+  async function toggleBlock(targetId: string) {
+    if (!targetId || !userId) return;
+    const isBlocked = blockedIds.includes(targetId);
+    try {
+      if (isBlocked) {
+        const { error } = await supabase.from("py_community_blocks")
+          .delete().eq("blocker_id", userId).eq("blocked_id", targetId);
+        if (error) throw error;
+        setBlockedIds((prev) => prev.filter((id) => id !== targetId));
+        setNotice("ပိတ်ဆို့မှု ဖြုတ်လိုက်ပါပြီ။");
+      } else {
+        if (!window.confirm("ဒီသူကို ပိတ်ဆို့ (Block) မှာ သေချာပါသလား။ သူ့စာများ မမြင်ရတော့ပါ။")) return;
+        const { error } = await supabase.from("py_community_blocks")
+          .insert({ blocker_id: userId, blocked_id: targetId });
+        if (error) throw error;
+        setBlockedIds((prev) => [...prev, targetId]);
+        setNotice("ပိတ်ဆို့ (Block) လိုက်ပါပြီ။");
+      }
+      setError("");
+    } catch {
+      setError("Block လုပ်မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+    }
+  }
+
+  async function submitReport() {
+    if (!reportTarget || !userId) return;
+    try {
+      const { error } = await supabase.from("py_community_reports").insert({
+        reporter_id: userId,
+        reported_user_id: reportTarget.userId || null,
+        room_id: roomId,
+        message_id: reportTarget.messageId || null,
+        reason: reportReason.trim() || "အကြောင်းရင်း မဖော်ပြထားပါ",
+      });
+      if (error) throw error;
+      setNotice("တိုင်ကြားချက် ပို့ပြီးပါပြီ။ စီမံခန့်ခွဲသူ စစ်ဆေးပါမည်။");
+      setError("");
+    } catch {
+      setError("တိုင်ကြားချက် ပို့မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+    }
+    setReportTarget(null);
+    setReportReason("");
+  }
+
+  async function deleteForMe(message: Message) {
+    setMenuMessageId("");
+    setHiddenIds((prev) => [...prev, message.id]);
+    try {
+      const { error } = await supabase.from("py_community_message_hides")
+        .insert({ user_id: userId, message_id: message.id });
+      if (error) throw error;
+    } catch {
+      setError("ကိုယ့်အတွက်သာ ဖျက်ခြင်းကို မသိမ်းနိုင်သေးပါ။ Database SQL run ပြီးမှ အမြဲတမ်း အလုပ်လုပ်ပါမည်။");
+    }
+  }
+
+  const isGroupAdmin = myRole === "owner" || myRole === "admin" || room?.created_by === userId;
+
+  async function updateRoomField(fields: Record<string, unknown>, okText: string) {
+    try {
+      const { error } = await supabase.from("py_community_rooms").update(fields).eq("id", roomId);
+      if (error) throw error;
+      setNotice(okText);
+      setError("");
+      await loadRoom();
+    } catch {
+      setError("သိမ်းမရသေးပါ။ Database SQL run ပြီးမှ / ခွင့်ပြုချက် ရှိမှ အလုပ်လုပ်ပါမည်။");
+    }
+  }
+
+  async function searchInvite() {
+    const q = inviteQuery.trim();
+    if (!q) return;
+    const [{ data: byName }, { data: byUsername }] = await Promise.all([
+      supabase.from("profiles").select("id,full_name,username").ilike("full_name", `%${q}%`).limit(10),
+      supabase.from("profiles").select("id,full_name,username").ilike("username", `%${q}%`).limit(10),
+    ]);
+    const memberIds = new Set(groupMembers.map((m) => m.user_id));
+    const merged = Array.from(new Map([...(byName || []), ...(byUsername || [])]
+      .map((pr: any) => [pr.id, pr])).values())
+      .filter((pr: any) => !memberIds.has(pr.id));
+    setInviteResults(merged.map((pr: any) => ({
+      id: pr.id, name: pr.full_name || pr.username || "အမည်မရှိ",
+    })));
+  }
+
+  async function inviteMember(targetId: string) {
+    try {
+      const { error } = await supabase.from("py_community_members")
+        .insert({ room_id: roomId, user_id: targetId, role: "member" });
+      if (error) throw error;
+      setNotice("အဖွဲ့ဝင် ထည့်ပြီးပါပြီ။");
+      setInviteResults([]);
+      setInviteQuery("");
+      await loadRoom();
+    } catch {
+      setError("အဖွဲ့ဝင် ထည့်မရပါ။ ခွင့်ပြုချက် (RLS) ကြောင့် ဖြစ်နိုင်ပါသည်။");
+    }
+  }
+
+  async function removeMember(targetId: string) {
+    if (!window.confirm("ဒီအဖွဲ့ဝင်ကို ဖယ်ရှားမှာ သေချာပါသလား။")) return;
+    try {
+      const { error } = await supabase.from("py_community_members")
+        .delete().eq("room_id", roomId).eq("user_id", targetId);
+      if (error) throw error;
+      setNotice("အဖွဲ့ဝင် ဖယ်ရှားပြီးပါပြီ။");
+      await loadRoom();
+    } catch {
+      setError("အဖွဲ့ဝင် ဖယ်ရှားမရပါ။ ခွင့်ပြုချက် (RLS) ကြောင့် ဖြစ်နိုင်ပါသည်။");
+    }
+  }
+
+  async function setMemberRole(targetId: string, role: string) {
+    try {
+      const { error } = await supabase.from("py_community_members")
+        .update({ role }).eq("room_id", roomId).eq("user_id", targetId);
+      if (error) throw error;
+      setNotice(role === "admin" ? "Admin ခန့်ပြီးပါပြီ။" : "Admin ဖြုတ်ပြီးပါပြီ။");
+      await loadRoom();
+    } catch {
+      setError("Role ပြောင်းမရပါ။ ခွင့်ပြုချက် (RLS) ကြောင့် ဖြစ်နိုင်ပါသည်။");
+    }
+  }
+
+  async function uploadGroupPhoto(file: File) {
+    try {
+      const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+      const path = `rooms/${roomId}/avatar-${crypto.randomUUID()}.${ext}`;
+      const { error: upError } = await supabase.storage.from("py-community-media")
+        .upload(path, file, { contentType: file.type, upsert: false });
+      if (upError) throw upError;
+      const { data: signed } = await supabase.storage.from("py-community-media")
+        .createSignedUrl(path, 60 * 60 * 24 * 365);
+      await updateRoomField({ avatar_path: signed?.signedUrl || path }, "Group ဓာတ်ပုံ ပြောင်းပြီးပါပြီ။");
+    } catch {
+      setError("Group ဓာတ်ပုံ တင်မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+    }
+  }
+
   async function toggleMessageFlag(message: Message, field: "is_pinned" | "is_starred") {
     const next = !message[field];
     setMenuMessageId("");
@@ -939,6 +1185,16 @@ export default function ChatRoomPage() {
     });
   }
 
+  const visibleMessages = messages.filter((message) => {
+    if (hiddenIds.includes(message.id)) return false;
+    if (message.sender_id !== userId && blockedIds.includes(message.sender_id)) return false;
+    if (disappearingHours && disappearingHours > 0) {
+      const cutoff = Date.now() - disappearingHours * 3600 * 1000;
+      if (new Date(message.created_at).getTime() < cutoff) return false;
+    }
+    return true;
+  });
+
   if (loading) {
     return (
       <OwlLoader className="min-h-screen bg-[#fffaf5]" />
@@ -971,7 +1227,9 @@ export default function ChatRoomPage() {
         <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#e2c17d] bg-white/15 text-xl text-[#e2c17d]">
           {room.room_type === "direct" && headerAvatar
             ? <img src={headerAvatar} alt={headerName} className="h-full w-full object-cover" />
-            : room.room_type === "group" ? "👥" : "🦉"}
+            : room.room_type === "group" && groupAvatar
+              ? <img src={groupAvatar} alt={room.title || "Group"} className="h-full w-full object-cover" />
+              : room.room_type === "group" ? "👥" : "🦉"}
         </div>
 
         <div className="min-w-0 flex-1">
@@ -990,6 +1248,7 @@ export default function ChatRoomPage() {
         </div>
         <button type="button" onClick={() => setSearchOpen((open) => !open)} aria-label="စာရှာရန်" className="rounded-lg border border-white/30 px-3 py-2">🔍</button>
         <button type="button" onClick={() => void toggleRoomMute()} aria-label={roomMuted ? "အသံပြန်ဖွင့်ရန်" : "အသံပိတ်ရန်"} title={roomMuted ? "အသံပိတ်ထားသည်" : "အသံပိတ်ရန်"} className="rounded-lg border border-white/30 px-3 py-2">{roomMuted ? "🔕" : "🔔"}</button>
+        <button type="button" onClick={() => setSettingsOpen((open) => !open)} aria-label="Chat ဆက်တင်" className="rounded-lg border border-white/30 px-3 py-2">⚙️</button>
         {userId && room.room_type === "direct" && (
           <CallPanel
             roomId={roomId}
@@ -999,6 +1258,108 @@ export default function ChatRoomPage() {
           />
         )}
       </header>
+
+      {announcement && (
+        <div className="border-b border-[#eadcc8] bg-[#fff5e8] px-3 py-2 text-xs text-[#791e30]">
+          <span className="mx-auto block max-w-2xl">📢 <b>ကြေညာချက်:</b> {announcement}</span>
+        </div>
+      )}
+
+      {settingsOpen && (
+        <div className="border-b border-[#eadcc8] bg-white px-3 py-3">
+          <div className="mx-auto max-w-2xl space-y-3 text-sm">
+            <p className="font-bold text-[#791e30]">⚙️ Chat ဆက်တင်</p>
+            {room.room_type === "direct" && partnerId && (
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => void toggleBlock(partnerId)} className="rounded-lg bg-red-50 px-3 py-2 font-bold text-red-700">
+                  {blockedIds.includes(partnerId) ? "🚫 ပိတ်ဆို့မှု ဖြုတ်ရန်" : "🚫 ပိတ်ဆို့ရန် (Block)"}
+                </button>
+                <button type="button" onClick={() => setReportTarget({ userId: partnerId })} className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]">
+                  ⚠️ တိုင်ကြားရန်
+                </button>
+              </div>
+            )}
+            {room.room_type === "group" && (
+              <>
+                <div>
+                  <p className="mb-1 font-bold text-[#791e30]">👥 အဖွဲ့ဝင်များ ({groupMembers.length})</p>
+                  {groupMembers.map((member) => (
+                    <div key={member.user_id} className="flex items-center gap-2 border-b border-[#f1e8dd] py-1.5 last:border-0">
+                      <span className="min-w-0 flex-1 truncate">
+                        {member.name}
+                        <span className="ml-1 text-xs text-stone-400">
+                          {member.role === "owner" ? "(ပိုင်ရှင်)" : member.role === "admin" ? "(Admin)" : ""}
+                        </span>
+                      </span>
+                      {myRole === "owner" && member.role !== "owner" && member.user_id !== userId && (
+                        <button type="button" onClick={() => void setMemberRole(member.user_id, member.role === "admin" ? "member" : "admin")} className="rounded-lg bg-[#fff5e8] px-2 py-1 text-xs font-bold text-[#791e30]">
+                          {member.role === "admin" ? "Admin ဖြုတ်" : "Admin ခန့်"}
+                        </button>
+                      )}
+                      {isGroupAdmin && member.role !== "owner" && member.user_id !== userId && (
+                        <button type="button" onClick={() => void removeMember(member.user_id)} className="rounded-lg bg-red-50 px-2 py-1 text-xs font-bold text-red-700">ဖယ်ရှား</button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {isGroupAdmin && (
+                  <>
+                    <div className="flex gap-2">
+                      <input value={inviteQuery} onChange={(e) => setInviteQuery(e.target.value)} placeholder="ဖိတ်ခေါ်မည့်သူ အမည်/Username ရှာပါ" className="min-w-0 flex-1 rounded-xl border border-[#eadcc8] bg-[#fffaf5] px-3 py-2 outline-none" />
+                      <button type="button" onClick={() => void searchInvite()} className="rounded-xl bg-[#791e30] px-3 py-2 font-bold text-white">ရှာရန်</button>
+                    </div>
+                    {inviteResults.map((result) => (
+                      <div key={result.id} className="flex items-center gap-2">
+                        <span className="flex-1 truncate">{result.name}</span>
+                        <button type="button" onClick={() => void inviteMember(result.id)} className="rounded-lg bg-[#fff5e8] px-3 py-1 font-bold text-[#791e30]">ထည့်ရန်</button>
+                      </div>
+                    ))}
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]" onClick={() => {
+                        const name = window.prompt("Group အမည်အသစ်", room.title || "");
+                        if (name?.trim()) void updateRoomField({ title: name.trim() }, "Group အမည် ပြောင်းပြီးပါပြီ။");
+                      }}>✏️ အမည်ပြောင်းရန်</button>
+                      <button type="button" className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]" onClick={() => groupPhotoInputRef.current?.click()}>🖼️ ဓာတ်ပုံပြောင်းရန်</button>
+                      <input ref={groupPhotoInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.currentTarget.value = "";
+                        if (file) void uploadGroupPhoto(file);
+                      }} />
+                      <button type="button" className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]" onClick={() => {
+                        const text = window.prompt("ကြေညာချက် (ဖျက်ရန် အလွတ်ထားပါ)", announcement);
+                        if (text !== null) void updateRoomField({ announcement: text.trim() || null }, "ကြေညာချက် သိမ်းပြီးပါပြီ။");
+                      }}>📢 ကြေညာချက်</button>
+                      <button type="button" className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]" onClick={() => {
+                        void navigator.clipboard?.writeText(roomId).catch(() => {});
+                        setNotice("ဖိတ်ခေါ်ကုဒ် ကူးပြီးပါပြီ။ Community ဆက်တင်မှ ကုဒ်ထည့်ပြီး ဝင်နိုင်ပါသည်။");
+                      }}>🔗 ဖိတ်ခေါ်ကုဒ် ကူးရန်</button>
+                    </div>
+                  </>
+                )}
+              </>
+            )}
+            {(room.room_type === "direct" || isGroupAdmin) && (
+              <label className="flex items-center gap-2">
+                <span className="flex-1">⏳ ပျောက်ကွယ်စာ (Disappearing)</span>
+                <select
+                  value={disappearingHours ?? 0}
+                  onChange={(e) => {
+                    const value = Number(e.target.value);
+                    setDisappearingHours(value || null);
+                    void updateRoomField({ disappearing_hours: value || null }, "ပျောက်ကွယ်စာ ဆက်တင် သိမ်းပြီးပါပြီ။");
+                  }}
+                  className="rounded-xl border border-[#eadcc8] bg-[#fffaf5] px-3 py-2"
+                >
+                  <option value={0}>ပိတ်ထားသည်</option>
+                  <option value={24}>၂၄ နာရီ</option>
+                  <option value={168}>၇ ရက်</option>
+                </select>
+              </label>
+            )}
+            <p className="text-xs text-stone-400">ပျောက်ကွယ်စာသည် ဒီဖုန်းတွင် ပြသမှုကိုသာ ဖျောက်ထားခြင်းဖြစ်ပြီး Server မှ အပြီးတိုင် ဖျက်ခြင်း မဟုတ်သေးပါ။</p>
+          </div>
+        </div>
+      )}
 
       {searchOpen && (
         <div className="border-b border-[#eadcc8] bg-white px-3 py-2">
@@ -1012,7 +1373,7 @@ export default function ChatRoomPage() {
             />
             {searchQuery.trim() && (() => {
               const keyword = searchQuery.trim().toLowerCase();
-              const matches = messages.filter((message) =>
+              const matches = visibleMessages.filter((message) =>
                 !message.is_deleted &&
                 `${message.content || ""} ${message.media_name || ""}`.toLowerCase().includes(keyword)
               );
@@ -1052,6 +1413,11 @@ export default function ChatRoomPage() {
             {error}
           </div>
         )}
+        {notice && (
+          <div className="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800">
+            {notice}
+          </div>
+        )}
 
         {hasOlder && messages.length > 0 && (
           <div className="text-center">
@@ -1066,7 +1432,7 @@ export default function ChatRoomPage() {
           </div>
         )}
 
-        {messages.length === 0 && (
+        {visibleMessages.length === 0 && (
           <div className="py-16 text-center">
             <div className="text-4xl">🦉</div>
             <p className="mt-3 font-bold text-[#791e30]">
@@ -1075,9 +1441,9 @@ export default function ChatRoomPage() {
           </div>
         )}
 
-        {messages.map((message, index) => {
+        {visibleMessages.map((message, index) => {
           const mine = message.sender_id === userId;
-          const previous = messages[index - 1];
+          const previous = visibleMessages[index - 1];
           const showDateSeparator =
             !previous ||
             new Date(previous.created_at).toDateString() !==
@@ -1321,6 +1687,14 @@ export default function ChatRoomPage() {
                         </button>
                       </>
                     )}
+                    <button type="button" onClick={() => void deleteForMe(message)} className="rounded-lg bg-white px-3 py-2 font-bold">
+                      🗑 ကိုယ့်အတွက်သာ ဖျက်ရန်
+                    </button>
+                    {!mine && (
+                      <button type="button" onClick={() => { setMenuMessageId(""); setReportTarget({ userId: message.sender_id, messageId: message.id }); }} className="rounded-lg bg-red-50 px-3 py-2 font-bold text-red-700">
+                        ⚠️ တိုင်ကြားရန်
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setMenuMessageId("")}
@@ -1369,6 +1743,26 @@ export default function ChatRoomPage() {
                   <span className="truncate">{target.title || (target.room_type === "group" ? "Group Chat" : "တိုက်ရိုက်စကားပြော")}</span>
                 </button>
               ))}
+          </div>
+        </div>
+      )}
+
+      {reportTarget && (
+        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={() => setReportTarget(null)}>
+          <div className="w-full max-w-md rounded-2xl bg-white p-4" onClick={(e) => e.stopPropagation()}>
+            <h2 className="mb-2 font-bold text-[#791e30]">⚠️ တိုင်ကြားရန်</h2>
+            <textarea
+              autoFocus
+              value={reportReason}
+              onChange={(e) => setReportReason(e.target.value)}
+              placeholder="အကြောင်းရင်း ရေးပါ (ဥပမာ - Spam၊ ရိုင်းစိုင်းသောစာ)"
+              rows={3}
+              className="w-full rounded-xl border border-[#eadcc8] bg-[#fffaf5] px-3 py-2 text-sm outline-none"
+            />
+            <div className="mt-3 flex gap-2">
+              <button type="button" onClick={() => void submitReport()} className="flex-1 rounded-xl bg-[#791e30] px-4 py-3 font-bold text-white">တိုင်ကြားချက် ပို့မည်</button>
+              <button type="button" onClick={() => setReportTarget(null)} className="rounded-xl bg-stone-100 px-4 py-3 font-bold">ပယ်ဖျက်</button>
+            </div>
           </div>
         </div>
       )}

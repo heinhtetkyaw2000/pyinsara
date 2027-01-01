@@ -50,7 +50,7 @@ export default function ChannelInvitePage() {
           ? "ဖိတ်ခေါ်လင့်ခ် သက်တမ်းကုန်သွားပါပြီ။"
           : error.message.includes("usage")
           ? "ဒီဖိတ်ခေါ်လင့်ခ် အသုံးပြုခွင့် ပြည့်သွားပါပြီ။"
-          : `Channel ထဲဝင်မရပါ။ ${error.message}`
+          : `ချန်နယ် ထဲဝင်မရပါ။ ${error.message}`
       );
       setBusy(false);
       return;
@@ -60,7 +60,7 @@ export default function ChannelInvitePage() {
     const channelId = result?.channel_id;
 
     if (!channelId) {
-      setMessage("Channel အချက်အလက် ပြန်မရရှိပါ။ ထပ်မံကြိုးစားပါ။");
+      setMessage("ချန်နယ် အချက်အလက် ပြန်မရရှိပါ။ ထပ်မံကြိုးစားပါ။");
       setBusy(false);
       return;
     }
@@ -73,17 +73,17 @@ export default function ChannelInvitePage() {
       <section className="w-full max-w-md rounded-3xl border border-[#e2c17d] bg-white p-6 text-center shadow-sm">
         <div className="text-5xl">🦉</div>
         <h1 className="mt-4 text-xl font-black text-[#791e30]">
-          Pyinsara Channel ဖိတ်ခေါ်မှု
+          Pyinsara ချန်နယ် ဖိတ်ခေါ်မှု
         </h1>
         <p className="mt-2 text-sm text-[#77665c]">
-          သင့်ကို Private Channel ထဲသို့ ဖိတ်ခေါ်ထားပါတယ်။
+          သင့်ကို သီးသန့် ချန်နယ် ထဲသို့ ဖိတ်ခေါ်ထားပါတယ်။
         </p>
 
         {checking ? (
           <p className="mt-6 text-sm text-[#927f70]">စစ်ဆေးနေသည်...</p>
         ) : !signedIn ? (
           <div className="mt-6 rounded-xl bg-[#fffaf5] p-4 text-sm text-[#791e30]">
-            Channel ထဲဝင်ရန် အကောင့် Login ဝင်ထားဖို့ လိုအပ်ပါတယ်။
+            ချန်နယ် ထဲဝင်ရန် အကောင့် Login ဝင်ထားဖို့ လိုအပ်ပါတယ်။
             <p className="mt-2 text-xs text-[#927f70]">
               Login ဝင်ပြီးနောက် ဒီဖိတ်ခေါ်လင့်ခ်ကို ပြန်ဖွင့်ပါ။
             </p>
@@ -101,7 +101,7 @@ export default function ChannelInvitePage() {
             onClick={() => void joinChannel()}
             className="mt-6 w-full rounded-xl bg-[#791e30] px-5 py-3 font-bold text-[#f1d493] disabled:opacity-50"
           >
-            {busy ? "ဝင်နေသည်..." : "Channel ထဲဝင်မည်"}
+            {busy ? "ဝင်နေသည်..." : "ချန်နယ် ထဲဝင်မည်"}
           </button>
         )}
 
@@ -115,7 +115,7 @@ export default function ChannelInvitePage() {
           href="/community"
           className="mt-6 inline-block text-sm font-semibold text-[#927f70]"
         >
-          Community သို့ပြန်မည်
+          ဆက်သွယ်ရေး သို့ပြန်မည်
         </Link>
       </section>
     </main>

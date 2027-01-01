@@ -172,6 +172,7 @@ export default function AdminDashboardPage() {
     ["အမြတ်နှင့် အသုံးစရိတ်", "/admin/finance", "📊"],
     ["သစ္စာဓမ္မ", "/admin/dhamma", "📚"],
     ["ငွေပေးချေမှု ဆက်တင်", "/admin/payment-settings", "💰"],
+    ["Community တိုင်ကြားချက်များ", "/admin/community", "🛡️"],
   ];
 
   return (

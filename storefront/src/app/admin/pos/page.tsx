@@ -3,6 +3,7 @@
 import OwlLoader from "@/components/owl-loader";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { QRCodeSVG } from "qrcode.react";
 
 type Product = {
   id: string; name_my: string; sku: string | null; barcode?: string | null;
@@ -18,7 +19,7 @@ type Variant = {
 type CartLine = { key: string; productId: string; variantId: string | null; quantity: number };
 type ReceiptItem = { name: string; variant: string; quantity: number; unit: string; price: number; lineTotal: number };
 type Receipt = {
-  orderNumber: string; date: string; customer: string; phone: string;
+  orderNumber: string; orderId?: string; date: string; customer: string; phone: string;
   items: ReceiptItem[]; subtotal: number; discount: number; total: number;
   paymentLabel: string; tendered: number; change: number; due: number; reference: string;
 };
@@ -365,7 +366,7 @@ export default function AdminPOSPage() {
     return lines.join("\n");
   }
 
-  async function executeSale(sale: QueuedSale): Promise<string> {
+  async function executeSale(sale: QueuedSale): Promise<{ orderId: string; orderNumber: string }> {
     let { data, error } = await supabase.rpc("pyinsara_pos_create_sale", sale.params);
     if (error && (sale.params.p_payment_method === "split" || sale.params.p_payment_method === "credit")) {
       // Live RPC may reject unknown payment methods; details stay in delivery_address note.
@@ -387,7 +388,7 @@ export default function AdminPOSPage() {
     }).eq("id", orderId);
     const { data: order } = await supabase.from("orders")
       .select("order_number").eq("id", orderId).maybeSingle();
-    return (order as { order_number?: string } | null)?.order_number || orderId;
+    return { orderId, orderNumber: (order as { order_number?: string } | null)?.order_number || orderId };
   }
 
   async function completeSale() {
@@ -424,8 +425,8 @@ export default function AdminPOSPage() {
     };
     setSaving(true); setMessage(""); setNotice("");
     try {
-      const orderNumber = await executeSale(sale);
-      setReceipt({ ...sale.receipt, orderNumber });
+      const { orderId, orderNumber } = await executeSale(sale);
+      setReceipt({ ...sale.receipt, orderId, orderNumber });
       setNotice("အရောင်းအောင်မြင်ပါပြီ။");
       resetAfterSale();
       await loadProducts(); await loadExtras();
@@ -649,7 +650,7 @@ export default function AdminPOSPage() {
 
   return (
     <main className="mx-auto w-full min-w-0 max-w-7xl space-y-4 overflow-x-clip p-3 pb-24 text-[#302326] lg:pb-4">
-      <style>{`@media print { body * { visibility: hidden !important; } #pos-print-area, #pos-print-area * { visibility: visible !important; } #pos-print-area { position: absolute; left: 0; top: 0; width: 72mm; padding: 2mm; font-size: 12px; color: #000; background: #fff; } }`}</style>
+      <style>{`@media print { body * { visibility: hidden !important; } #pos-print-area, #pos-print-area * { visibility: visible !important; } #pos-print-area svg { width: 96px; height: 96px; } #pos-print-area { position: absolute; left: 0; top: 0; width: 72mm; padding: 2mm; font-size: 12px; color: #000; background: #fff; } }`}</style>
 
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
@@ -742,6 +743,12 @@ export default function AdminPOSPage() {
               {receipt.change > 0 && <div className="flex min-w-0 justify-between gap-2"><span>ပြန်အမ်းငွေ</span><span className="min-w-0 break-all text-right">{money(receipt.change)}</span></div>}
               {receipt.due > 0 && <div className="flex min-w-0 justify-between gap-2 font-bold text-red-700"><span>အကြွေးကျန်</span><span className="min-w-0 break-all text-right">{money(receipt.due)}</span></div>}
             </div>
+            {receipt.orderId && (
+              <div className="flex flex-col items-center gap-1 pt-2">
+                <QRCodeSVG value={`https://pyinsara.vercel.app/orders/${receipt.orderId}`} size={96} level="M" />
+                <p className="text-center text-xs">အမှာစာ QR</p>
+              </div>
+            )}
             <p className="pt-1 text-center">ကျေးဇူးတင်ပါသည်။</p>
           </div>
           <div className="flex flex-wrap justify-center gap-2 print:hidden">

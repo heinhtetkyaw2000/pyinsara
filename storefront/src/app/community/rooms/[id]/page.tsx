@@ -1426,7 +1426,7 @@ export default function ChatRoomPage() {
   }
 
   return (
-    <main className="py-community flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden bg-[#fffaf5] text-[#302326]">
+    <main className="py-community fixed inset-0 flex flex-col overflow-hidden bg-[#fffaf5] text-[#302326]">
       <header className="sticky top-0 z-20 flex min-h-14 items-center gap-1.5 bg-[#791e30] px-2 py-2 text-white shadow">
         <Link
           href="/community"
@@ -1435,15 +1435,16 @@ export default function ChatRoomPage() {
           ←
         </Link>
 
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#e2c17d] bg-white/15 text-lg text-[#e2c17d]">
+        <button type="button" onClick={() => setSettingsOpen((open) => !open)} aria-label="Chat ဆက်တင်" className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#e2c17d] bg-white/15 text-lg text-[#e2c17d]">
           {room.room_type === "direct" && headerAvatar
             ? <img src={headerAvatar} alt={headerName} className="h-full w-full object-cover" />
             : room.room_type === "group" && groupAvatar
               ? <img src={groupAvatar} alt={room.title || "Group"} className="h-full w-full object-cover" />
               : room.room_type === "group" ? "👥" : "🦉"}
-        </div>
+        </span>
 
-        <div className="min-w-0 flex-1">
+        <span className="min-w-0 flex-1">
           <h1 className="truncate text-sm font-bold leading-tight">
             {room.room_type === "direct"
               ? headerName || "တိုက်ရိုက်စကားပြော"
@@ -1456,10 +1457,8 @@ export default function ChatRoomPage() {
                 ? "🟢 လိုင်းပေါ်ရှိသည်"
                 : room.room_type === "group" ? "အုပ်စုစကားပြော" : "သီးသန့်စကားပြော"}
           </p>
-        </div>
-        <button type="button" onClick={() => setSearchOpen((open) => !open)} aria-label="စာရှာရန်" className="shrink-0 rounded-lg border border-white/30 px-1.5 py-1.5 text-sm">🔍</button>
-        <button type="button" onClick={() => void toggleRoomMute()} aria-label={roomMuted ? "အသံပြန်ဖွင့်ရန်" : "အသံပိတ်ရန်"} title={roomMuted ? "အသံပိတ်ထားသည်" : "အသံပိတ်ရန်"} className="shrink-0 rounded-lg border border-white/30 px-1.5 py-1.5 text-sm">{roomMuted ? "🔕" : "🔔"}</button>
-        <button type="button" onClick={() => setSettingsOpen((open) => !open)} aria-label="Chat ဆက်တင်" className="shrink-0 rounded-lg border border-white/30 px-1.5 py-1.5 text-sm">⚙️</button>
+        </span>
+        </button>
         {userId && room.room_type === "direct" && (
           <CallPanel
             roomId={roomId}
@@ -1480,6 +1479,10 @@ export default function ChatRoomPage() {
         <div className="border-b border-[#eadcc8] bg-white px-3 py-3">
           <div className="mx-auto max-w-2xl space-y-3 text-sm">
             <p className="font-bold text-[#791e30]">⚙️ Chat ဆက်တင်</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => setSearchOpen((open) => !open)} className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]">🔍 ရှာဖွေရန်</button>
+              <button type="button" onClick={() => void toggleRoomMute()} className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]">{roomMuted ? "🔔 အသံပြန်ဖွင့်ရန်" : "🔕 အသံပိတ်ရန်"}</button>
+            </div>
             {room.room_type === "direct" && partnerId && (
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => void toggleBlock(partnerId)} className="rounded-lg bg-red-50 px-3 py-2 font-bold text-red-700">

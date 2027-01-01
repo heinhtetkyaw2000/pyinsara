@@ -61,17 +61,17 @@ export default function AdminLayout({
   }
 
   return (
-    <div className="min-h-screen bg-[#f7f1e8]">
-      <header className="border-b border-[#b99558]/40 bg-[#541522] px-4 py-4 text-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between">
-          <Link href="/admin" className="font-extrabold text-lg">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#f7f1e8]">
+      <header className="max-w-full overflow-x-clip border-b border-[#b99558]/40 bg-[#541522] px-3 py-3 text-white sm:px-4 sm:py-4">
+        <div className="mx-auto flex w-full min-w-0 max-w-7xl items-center justify-between gap-2">
+          <Link href="/admin" className="min-w-0 truncate whitespace-nowrap font-extrabold text-base sm:text-lg">
             ပဉ္စရာ <span className="text-[#e2c17d]">ADMIN</span>
           </Link>
-          <div className="flex items-center gap-2">
-            <Link href="/admin/settings" className="rounded-lg border border-[#e2c17d] px-3 py-2 text-sm font-bold text-[#e2c17d]">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <Link href="/admin/settings" className="whitespace-nowrap rounded-lg border border-[#e2c17d] px-2 py-1.5 text-xs font-bold text-[#e2c17d] sm:px-3 sm:py-2 sm:text-sm">
               ဆက်တင်
             </Link>
-            <Link href="/" className="rounded-lg bg-[#e2c17d] px-3 py-2 text-sm font-bold text-[#541522]">
+            <Link href="/" className="whitespace-nowrap rounded-lg bg-[#e2c17d] px-2 py-1.5 text-xs font-bold text-[#541522] sm:px-3 sm:py-2 sm:text-sm">
               ပင်မသို့
             </Link>
           </div>

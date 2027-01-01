@@ -28,9 +28,12 @@ type Message = {
 };
 
 type ForwardRoom = { id: string; room_type: string; title: string | null };
-// Phase 3: owl stickers (public/owls/*.webp). Sent as message_type
-// "sticker" with content = the public path; no media_path, so the signed
-// URL flow for uploads is untouched. Old clients show the raw path text.
+// Phase 3: owl stickers (public/owls/*.webp). The live DB rejects
+// message_type "sticker", so stickers are sent as message_type "text"
+// with a [[sticker:/owls/xxx.webp]] marker in content (validated against
+// STICKERS below) and rendered as a large image. Legacy message_type
+// "sticker" rows still render too. No media_path, so the signed URL flow
+// for uploads is untouched.
 const STICKERS = [
   { src: "/owls/love.webp", label: "ချစ်တယ်" },
   { src: "/owls/funny.webp", label: "ရယ်စရာ" },
@@ -45,14 +48,38 @@ function stickerLabel(content: string | null): string {
 }
 
 function isStickerPath(content: string | null): content is string {
-  return !!content && /^\/owls\/[a-z]+\.webp$/.test(content);
+  return !!content && STICKERS.some((sticker) => sticker.src === content);
+}
+
+// Marker sent inside a text message, e.g. [[sticker:/owls/love.webp]].
+function stickerMarker(src: string): string {
+  return `[[sticker:${src}]]`;
+}
+
+function parseStickerMarker(content: string | null): string | null {
+  if (!content) return null;
+  const match = content.trim().match(/^\[\[sticker:(\/owls\/[a-z]+\.webp)\]\]$/);
+  return match && isStickerPath(match[1]) ? match[1] : null;
+}
+
+// Sticker image path for a message, from either the new text marker or
+// legacy message_type "sticker" rows.
+function stickerSrcOf(message: Message): string | null {
+  if (message.message_type === "sticker") {
+    return isStickerPath(message.content) ? message.content : null;
+  }
+  if (message.message_type === "text") return parseStickerMarker(message.content);
+  return null;
 }
 
 // Plain-text rendering of a message for export / search / previews.
 function messageText(message: Message): string {
   if (message.is_deleted) return "ဤမက်ဆေ့ကို ဖျက်လိုက်သည်";
   switch (message.message_type) {
-    case "text": return message.content || "";
+    case "text": {
+      const sticker = parseStickerMarker(message.content);
+      return sticker ? `🦉 [Sticker: ${stickerLabel(sticker)}]` : message.content || "";
+    }
     case "sticker": return `🦉 [Sticker: ${stickerLabel(message.content)}]`;
     case "image": return `[ဓာတ်ပုံ${message.media_name ? `: ${message.media_name}` : ""}]`;
     case "video": return `[ဗီဒီယို${message.media_name ? `: ${message.media_name}` : ""}]`;
@@ -686,33 +713,21 @@ export default function ChatRoomPage() {
     if (!checkCanSend()) return;
     setSending(true);
     setError("");
+    // Live DB rejects message_type "sticker": send as text with a marker
+    // that stickerSrcOf() renders back as a large sticker image.
     const { error: sendError } = await supabase
       .from("py_community_messages")
       .insert({
         room_id: roomId,
         sender_id: userId,
-        message_type: "sticker",
-        content: sticker.src,
+        message_type: "text",
+        content: stickerMarker(sticker.src),
         reply_to: replyTo?.id || null,
       });
     if (sendError) {
-      // Live message_type check constraint may not know "sticker" yet:
-      // fall back to a plain text owl so the message still gets through.
-      const { error: fallbackError } = await supabase
-        .from("py_community_messages")
-        .insert({
-          room_id: roomId,
-          sender_id: userId,
-          message_type: "text",
-          content: `🦉 ${sticker.label}`,
-          reply_to: replyTo?.id || null,
-        });
-      if (fallbackError) {
-        setError("Sticker ပို့မရပါ။ " + fallbackError.message);
-        setSending(false);
-        return;
-      }
-      setNotice("Sticker အမျိုးအစား မရသေးသဖြင့် စာသားအဖြစ် ပို့လိုက်ပါသည်။");
+      setError("Sticker ပို့မရပါ။ " + sendError.message);
+      setSending(false);
+      return;
     }
     setEmojiOpen(false);
     setReplyTo(null);
@@ -1016,8 +1031,9 @@ export default function ChatRoomPage() {
   }
 
   async function copyMessage(message: Message) {
-    const text = message.message_type === "sticker"
-      ? `🦉 ${stickerLabel(message.content)}`
+    const stickerSrc = stickerSrcOf(message);
+    const text = stickerSrc
+      ? `🦉 ${stickerLabel(stickerSrc)}`
       : message.content || "";
     if (!text) return;
     try {
@@ -1270,11 +1286,13 @@ export default function ChatRoomPage() {
 
   async function forwardTo(targetRoomId: string) {
     if (!forwardMessage || !userId) return;
+    const forwardSticker = stickerSrcOf(forwardMessage);
     const { error } = await supabase.from("py_community_messages").insert({
       room_id: targetRoomId,
       sender_id: userId,
-      message_type: forwardMessage.message_type,
-      content: forwardMessage.content,
+      // Legacy "sticker" type is rejected by live DB: forward as marker.
+      message_type: forwardSticker ? "text" : forwardMessage.message_type,
+      content: forwardSticker ? stickerMarker(forwardSticker) : forwardMessage.content,
       media_path: forwardMessage.media_path,
       media_name: forwardMessage.media_name,
       media_mime: forwardMessage.media_mime,
@@ -1397,16 +1415,16 @@ export default function ChatRoomPage() {
   }
 
   return (
-    <main className="py-community flex min-h-screen flex-col bg-[#fffaf5] text-[#302326]">
-      <header className="sticky top-0 z-20 flex items-center gap-2 bg-[#791e30] px-3 py-3 text-white shadow">
+    <main className="py-community flex min-h-screen flex-col overflow-x-hidden bg-[#fffaf5] text-[#302326]">
+      <header className="sticky top-0 z-20 flex min-h-14 items-center gap-1.5 bg-[#791e30] px-2 py-2 text-white shadow">
         <Link
           href="/community"
-          className="rounded-lg border border-white/30 px-3 py-2"
+          className="shrink-0 rounded-lg border border-white/30 px-2 py-1.5 text-sm"
         >
           ←
         </Link>
 
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#e2c17d] bg-white/15 text-xl text-[#e2c17d]">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#e2c17d] bg-white/15 text-lg text-[#e2c17d]">
           {room.room_type === "direct" && headerAvatar
             ? <img src={headerAvatar} alt={headerName} className="h-full w-full object-cover" />
             : room.room_type === "group" && groupAvatar
@@ -1415,12 +1433,12 @@ export default function ChatRoomPage() {
         </div>
 
         <div className="min-w-0 flex-1">
-          <h1 className="whitespace-normal break-words text-sm font-bold leading-tight">
+          <h1 className="truncate text-sm font-bold leading-tight">
             {room.room_type === "direct"
               ? headerName || "တိုက်ရိုက်စကားပြော"
               : room.title || "Group Chat"}
           </h1>
-          <p className="text-xs text-[#f2dcae]">
+          <p className="truncate text-xs text-[#f2dcae]">
             {typingUserIds.length
               ? "စာရိုက်နေသည်…"
               : room.room_type === "direct" && partnerId && onlineUserIds.includes(partnerId)
@@ -1428,9 +1446,9 @@ export default function ChatRoomPage() {
                 : room.room_type === "group" ? "Group Chat" : "Private Chat"}
           </p>
         </div>
-        <button type="button" onClick={() => setSearchOpen((open) => !open)} aria-label="စာရှာရန်" className="rounded-lg border border-white/30 px-3 py-2">🔍</button>
-        <button type="button" onClick={() => void toggleRoomMute()} aria-label={roomMuted ? "အသံပြန်ဖွင့်ရန်" : "အသံပိတ်ရန်"} title={roomMuted ? "အသံပိတ်ထားသည်" : "အသံပိတ်ရန်"} className="rounded-lg border border-white/30 px-3 py-2">{roomMuted ? "🔕" : "🔔"}</button>
-        <button type="button" onClick={() => setSettingsOpen((open) => !open)} aria-label="Chat ဆက်တင်" className="rounded-lg border border-white/30 px-3 py-2">⚙️</button>
+        <button type="button" onClick={() => setSearchOpen((open) => !open)} aria-label="စာရှာရန်" className="shrink-0 rounded-lg border border-white/30 px-2 py-1.5 text-sm">🔍</button>
+        <button type="button" onClick={() => void toggleRoomMute()} aria-label={roomMuted ? "အသံပြန်ဖွင့်ရန်" : "အသံပိတ်ရန်"} title={roomMuted ? "အသံပိတ်ထားသည်" : "အသံပိတ်ရန်"} className="shrink-0 rounded-lg border border-white/30 px-2 py-1.5 text-sm">{roomMuted ? "🔕" : "🔔"}</button>
+        <button type="button" onClick={() => setSettingsOpen((open) => !open)} aria-label="Chat ဆက်တင်" className="shrink-0 rounded-lg border border-white/30 px-2 py-1.5 text-sm">⚙️</button>
         {userId && room.room_type === "direct" && (
           <CallPanel
             roomId={roomId}
@@ -1608,7 +1626,7 @@ export default function ChatRoomPage() {
       <section
         ref={scrollRef}
         onScroll={handleScroll}
-        className="relative isolate mx-auto w-full max-w-2xl flex-1 overflow-y-auto px-3 py-5"
+        className="relative isolate mx-auto w-full max-w-2xl flex-1 overflow-x-hidden overflow-y-auto px-3 py-5"
       >
         <OwlBackground />
         <div className="relative z-10 space-y-3">
@@ -1664,7 +1682,7 @@ export default function ChatRoomPage() {
             )}
             <div
               id={`message-${message.id}`}
-              className={`flex items-center gap-1.5 rounded-2xl ${highlightId === message.id ? "outline outline-2 outline-[#b99558]" : ""} ${mine ? "justify-end" : "justify-start"}`}
+              className={`flex w-full min-w-0 items-center gap-1.5 rounded-2xl ${highlightId === message.id ? "outline outline-2 outline-[#b99558]" : ""} ${mine ? "justify-end" : "justify-start"}`}
               onPointerDown={() => startMessagePress(message.id)}
               onPointerUp={stopMessagePress}
               onPointerLeave={stopMessagePress}
@@ -1678,7 +1696,7 @@ export default function ChatRoomPage() {
                 <OwlReactionBar targetId={message.id} targetType="message" userId={userId} />
               )}
               <div
-                className={`max-w-[calc(100%-3.5rem)] rounded-2xl px-4 py-3 shadow-sm ${
+                className={`min-w-0 max-w-[78%] rounded-2xl px-4 py-3 shadow-sm ${
                   mine
                     ? "rounded-br-sm bg-[#791e30] text-white"
                     : "rounded-bl-sm border border-[#eadcc8] bg-white text-[#302326]"
@@ -1691,7 +1709,7 @@ export default function ChatRoomPage() {
                 )}
 
                 {message.reply_to && (
-                  <div className="mb-2 rounded-lg bg-black/10 px-2 py-1 text-xs">
+                  <div className="mb-2 max-w-full truncate rounded-lg bg-black/10 px-2 py-1 text-xs">
                     {(() => { const quoted = messages.find((m) => m.id === message.reply_to); return quoted ? messageText(quoted) : "ပြန်စာ"; })()}
                   </div>
                 )}
@@ -1702,7 +1720,7 @@ export default function ChatRoomPage() {
                       <button
                         type="button"
                         onClick={() => setViewerImage(mediaUrls[message.id])}
-                        className="block"
+                        className="block max-w-full"
                       >
                         <img
                           src={mediaUrls[message.id]}
@@ -1717,7 +1735,7 @@ export default function ChatRoomPage() {
                         src={mediaUrls[message.id]}
                         controls
                         playsInline
-                        className="max-h-80 w-full rounded-xl"
+                        className="max-h-80 w-full max-w-full rounded-xl"
                       />
                     )}
 
@@ -1725,7 +1743,7 @@ export default function ChatRoomPage() {
                       <audio
                         src={mediaUrls[message.id]}
                         controls
-                        className="w-full"
+                        className="w-full max-w-full"
                       />
                     )}
 
@@ -1762,21 +1780,19 @@ export default function ChatRoomPage() {
                   <p className="whitespace-pre-wrap break-words text-sm">
                     ဤမက်ဆေ့ကို ဖျက်လိုက်သည်
                   </p>
+                ) : stickerSrcOf(message) ? (
+                  <img
+                    src={stickerSrcOf(message) as string}
+                    alt={`🦉 ${stickerLabel(stickerSrcOf(message))}`}
+                    className="h-32 w-32 max-w-full object-contain"
+                    draggable={false}
+                  />
                 ) : message.message_type === "text" ? (
-                  <p className="whitespace-pre-wrap break-words text-sm">
+                  <p className="whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">
                     {message.content}
                   </p>
                 ) : message.message_type === "sticker" ? (
-                  isStickerPath(message.content) ? (
-                    <img
-                      src={message.content}
-                      alt={`🦉 ${stickerLabel(message.content)}`}
-                      className="h-32 w-32 object-contain"
-                      draggable={false}
-                    />
-                  ) : (
-                    <p className="whitespace-pre-wrap break-words text-sm">🦉 {stickerLabel(message.content)}</p>
-                  )
+                  <p className="whitespace-pre-wrap break-words text-sm">🦉 {stickerLabel(message.content)}</p>
                 ) : message.message_type === "location" ? (
                   (() => {
                     const location = parseSharedLocation(message.content);
@@ -1877,7 +1893,7 @@ export default function ChatRoomPage() {
                     </button>
                     {mine && (
                       <>
-                        {message.message_type === "text" && (
+                        {message.message_type === "text" && !stickerSrcOf(message) && (
                         <button
                           type="button"
                           onClick={() => {

@@ -4,6 +4,7 @@ import OwlLoader from "@/components/owl-loader";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { QRCodeSVG } from "qrcode.react";
+import { saveReceiptImage } from "@/lib/receipt-image";
 
 type Product = {
   id: string; name_my: string; sku: string | null; barcode?: string | null;
@@ -87,6 +88,8 @@ export default function AdminPOSPage() {
   const [message, setMessage] = useState("");
   const [notice, setNotice] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [savingReceiptImage, setSavingReceiptImage] = useState(false);
+  const receiptQrRef = useRef<HTMLDivElement>(null);
   const [holds, setHolds] = useState<Hold[]>([]);
   const [showHolds, setShowHolds] = useState(false);
   const [queue, setQueue] = useState<QueuedSale[]>([]);
@@ -635,6 +638,45 @@ export default function AdminPOSPage() {
     } catch { /* user cancelled */ }
   }
 
+  async function savePosReceiptAsImage() {
+    if (!receipt || savingReceiptImage) return;
+    setSavingReceiptImage(true);
+    try {
+      const result = await saveReceiptImage({
+        title: "ပဉ္စရာ",
+        subtitle: "ဆိုင်ပြေစာ",
+        metaLines: [
+          `အမှာစာ: ${receipt.orderNumber}`,
+          `ရက်စွဲ: ${receipt.date}`,
+          `ဝယ်သူ: ${receipt.customer} (${receipt.phone})`,
+        ],
+        items: receipt.items.map((item) => ({
+          name: `${item.name}${item.variant ? ` (${item.variant})` : ""}`,
+          detail: `${money(item.price)} × ${num(item.quantity)} ${item.unit}`.trim(),
+          amount: money(item.lineTotal),
+        })),
+        summaryLines: [
+          { label: "စုစုပေါင်း", value: money(receipt.subtotal) },
+          ...(receipt.discount > 0 ? [{ label: "လျှော့ဈေး", value: `-${money(receipt.discount)}` }] : []),
+          { label: "ကျသင့်ငွေ", value: money(receipt.total), bold: true },
+          { label: "ပေးချေမှု", value: receipt.paymentLabel },
+          ...(receipt.reference ? [{ label: "ပြေစာနံပါတ်", value: receipt.reference }] : []),
+          { label: "လက်ခံငွေ", value: money(receipt.tendered) },
+          ...(receipt.change > 0 ? [{ label: "ပြန်အမ်းငွေ", value: money(receipt.change) }] : []),
+          ...(receipt.due > 0 ? [{ label: "အကြွေးကျန်", value: money(receipt.due), bold: true, danger: true }] : []),
+        ],
+        qrSvg: receiptQrRef.current?.querySelector("svg"),
+        qrCaption: receipt.orderId ? "အမှာစာ QR" : undefined,
+        fileName: `pyinsara-pos-receipt-${receipt.orderNumber || receipt.date}`,
+      });
+      setNotice(result === "shared" ? "ပြေစာပုံ မျှဝေရန် ဖွင့်ပြီးပါပြီ။" : "ပြေစာပုံ သိမ်းပြီးပါပြီ။");
+    } catch {
+      setNotice("ပြေစာပုံ သိမ်းမရပါ။ ထပ်ကြိုးစားပါ။");
+    } finally {
+      setSavingReceiptImage(false);
+    }
+  }
+
   if (adminState === "checking") return <main className="w-full max-w-full overflow-x-clip p-4"><OwlLoader /></main>;
   if (adminState === "denied") return (
     <main className="mx-auto w-full max-w-xl overflow-x-clip p-4 text-center sm:p-6">
@@ -744,7 +786,7 @@ export default function AdminPOSPage() {
               {receipt.due > 0 && <div className="flex min-w-0 justify-between gap-2 font-bold text-red-700"><span>အကြွေးကျန်</span><span className="min-w-0 break-all text-right">{money(receipt.due)}</span></div>}
             </div>
             {receipt.orderId && (
-              <div className="flex flex-col items-center gap-1 pt-2">
+              <div ref={receiptQrRef} className="flex flex-col items-center gap-1 pt-2">
                 <QRCodeSVG value={`https://pyinsara.vercel.app/orders/${receipt.orderId}`} size={96} level="M" />
                 <p className="text-center text-xs">အမှာစာ QR</p>
               </div>
@@ -753,6 +795,7 @@ export default function AdminPOSPage() {
           </div>
           <div className="flex flex-wrap justify-center gap-2 print:hidden">
             <button onClick={() => window.print()} className="rounded-full bg-[#791E30] px-4 py-2 text-xs font-bold text-white">ပြေစာ ပုံနှိပ်ရန်</button>
+            <button disabled={savingReceiptImage} onClick={() => void savePosReceiptAsImage()} className="rounded-full bg-[#B99558] px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{savingReceiptImage ? "သိမ်းနေသည်…" : "ပုံအဖြစ် သိမ်းရန်"}</button>
             <button onClick={() => void shareReceipt()} className="rounded-full border border-[#B99558] px-4 py-2 text-xs font-bold text-[#791E30]">မျှဝေ / ကူးယူရန်</button>
             <a href="/community" className="rounded-full border border-[#B99558] px-4 py-2 text-xs font-bold text-[#791E30]">စကားပြောမှ ပို့ရန်</a>
             <button onClick={() => setReceipt(null)} className="rounded-full bg-green-700 px-4 py-2 text-xs font-bold text-white">ဆက်လက်ရောင်းချမည်</button>

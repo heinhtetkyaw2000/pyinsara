@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.pyinsara.app',
-  appName: 'Pyinsara',
+  appName: 'ပဉ္စရာ',
   webDir: 'out',
   server: {
     url: 'https://pyinsara.vercel.app',

@@ -108,6 +108,7 @@ export default function DhammaPage() {
   const [bookAuthor, setBookAuthor] = useState("all");
   const [bookSearch, setBookSearch] = useState("");
   const [talkAuthor, setTalkAuthor] = useState("all");
+  const [pdfViewer, setPdfViewer] = useState<{ title: string; url: string } | null>(null);
 
   const loadLibrary = useCallback(async () => {
     setLoading(true);
@@ -595,16 +596,19 @@ export default function DhammaPage() {
   const closeViewer = () => setSelected(null);
 
   useEffect(() => {
-    if (!selected) return;
+    if (!selected && !pdfViewer) return;
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeViewer();
+      if (event.key === "Escape") {
+        closeViewer();
+        setPdfViewer(null);
+      }
     };
 
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selected]);
+  }, [selected, pdfViewer]);
 
   return (
     <main className="min-h-screen bg-[#f8f1e6] text-[#302326] antialiased">
@@ -788,14 +792,13 @@ export default function DhammaPage() {
                     {book.author}
                   </p>
                   <div className="mt-auto flex gap-1.5 pt-2">
-                    <a
-                      href={book.pdf}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => setPdfViewer({ title: book.title, url: book.pdf })}
                       className="flex-1 rounded-full bg-[#541522] px-2 py-1.5 text-center text-[11px] font-bold text-[#f3dfae] active:scale-[0.98]"
                     >
                       ဖတ်ရန်
-                    </a>
+                    </button>
                     <a
                       href={book.pdf}
                       download
@@ -1026,16 +1029,27 @@ export default function DhammaPage() {
                     </div>
 
                     <div className="flex w-full gap-2 sm:w-auto">
-                      {downloadUrl(item) && (
-                        <a
-                          href={downloadUrl(item)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex min-h-10 flex-1 items-center justify-center rounded-xl bg-gradient-to-r from-[#541522] to-[#791e30] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:brightness-110 active:scale-[0.98] sm:flex-none"
-                        >
-                          ဖွင့်ရန် ↗
-                        </a>
-                      )}
+                      {downloadUrl(item) &&
+                        (item.item_type === "book" ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPdfViewer({ title: downloadTitle(item), url: downloadUrl(item) })
+                            }
+                            className="flex min-h-10 flex-1 items-center justify-center rounded-xl bg-gradient-to-r from-[#541522] to-[#791e30] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:brightness-110 active:scale-[0.98] sm:flex-none"
+                          >
+                            ဖတ်ရန်
+                          </button>
+                        ) : (
+                          <a
+                            href={downloadUrl(item)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex min-h-10 flex-1 items-center justify-center rounded-xl bg-gradient-to-r from-[#541522] to-[#791e30] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:brightness-110 active:scale-[0.98] sm:flex-none"
+                          >
+                            ဖွင့်ရန် ↗
+                          </a>
+                        ))}
                       <button
                         onClick={() => removeDownload(item)}
                         className="min-h-10 flex-1 rounded-xl border border-red-200 bg-red-50/60 px-4 py-2 text-xs font-bold text-red-700 transition hover:bg-red-50 active:scale-[0.98] sm:flex-none"
@@ -1350,6 +1364,32 @@ export default function DhammaPage() {
                 )}
             </div>
           </div>
+        </div>
+      )}
+
+      {pdfViewer && (
+        <div
+          className="fixed inset-0 z-[60] flex flex-col bg-[#fffaf0]"
+          role="dialog"
+          aria-modal="true"
+          aria-label={pdfViewer.title}
+        >
+          <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-[#541522] to-[#791e30] px-4 py-3 text-white">
+            <h2 className="min-w-0 truncate text-sm font-bold leading-6">{pdfViewer.title}</h2>
+            <button
+              type="button"
+              onClick={() => setPdfViewer(null)}
+              aria-label="ပိတ်ရန်"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#e2c17d]/50 text-base font-bold text-[#f3dfae] transition hover:bg-white/10 active:scale-[0.97]"
+            >
+              ✕
+            </button>
+          </div>
+          <iframe
+            src={pdfViewer.url}
+            title={pdfViewer.title}
+            className="min-h-0 w-full flex-1 bg-white"
+          />
         </div>
       )}
     </main>

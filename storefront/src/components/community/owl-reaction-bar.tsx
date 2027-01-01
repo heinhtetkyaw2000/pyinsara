@@ -192,7 +192,7 @@ export default function OwlReactionBar({
       onReacted?.();
     } catch (error) {
       setReactionError(
-        error instanceof Error ? error.message : "Reaction ပြောင်းလဲမရပါ။"
+        error instanceof Error ? error.message : "တုံ့ပြန်မှု ပြောင်းလဲမရပါ။"
       );
     } finally {
       setBusyCode("");
@@ -210,7 +210,7 @@ export default function OwlReactionBar({
       >
         <div
           role="menu"
-          aria-label="ဇီးကွက် Reaction များ"
+          aria-label="ဇီးကွက် တုံ့ပြန်မှု များ"
           className="py-reaction-pop flex w-[min(288px,calc(100vw-32px))] items-center justify-between rounded-full bg-[#2b2126]/95 px-3 py-2 shadow-[0_10px_32px_rgba(0,0,0,0.45)] ring-1 ring-white/10 backdrop-blur"
         >
           {reactionDetails.map((reaction, index) => (
@@ -298,8 +298,8 @@ export default function OwlReactionBar({
         type="button"
         onClick={togglePicker}
         aria-expanded={pickerOpen}
-        aria-label={hasMine ? "Reaction ပြောင်းရန်" : "Reaction ရွေးရန်"}
-        title={hasMine ? "Reaction ပြောင်းရန်" : "Reaction ရွေးရန်"}
+        aria-label={hasMine ? "တုံ့ပြန်မှု ပြောင်းရန်" : "တုံ့ပြန်မှု ရွေးရန်"}
+        title={hasMine ? "တုံ့ပြန်မှု ပြောင်းရန်" : "တုံ့ပြန်မှု ရွေးရန်"}
         className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold leading-none shadow-sm ring-1 transition active:scale-90 ${
           pickerOpen
             ? "bg-[#791e30] text-[#e2c17d] ring-[#791e30]"
@@ -323,13 +323,13 @@ export default function OwlReactionBar({
           {/* Tap anywhere outside to close — no floating × needed. */}
           <button
             type="button"
-            aria-label="Reaction ရွေးချယ်မှု ပိတ်ရန်"
+            aria-label="တုံ့ပြန်မှု ရွေးချယ်မှု ပိတ်ရန်"
             onClick={() => setPickerOpen(false)}
             className="fixed inset-0 z-30 cursor-default bg-transparent"
           />
           <div
             role="menu"
-            aria-label="ဇီးကွက် Reaction များ"
+            aria-label="ဇီးကွက် တုံ့ပြန်မှု များ"
             style={{ left: pickerPos.left, bottom: pickerPos.bottom, width: PICKER_WIDTH }}
             className="py-reaction-pop fixed z-40 flex items-center justify-between rounded-full bg-white/95 px-2 py-1.5 shadow-[0_8px_28px_rgba(84,21,34,0.28)] ring-1 ring-[#eadcc8] backdrop-blur"
           >

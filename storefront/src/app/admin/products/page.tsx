@@ -3,6 +3,7 @@
 import OwlLoader from "@/components/owl-loader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { productImage } from "@/lib/product-image";
 
 type Product = {
   id: string;
@@ -990,8 +991,8 @@ export default function AdminProductsPage() {
           const low = Number(p.stock_qty) <= LOW_STOCK;
           return (
             <article key={p.id} className="flex items-center gap-2.5 rounded-xl border bg-white p-2.5 shadow-sm">
-              {p.image_url ? (
-                <img src={p.image_url} alt="" className="h-12 w-12 shrink-0 rounded-lg border object-cover" />
+              {productImage(p.name_my, p.image_url) ? (
+                <img src={productImage(p.name_my, p.image_url) || ""} alt="" className="h-12 w-12 shrink-0 rounded-lg border object-cover" />
               ) : (
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border bg-[#F7F1E8]">🖼️</div>
               )}

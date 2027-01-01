@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { productImage } from "@/lib/product-image";
 
 type Product = {
   id: string;
@@ -157,7 +158,7 @@ export default function ProductPage() {
       unit_price_mmk: Number(selected.price_mmk),
       base_quantity: baseQty,
       base_unit_label: product.base_unit_label || "ခု",
-      image_url: product.image_url,
+      image_url: productImage(product.name_my, product.image_url),
       is_custom: selected.is_custom,
     };
 
@@ -230,9 +231,9 @@ export default function ProductPage() {
         <div className="grid lg:grid-cols-2 gap-6 lg:gap-12 items-start">
           <section>
             <div className="relative aspect-square overflow-hidden rounded-[2rem] border border-[#e9dfd0] bg-white shadow-sm">
-              {product.image_url ? (
+              {productImage(product.name_my, product.image_url) ? (
                 <Image
-                  src={product.image_url}
+                  src={productImage(product.name_my, product.image_url) || ""}
                   alt={product.name_my}
                   fill
                   unoptimized

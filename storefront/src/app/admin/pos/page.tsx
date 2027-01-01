@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { QRCodeSVG } from "qrcode.react";
 import { saveReceiptImage } from "@/lib/receipt-image";
+import { productImage } from "@/lib/product-image";
 
 type Product = {
   id: string; name_my: string; sku: string | null; barcode?: string | null;
@@ -880,8 +881,8 @@ export default function AdminPOSPage() {
                   return (
                     <article key={product.id} className="min-w-0 max-w-full overflow-hidden rounded-2xl border border-[#e5d7c3] bg-white shadow-sm">
                       <button onClick={() => quickAdd(product)} className="block w-full text-left" aria-label={`${product.name_my} ထည့်ရန်`}>
-                        {product.image_url
-                          ? <img src={product.image_url} alt={product.name_my} className="h-24 w-full bg-[#F7F1E8] object-cover" />
+                        {productImage(product.name_my, product.image_url)
+                          ? <img src={productImage(product.name_my, product.image_url) || ""} alt={product.name_my} className="h-24 w-full bg-[#F7F1E8] object-cover" />
                           : <div className="flex h-24 items-center justify-center bg-[#F7F1E8] text-3xl">📦</div>}
                       </button>
                       <div className="min-w-0 space-y-1 p-2">

@@ -3,7 +3,7 @@
 import OwlLoader from "@/components/owl-loader";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import OwlBackground from "@/components/community/owl-background";
 import CallPanel from "@/components/community/call-panel";
@@ -153,6 +153,7 @@ function parseSharedLocation(content: string | null): { latitude: number; longit
 export default function ChatRoomPage() {
   const params = useParams<{ id: string }>();
   const roomId = params.id;
+  const router = useRouter();
 
   const [userId, setUserId] = useState("");
   const [room, setRoom] = useState<Room | null>(null);
@@ -181,6 +182,8 @@ export default function ChatRoomPage() {
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deletingChat, setDeletingChat] = useState(false);
   const [pyTheme, setPyTheme] = useState<PyTheme>("light");
   const [pyWallpaper, setPyWallpaper] = useState<PyWallpaper>("owl");
 
@@ -1156,6 +1159,37 @@ export default function ChatRoomPage() {
 
   const isGroupAdmin = myRole === "owner" || myRole === "admin" || room?.created_by === userId;
 
+  async function deleteChat() {
+    if (!userId || deletingChat) return;
+    setDeletingChat(true);
+    // Hide loaded messages for me first (tolerant if table/SQL missing).
+    try {
+      const rows = messages.map((m) => ({ user_id: userId, message_id: m.id }));
+      if (rows.length) {
+        await supabase.from("py_community_message_hides").upsert(rows, { ignoreDuplicates: true });
+      }
+    } catch {}
+    let removed = false;
+    try {
+      const { data, error } = await supabase
+        .from("py_community_members")
+        .delete()
+        .eq("room_id", roomId)
+        .eq("user_id", userId)
+        .select("room_id");
+      if (!error && data && data.length > 0) removed = true;
+    } catch {}
+    if (!removed) {
+      // RLS may block membership delete: hide on this phone instead.
+      try {
+        const hidden = JSON.parse(window.localStorage.getItem("pyinsara-hidden-rooms") || "[]");
+        const next = Array.from(new Set([...(Array.isArray(hidden) ? hidden : []), roomId]));
+        window.localStorage.setItem("pyinsara-hidden-rooms", JSON.stringify(next));
+      } catch {}
+    }
+    router.push("/community");
+  }
+
   async function updateRoomField(fields: Record<string, unknown>, okText: string) {
     try {
       const { error } = await supabase.from("py_community_rooms").update(fields).eq("id", roomId);
@@ -1504,6 +1538,7 @@ export default function ChatRoomPage() {
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => setSearchOpen((open) => !open)} className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]">🔍 ရှာဖွေရန်</button>
               <button type="button" onClick={() => void toggleRoomMute()} className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]">{roomMuted ? "🔔 အသံပြန်ဖွင့်ရန်" : "🔕 အသံပိတ်ရန်"}</button>
+              <button type="button" onClick={() => setDeleteConfirmOpen(true)} className="rounded-lg bg-red-50 px-3 py-2 font-bold text-red-700">🗑️ စကားပြောခန်း ဖျက်ရန်</button>
             </div>
             {room.room_type === "direct" && partnerId && (
               <div className="flex flex-wrap gap-2">
@@ -1614,6 +1649,22 @@ export default function ChatRoomPage() {
                 ))}
               </div>
               <p className="mt-1 text-xs text-stone-400">ဒီဖုန်း ဘရောက်ဆာ တွင်သာ သိမ်းထားပြီး ဆက်သွယ်ရေး စာမျက်နှာများတွင်သာ သက်ရောက်သည်။</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteConfirmOpen && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]" onClick={() => !deletingChat && setDeleteConfirmOpen(false)}>
+          <div role="alertdialog" aria-label="စကားပြောခန်း ဖျက်ရန်" className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <h2 className="text-base font-bold text-red-700">🗑️ စကားပြောခန်း ဖျက်မလား?</h2>
+            <p className="mt-2 text-sm leading-6 text-stone-600">
+              ဖျက်ရင် ဒီစကားပြောခန်း သင့်စာရင်းက ပျောက်မယ်။ တစ်ဖက်လူရဲ့ စာရင်းမှာတော့ ကျန်နေနိုင်ပါတယ်။
+              {room.room_type === "group" && (myRole === "owner" || room.created_by === userId) ? " သင်က အုပ်စုပိုင်ရှင် ဖြစ်နေပါတယ် — ဖျက်ရင် သင်ပဲ အုပ်စုက ထွက်သွားပြီး ကျန်အဖွဲ့ဝင်များ ဆက်ရှိနေပါမယ်။" : ""}
+            </p>
+            <div className="mt-4 flex gap-2">
+              <button type="button" disabled={deletingChat} onClick={() => setDeleteConfirmOpen(false)} className="flex-1 rounded-xl border border-[#eadcc8] p-3 text-sm font-bold text-[#791e30] disabled:opacity-50">မလုပ်တော့ပါ</button>
+              <button type="button" disabled={deletingChat} onClick={() => void deleteChat()} className="flex-1 rounded-xl bg-red-600 p-3 text-sm font-bold text-white disabled:opacity-50">{deletingChat ? "ဖျက်နေသည်..." : "ဖျက်မည်"}</button>
             </div>
           </div>
         </div>

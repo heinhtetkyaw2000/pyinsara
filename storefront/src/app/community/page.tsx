@@ -99,6 +99,9 @@ const [channelsLoading, setChannelsLoading] = useState(false);
   const [joinCode, setJoinCode] = useState("");
   const [notice, setNotice] = useState("");
   const [menuRoomId, setMenuRoomId] = useState<string | null>(null);
+  const [deleteRoomId, setDeleteRoomId] = useState<string | null>(null);
+  const [deletingRoom, setDeletingRoom] = useState(false);
+  const [hiddenRoomIds, setHiddenRoomIds] = useState<string[]>([]);
   const longPressTimer = useRef<number | null>(null);
   const suppressClickUntil = useRef(0);
 
@@ -531,6 +534,10 @@ const loadCommunity = useCallback(async () => {
 
   useEffect(() => {
     setOwlSoundEnabled(window.localStorage.getItem("pyinsara-community-owl-sound") !== "off");
+    try {
+      const hidden = JSON.parse(window.localStorage.getItem("pyinsara-hidden-rooms") || "[]");
+      if (Array.isArray(hidden)) setHiddenRoomIds(hidden.filter((id) => typeof id === "string"));
+    } catch {}
   }, []);
 
   useEffect(() => {
@@ -611,6 +618,7 @@ const visibleRooms = useMemo(() => {
         const member = members.find((m) => m.room_id === room.id);
 
         if (!member) return false;
+        if (hiddenRoomIds.includes(room.id)) return false;
         if (member.is_archived !== showArchived) return false;
 
         if (tab === "groups" && room.room_type !== "group") return false;
@@ -662,6 +670,7 @@ const visibleRooms = useMemo(() => {
     search,
     showArchived,
     latestMessages,
+    hiddenRoomIds,
   ]);
 
   async function createGroup(e: React.FormEvent) {
@@ -753,6 +762,49 @@ const visibleRooms = useMemo(() => {
       return;
     }
     await loadCommunity();
+  }
+
+  async function deleteChat(roomId: string) {
+    if (!userId || deletingRoom) return;
+    setDeletingRoom(true);
+    setError("");
+    // Hide loaded messages for me first (tolerant if table/SQL missing).
+    try {
+      const rows = messages
+        .filter((m) => m.room_id === roomId)
+        .map((m) => ({ user_id: userId, message_id: m.id }));
+      if (rows.length) {
+        await supabase.from("py_community_message_hides").upsert(rows, { ignoreDuplicates: true });
+      }
+    } catch {}
+    let removed = false;
+    try {
+      const { data, error } = await supabase
+        .from("py_community_members")
+        .delete()
+        .eq("room_id", roomId)
+        .eq("user_id", userId)
+        .select("room_id");
+      if (!error && data && data.length > 0) removed = true;
+    } catch {}
+    if (!removed) {
+      // RLS may block membership delete: hide on this phone instead.
+      try {
+        const hidden = Array.from(new Set([...hiddenRoomIds, roomId]));
+        window.localStorage.setItem("pyinsara-hidden-rooms", JSON.stringify(hidden));
+        setHiddenRoomIds(hidden);
+      } catch {}
+      setNotice("စကားပြောခန်းကို ဒီဖုန်းစာရင်းက ဖျောက်ထားလိုက်ပါပြီ။ ဆာဗာမှ ဖျက်ခွင့် မရသေးပါ။");
+    } else {
+      setNotice("စကားပြောခန်း ဖျက်ပြီးပါပြီ။");
+    }
+    setRooms((prev) => prev.filter((r) => r.id !== roomId));
+    setMembers((prev) => prev.filter((m) => m.room_id !== roomId));
+    setAllRoomMembers((prev) => prev.filter((m) => m.room_id !== roomId));
+    setMessages((prev) => prev.filter((m) => m.room_id !== roomId));
+    setDeleteRoomId(null);
+    setMenuRoomId(null);
+    setDeletingRoom(false);
   }
 
   function startLongPress(roomId: string) {
@@ -1310,9 +1362,39 @@ const visibleRooms = useMemo(() => {
               <span aria-hidden="true">{menuMember?.is_muted ? "🔔" : "🔕"}</span>
               {menuMember?.is_muted ? "အသံပြန်ဖွင့်ရန်" : "အသံပိတ်ရန်"}
             </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { setMenuRoomId(null); setDeleteRoomId(menuRoom.id); }}
+              className="flex w-full items-center gap-3 px-4 py-3 text-left text-[15px] font-semibold text-red-400 active:bg-white/10"
+            >
+              <span aria-hidden="true">🗑️</span>
+              စကားပြောခန်း ဖျက်ရန်
+            </button>
           </div>
         </div>
       )}
+
+      {deleteRoomId && (() => {
+        const target = rooms.find((r) => r.id === deleteRoomId);
+        const targetMember = members.find((m) => m.room_id === deleteRoomId);
+        const isOwner = targetMember?.role === "owner" || target?.created_by === userId;
+        return (
+          <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]" onClick={() => !deletingRoom && setDeleteRoomId(null)}>
+            <div role="alertdialog" aria-label="စကားပြောခန်း ဖျက်ရန်" className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <h2 className="text-base font-bold text-red-700">🗑️ စကားပြောခန်း ဖျက်မလား?</h2>
+              <p className="mt-2 text-sm leading-6 text-stone-600">
+                ဖျက်ရင် ဒီစကားပြောခန်း သင့်စာရင်းက ပျောက်မယ်။ တစ်ဖက်လူရဲ့ စာရင်းမှာတော့ ကျန်နေနိုင်ပါတယ်။
+                {target?.room_type === "group" && isOwner ? " သင်က အုပ်စုပိုင်ရှင် ဖြစ်နေပါတယ် — ဖျက်ရင် သင်ပဲ အုပ်စုက ထွက်သွားပြီး ကျန်အဖွဲ့ဝင်များ ဆက်ရှိနေပါမယ်။" : ""}
+              </p>
+              <div className="mt-4 flex gap-2">
+                <button type="button" disabled={deletingRoom} onClick={() => setDeleteRoomId(null)} className="flex-1 rounded-xl border border-[#eadcc8] p-3 text-sm font-bold text-[#791e30] disabled:opacity-50">မလုပ်တော့ပါ</button>
+                <button type="button" disabled={deletingRoom} onClick={() => void deleteChat(deleteRoomId)} className="flex-1 rounded-xl bg-red-600 p-3 text-sm font-bold text-white disabled:opacity-50">{deletingRoom ? "ဖျက်နေသည်..." : "ဖျက်မည်"}</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {qrOpen && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4">

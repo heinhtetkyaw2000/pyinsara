@@ -256,6 +256,17 @@ export default function ChatRoomPage() {
   const [attachmentMenuOpen, setAttachmentMenuOpen] = useState(false);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [menuMessageId, setMenuMessageId] = useState("");
+  const menuOpenedAtRef = useRef(0);
+
+  useEffect(() => {
+    if (!menuMessageId) return;
+    menuOpenedAtRef.current = Date.now();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuMessageId("");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuMessageId]);
 
   function startMessagePress(messageId: string) {
     if (longPressTimer.current) clearTimeout(longPressTimer.current);
@@ -1863,80 +1874,6 @@ export default function ChatRoomPage() {
                   </span>
                 </div>
 
-                {menuMessageId === message.id && !message.is_deleted && (
-                  <div className="mt-1.5 flex max-w-[260px] flex-wrap justify-end gap-1 rounded-xl border border-[#b99558]/40 bg-[#fffaf5] p-1.5 text-[11px] leading-tight shadow-sm text-[#791e30]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setReplyTo(message);
-                        setMenuMessageId("");
-                      }}
-                      className="rounded-full bg-white px-2 py-1 font-bold"
-                    >
-                      ↩ ပြန်ဖြေရန်
-                    </button>
-                    {((message.message_type === "text" && message.content) || message.message_type === "sticker") && (
-                      <button
-                        type="button"
-                        onClick={() => void copyMessage(message)}
-                        className="rounded-full bg-white px-2 py-1 font-bold"
-                      >
-                        ကူးယူရန်
-                      </button>
-                    )}
-                    <button type="button" onClick={() => void toggleMessageFlag(message, "is_pinned")} className="rounded-full bg-white px-2 py-1 font-bold">
-                      {message.is_pinned ? "📌 ချိတ်ဖြုတ်ရန်" : "📌 ချိတ်ရန်"}
-                    </button>
-                    <button type="button" onClick={() => void toggleMessageFlag(message, "is_starred")} className="rounded-full bg-white px-2 py-1 font-bold">
-                      {message.is_starred ? "⭐ ကြယ်ဖြုတ်ရန်" : "⭐ ကြယ်မှတ်ရန်"}
-                    </button>
-                    <button type="button" onClick={() => void openForward(message)} className="rounded-full bg-white px-2 py-1 font-bold">
-                      ↪ ထပ်ဆင့်ပို့ရန်
-                    </button>
-                    {mine && (
-                      <>
-                        {message.message_type === "text" && !stickerSrcOf(message) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingId(message.id);
-                            setEditDraft(message.content || "");
-                            setMenuMessageId("");
-                          }}
-                          className="rounded-full bg-white px-2 py-1 font-bold"
-                        >
-                          ပြင်ရန်
-                        </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMenuMessageId("");
-                            void deleteMessage(message.id);
-                          }}
-                          className="rounded-full bg-red-50 px-2 py-1 font-bold text-red-700"
-                        >
-                          ဖျက်ရန်
-                        </button>
-                      </>
-                    )}
-                    <button type="button" onClick={() => void deleteForMe(message)} className="rounded-full bg-white px-2 py-1 font-bold">
-                      🗑 ကိုယ့်အတွက်သာ ဖျက်ရန်
-                    </button>
-                    {!mine && (
-                      <button type="button" onClick={() => { setMenuMessageId(""); setReportTarget({ userId: message.sender_id, messageId: message.id }); }} className="rounded-full bg-red-50 px-2 py-1 font-bold text-red-700">
-                        ⚠️ တိုင်ကြားရန်
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setMenuMessageId("")}
-                      className="rounded-full bg-stone-100 px-2 py-1"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                )}
               </div>
               {!mine && !message.is_deleted && userId && (
                 <OwlReactionBar targetId={message.id} targetType="message" userId={userId} align="other" />
@@ -1960,6 +1897,159 @@ export default function ChatRoomPage() {
           ↓
         </button>
       )}
+
+      {(() => {
+        const message = messages.find((item) => item.id === menuMessageId);
+        if (!message || message.is_deleted) return null;
+        const mine = message.sender_id === userId;
+        const rowClass =
+          "flex w-full items-center gap-3 px-4 py-3 text-left text-[15px] font-semibold text-[#fff7ea] transition hover:bg-white/10 active:bg-white/15";
+        const iconClass = "w-6 shrink-0 text-center text-base leading-none";
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="စာ လုပ်ဆောင်ချက်များ"
+            className="fixed inset-0 z-[85] flex items-center justify-center overflow-hidden bg-black/55 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))] backdrop-blur-[2px]"
+            onClickCapture={(event) => {
+              // The long-press release click lands on this overlay; ignore
+              // clicks in the first moments so it doesn't close instantly
+              // or trigger a row under the finger.
+              if (Date.now() - menuOpenedAtRef.current < 400) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }}
+            onClick={() => setMenuMessageId("")}
+            onContextMenu={(event) => event.preventDefault()}
+          >
+            <div
+              className={`flex max-h-full w-full max-w-[320px] flex-col gap-3 overflow-y-auto overflow-x-hidden py-1 ${
+                mine ? "items-end" : "items-start"
+              }`}
+              onClick={(event) => event.stopPropagation()}
+            >
+              {userId && (
+                <OwlReactionBar
+                  targetId={message.id}
+                  targetType="message"
+                  userId={userId}
+                  variant="overlay"
+                  onReacted={() => setMenuMessageId("")}
+                />
+              )}
+              <div
+                role="menu"
+                aria-label="စာ လုပ်ဆောင်ချက်များ"
+                className="w-[260px] max-w-full shrink-0 overflow-hidden rounded-2xl bg-[#2b2126]/95 py-1.5 shadow-[0_16px_44px_rgba(0,0,0,0.5)] ring-1 ring-white/10 backdrop-blur"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setReplyTo(message);
+                    setMenuMessageId("");
+                  }}
+                  className={rowClass}
+                >
+                  <span className={iconClass}>↩</span>
+                  ပြန်ဖြေရန်
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void openForward(message)}
+                  className={rowClass}
+                >
+                  <span className={iconClass}>↪</span>
+                  ထပ်ဆင့်ပို့ရန်
+                </button>
+                {((message.message_type === "text" && message.content) || message.message_type === "sticker") && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => void copyMessage(message)}
+                    className={rowClass}
+                  >
+                    <span className={iconClass}>⧉</span>
+                    ကော်ပီကူးရန်
+                  </button>
+                )}
+                {mine && message.message_type === "text" && !stickerSrcOf(message) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setEditingId(message.id);
+                      setEditDraft(message.content || "");
+                      setMenuMessageId("");
+                    }}
+                    className={rowClass}
+                  >
+                    <span className={iconClass}>✎</span>
+                    ပြင်ရန်
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void toggleMessageFlag(message, "is_pinned")}
+                  className={rowClass}
+                >
+                  <span className={iconClass}>📌</span>
+                  {message.is_pinned ? "ချိတ်ဖြုတ်ရန်" : "ချိတ်ရန်"}
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void toggleMessageFlag(message, "is_starred")}
+                  className={rowClass}
+                >
+                  <span className={iconClass}>⭐</span>
+                  {message.is_starred ? "ကြယ်ဖြုတ်ရန်" : "ကြယ်မှတ်ရန်"}
+                </button>
+                {!mine && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuMessageId("");
+                      setReportTarget({ userId: message.sender_id, messageId: message.id });
+                    }}
+                    className={rowClass}
+                  >
+                    <span className={iconClass}>⚠️</span>
+                    တိုင်ကြားရန်
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void deleteForMe(message)}
+                  className={rowClass}
+                >
+                  <span className={iconClass}>🗑</span>
+                  ကိုယ့်အတွက်သာ ဖျက်ရန်
+                </button>
+                {mine && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuMessageId("");
+                      void deleteMessage(message.id);
+                    }}
+                    className={`${rowClass} text-red-400`}
+                  >
+                    <span className={iconClass}>🗑</span>
+                    ဖျက်ရန်
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {forwardMessage && (
         <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={() => setForwardMessage(null)}>

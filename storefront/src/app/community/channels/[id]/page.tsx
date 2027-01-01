@@ -131,6 +131,41 @@ export default function ChannelDetailPage() {
   const [analyticsReactions, setAnalyticsReactions] = useState<number | null>(null);
   const [analyticsViews, setAnalyticsViews] = useState<number | null>(null);
   const viewRecordedFor = useRef("");
+  // Messenger-style long-press action menu (post / comment).
+  const [menuTarget, setMenuTarget] = useState<
+    { type: "post"; post: Post } | { type: "comment"; comment: ChannelComment } | null
+  >(null);
+  const menuOpenedAtRef = useRef(0);
+  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!menuTarget) return;
+    menuOpenedAtRef.current = Date.now();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuTarget(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuTarget]);
+
+  function startLongPress(open: () => void) {
+    if (longPressTimer.current) clearTimeout(longPressTimer.current);
+    longPressTimer.current = setTimeout(open, 500);
+  }
+  function stopLongPress() {
+    if (longPressTimer.current) {
+      clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+  }
+  async function copyText(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      /* clipboard unavailable; ignore */
+    }
+    setMenuTarget(null);
+  }
 
   const galleryRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLInputElement>(null);
@@ -2315,6 +2350,18 @@ export default function ChannelDetailPage() {
                 <article
                   key={post.id}
                   className="rounded-2xl border border-[#eadcc5] bg-white p-4 shadow-sm"
+                  onPointerDown={(event) => {
+                    if ((event.target as HTMLElement).closest("button,input,textarea,a,video,select")) return;
+                    startLongPress(() => setMenuTarget({ type: "post", post }));
+                  }}
+                  onPointerUp={stopLongPress}
+                  onPointerLeave={stopLongPress}
+                  onPointerCancel={stopLongPress}
+                  onContextMenu={(event) => {
+                    if ((event.target as HTMLElement).closest("input,textarea")) return;
+                    event.preventDefault();
+                    setMenuTarget({ type: "post", post });
+                  }}
                 >
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <div className="text-xs font-bold text-[#b99558]">
@@ -2328,38 +2375,15 @@ export default function ChannelDetailPage() {
                       )}
                     </div>
 
-                    <div className="flex items-center gap-1">
-                      {canPost && (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void togglePinPost(post)}
-                          className="rounded-lg px-2 py-1 text-xs text-[#9b7135] disabled:opacity-50"
-                        >
-                          {post.is_pinned ? "📌 ဖြုတ်" : "📌 Pin"}
-                        </button>
-                      )}
-                      {(post.author_id === userId || canPost) && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void editPost(post)}
-                            className="rounded-lg px-2 py-1 text-xs text-[#791e30] disabled:opacity-50"
-                          >
-                            ပြင်ရန်
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void deletePost(post)}
-                            className="rounded-lg px-2 py-1 text-xs text-red-600 disabled:opacity-50"
-                          >
-                            ဖျက်ရန်
-                          </button>
-                        </>
-                      )}
-                    </div>
+                    <button
+                      type="button"
+                      aria-label="Post လုပ်ဆောင်ချက်များ"
+                      title="လုပ်ဆောင်ချက်များ"
+                      onClick={() => setMenuTarget({ type: "post", post })}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-base font-black leading-none text-[#791e30] transition hover:bg-[#fff3df] active:bg-[#f7e7c8]"
+                    >
+                      ⋯
+                    </button>
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -2381,7 +2405,21 @@ export default function ChannelDetailPage() {
                       မှတ်ချက်များ ({(comments[post.id] || []).length})
                     </p>
                     {(comments[post.id] || []).map((comment) => (
-                      <div key={comment.id} className="mb-2 flex items-start gap-2 rounded-xl bg-[#fffaf5] px-3 py-2">
+                      <div
+                        key={comment.id}
+                        className="mb-2 flex items-start gap-2 rounded-xl bg-[#fffaf5] px-3 py-2"
+                        onPointerDown={(event) => {
+                          if ((event.target as HTMLElement).closest("button,input,textarea,a")) return;
+                          startLongPress(() => setMenuTarget({ type: "comment", comment }));
+                        }}
+                        onPointerUp={stopLongPress}
+                        onPointerLeave={stopLongPress}
+                        onPointerCancel={stopLongPress}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          setMenuTarget({ type: "comment", comment });
+                        }}
+                      >
                         <div className="min-w-0 flex-1">
                           <p className="text-[10px] font-bold text-[#b99558]">
                             {comment.user_id === userId ? "သင်" : "Community Member"}
@@ -2391,16 +2429,15 @@ export default function ChannelDetailPage() {
                             {comment.content}
                           </p>
                         </div>
-                        {(comment.user_id === userId || canPost) && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void deleteComment(comment)}
-                            className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-bold text-red-600 disabled:opacity-50"
-                          >
-                            ဖျက်
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          aria-label="မှတ်ချက် လုပ်ဆောင်ချက်များ"
+                          title="လုပ်ဆောင်ချက်များ"
+                          onClick={() => setMenuTarget({ type: "comment", comment })}
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-black leading-none text-[#791e30] transition hover:bg-[#fff3df] active:bg-[#f7e7c8]"
+                        >
+                          ⋯
+                        </button>
                       </div>
                     ))}
                     {joined && commentsEnabled === false && (
@@ -2442,6 +2479,111 @@ export default function ChannelDetailPage() {
           </>
         )}
       </section>
+
+      {menuTarget && (() => {
+        const rowClass =
+          "flex w-full items-center gap-3 px-4 py-3 text-left text-[15px] font-semibold text-[#fff7ea] transition hover:bg-white/10 active:bg-white/15 disabled:opacity-50";
+        const iconClass = "w-6 shrink-0 text-center text-base leading-none";
+        const post = menuTarget.type === "post" ? menuTarget.post : null;
+        const comment = menuTarget.type === "comment" ? menuTarget.comment : null;
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={post ? "Post လုပ်ဆောင်ချက်များ" : "မှတ်ချက် လုပ်ဆောင်ချက်များ"}
+            className="fixed inset-0 z-[85] flex items-center justify-center overflow-hidden bg-black/55 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))] backdrop-blur-[2px]"
+            onClickCapture={(event) => {
+              if (Date.now() - menuOpenedAtRef.current < 400) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }}
+            onClick={() => setMenuTarget(null)}
+            onContextMenu={(event) => event.preventDefault()}
+          >
+            <div
+              className="flex max-h-full w-full max-w-[320px] flex-col items-start gap-3 overflow-y-auto overflow-x-hidden py-1"
+              onClick={(event) => event.stopPropagation()}
+            >
+              {post && userId && (
+                <OwlReactionBar
+                  targetId={post.id}
+                  targetType="channel"
+                  userId={userId}
+                  variant="overlay"
+                  onReacted={() => setMenuTarget(null)}
+                />
+              )}
+              <div
+                role="menu"
+                aria-label={post ? "Post လုပ်ဆောင်ချက်များ" : "မှတ်ချက် လုပ်ဆောင်ချက်များ"}
+                className="w-[260px] max-w-full shrink-0 overflow-hidden rounded-2xl bg-[#2b2126]/95 py-1.5 shadow-[0_16px_44px_rgba(0,0,0,0.5)] ring-1 ring-white/10 backdrop-blur"
+              >
+                {post?.content && (
+                  <button type="button" role="menuitem" onClick={() => void copyText(post.content || "")} className={rowClass}>
+                    <span className={iconClass}>⧉</span>
+                    ကော်ပီကူးရန်
+                  </button>
+                )}
+                {comment && (
+                  <button type="button" role="menuitem" onClick={() => void copyText(comment.content)} className={rowClass}>
+                    <span className={iconClass}>⧉</span>
+                    ကော်ပီကူးရန်
+                  </button>
+                )}
+                {post && canPost && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={busy}
+                    onClick={() => { setMenuTarget(null); void togglePinPost(post); }}
+                    className={rowClass}
+                  >
+                    <span className={iconClass}>📌</span>
+                    {post.is_pinned ? "ချိတ်ဖြုတ်ရန်" : "ချိတ်ရန်"}
+                  </button>
+                )}
+                {post && (post.author_id === userId || canPost) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={busy}
+                    onClick={() => { setMenuTarget(null); void editPost(post); }}
+                    className={rowClass}
+                  >
+                    <span className={iconClass}>✎</span>
+                    ပြင်ရန်
+                  </button>
+                )}
+                {post && (post.author_id === userId || canPost) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={busy}
+                    onClick={() => { setMenuTarget(null); void deletePost(post); }}
+                    className={`${rowClass} text-red-400`}
+                  >
+                    <span className={iconClass}>🗑</span>
+                    ဖျက်ရန်
+                  </button>
+                )}
+                {comment && (comment.user_id === userId || canPost) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={busy}
+                    onClick={() => { setMenuTarget(null); void deleteComment(comment); }}
+                    className={`${rowClass} text-red-400`}
+                  >
+                    <span className={iconClass}>🗑</span>
+                    ဖျက်ရန်
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </main>
   );
 }

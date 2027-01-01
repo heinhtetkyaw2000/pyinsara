@@ -637,63 +637,61 @@ export default function WalletPage() {
             </form>
           </section>
         ) : (
-          <div className="grid min-w-0 lg:grid-cols-2 gap-5 mt-1">
-            <section className="min-w-0 max-w-full bg-white rounded-[1.75rem] border border-[#eee5d6] shadow-sm shadow-[#541522]/5 p-4 sm:p-5">
-              <div className="flex justify-between items-center mb-5">
+          <div className="grid min-w-0 lg:grid-cols-2 gap-3 mt-1">
+            <section className="min-w-0 max-w-full bg-white rounded-2xl border border-[#eee5d6] shadow-sm shadow-[#541522]/5 p-3">
+              <div className="flex justify-between items-center mb-2.5">
                 <div>
-                  <div className="text-[10px] tracking-widest text-[#b18a4c] font-bold">တောင်းဆိုမှုများ</div>
-                  <h2 className="text-lg font-black text-[#791e30] mt-1">တောင်းဆိုမှု မှတ်တမ်း</h2>
+                  <h2 className="text-base font-black text-[#791e30]">တောင်းဆိုမှု မှတ်တမ်း</h2>
                 </div>
-                <span className="text-2xl text-[#bd9856]">◷</span>
+                <span className="text-base text-[#bd9856]">◷</span>
               </div>
-              <div className="space-y-3">
-                {requests.length === 0 && <p className="text-sm text-gray-400 py-8 text-center">တောင်းဆိုမှု မှတ်တမ်း မရှိသေးပါ။</p>}
+              <div className="space-y-2">
+                {requests.length === 0 && <p className="text-xs text-gray-400 py-4 text-center">တောင်းဆိုမှု မှတ်တမ်း မရှိသေးပါ။</p>}
                 {requests.map(r => (
-                  <div key={r.id} className="rounded-2xl bg-[#fdfbf7] border border-[#f0e9df] p-4 transition hover:border-[#e2c17d]/70">
+                  <div key={r.id} className="rounded-xl bg-[#fdfbf7] border border-[#f0e9df] px-3 py-2 transition hover:border-[#e2c17d]/70">
                     <div className="flex min-w-0 justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="font-bold text-sm">{r.request_type === "topup" ? "＋ ငွေဖြည့် တောင်းဆိုမှု" : "↗ ငွေထုတ် တောင်းဆိုမှု"}</div>
-                        <div className="text-xs text-gray-400 mt-1">{methodText[r.payment_method] || r.payment_method} · {new Date(r.created_at).toLocaleDateString()}</div>
+                        <div className="font-bold text-[13px] leading-snug">{r.request_type === "topup" ? "＋ ငွေဖြည့် တောင်းဆိုမှု" : "↗ ငွေထုတ် တောင်းဆိုမှု"}</div>
+                        <div className="text-[11px] text-gray-400 mt-0.5">{methodText[r.payment_method] || r.payment_method} · {new Date(r.created_at).toLocaleDateString()}</div>
                         {(r.payout_account_name || r.payout_account_number) && (
-                          <div className="text-xs text-gray-500 mt-1">
+                          <div className="text-[11px] text-gray-500 mt-0.5">
                             ငွေလက်ခံသူ - {r.payout_account_name || "-"} / {r.payout_account_number || "-"}
                           </div>
                         )}
                       </div>
                       <div className="shrink-0 text-right">
-                        <div className="font-black text-[#791e30] tabular-nums whitespace-nowrap">{money(r.amount_mmk)}</div>
-                        <span className={`inline-block text-[10px] mt-2 rounded-full px-3 py-1 font-bold ${r.status === "approved" ? "bg-green-100 text-green-700" : r.status === "rejected" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>{statusText[r.status] || r.status}</span>
+                        <div className="text-base font-black text-[#791e30] tabular-nums whitespace-nowrap">{money(r.amount_mmk)}</div>
+                        <span className={`inline-block text-[10px] mt-1 rounded-full px-2 py-0.5 font-bold ${r.status === "approved" ? "bg-green-100 text-green-700" : r.status === "rejected" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>{statusText[r.status] || r.status}</span>
                       </div>
                     </div>
-                    {r.admin_note && <p className="text-xs text-gray-500 mt-3 border-t pt-2">{r.admin_note}</p>}
+                    {r.admin_note && <p className="text-[11px] text-gray-500 mt-2 border-t pt-1.5">{r.admin_note}</p>}
                   </div>
                 ))}
               </div>
             </section>
 
-            <section className="min-w-0 max-w-full bg-white rounded-[1.75rem] border border-[#eee5d6] shadow-sm shadow-[#541522]/5 p-4 sm:p-5">
-              <div className="flex justify-between items-center mb-5">
+            <section className="min-w-0 max-w-full bg-white rounded-2xl border border-[#eee5d6] shadow-sm shadow-[#541522]/5 p-3">
+              <div className="flex justify-between items-center mb-2.5">
                 <div>
-                  <div className="text-[10px] tracking-widest text-[#b18a4c] font-bold">ငွေကြေးလှုပ်ရှားမှု</div>
-                  <h2 className="text-lg font-black text-[#791e30] mt-1">ငွေကြေး လှုပ်ရှားမှု</h2>
+                  <h2 className="text-base font-black text-[#791e30]">ငွေကြေး လှုပ်ရှားမှု</h2>
                 </div>
-                <span className="text-2xl text-[#bd9856]">⇄</span>
+                <span className="text-base text-[#bd9856]">⇄</span>
               </div>
-              <div className="space-y-3">
-                {transactions.length === 0 && <p className="text-sm text-gray-400 py-8 text-center">ငွေကြေးမှတ်တမ်း မရှိသေးပါ။</p>}
+              <div className="space-y-2">
+                {transactions.length === 0 && <p className="text-xs text-gray-400 py-4 text-center">ငွေကြေးမှတ်တမ်း မရှိသေးပါ။</p>}
                 {transactions.map(t => {
                   const amountValue = Number(t.amount_mmk || 0);
                   const incoming =
                     ["topup", "refund", "transfer_in"].includes(t.transaction_type) ||
                     (t.transaction_type === "adjustment" && amountValue >= 0);
                   return (
-                    <div key={t.id} className="rounded-2xl bg-[#fdfbf7] border border-[#f0e9df] p-4 flex justify-between gap-3 transition hover:border-[#e2c17d]/70">
+                    <div key={t.id} className="rounded-xl bg-[#fdfbf7] border border-[#f0e9df] px-3 py-2 flex justify-between gap-3 transition hover:border-[#e2c17d]/70">
                       <div className="min-w-0">
-                        <div className="font-bold text-sm truncate">{descriptionText(t)}</div>
-                        <div className="text-xs text-gray-400 mt-1">{transactionText[t.transaction_type] || t.transaction_type} · {new Date(t.created_at).toLocaleString()}</div>
-                        <div className="text-[10px] text-gray-400 mt-1">လက်ကျန် {money(t.balance_after_mmk)}</div>
+                        <div className="font-bold text-[13px] leading-snug truncate">{descriptionText(t)}</div>
+                        <div className="text-[11px] text-gray-400 mt-0.5">{transactionText[t.transaction_type] || t.transaction_type} · {new Date(t.created_at).toLocaleString()}</div>
+                        <div className="text-[10px] text-gray-400 mt-0.5">လက်ကျန် {money(t.balance_after_mmk)}</div>
                       </div>
-                      <div className={`font-black whitespace-nowrap ${incoming ? "text-green-700" : "text-[#a12d3d]"}`}>{incoming ? "+" : "−"}{money(Math.abs(amountValue))}</div>
+                      <div className={`text-base font-black whitespace-nowrap ${incoming ? "text-green-700" : "text-[#a12d3d]"}`}>{incoming ? "+" : "−"}{money(Math.abs(amountValue))}</div>
                     </div>
                   );
                 })}

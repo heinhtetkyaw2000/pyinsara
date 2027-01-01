@@ -191,6 +191,9 @@ function PdfViewer({
   const [zoom, setZoom] = useState(1);
   const [reloadKey, setReloadKey] = useState(0);
   const [saving, setSaving] = useState<number | null | undefined>(undefined);
+  const [copyProgress, setCopyProgress] = useState<number | null>(null);
+  const [copyNotice, setCopyNotice] = useState("");
+  const copyNoticeTimer = useRef<number | undefined>(undefined);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const pageEls = useRef<(HTMLDivElement | null)[]>([]);
   const pdfRef = useRef<any>(null);
@@ -292,6 +295,65 @@ function PdfViewer({
     setSaving(undefined);
   };
 
+  const showCopyNotice = (message: string) => {
+    setCopyNotice(message);
+    window.clearTimeout(copyNoticeTimer.current);
+    copyNoticeTimer.current = window.setTimeout(() => setCopyNotice(""), 5000);
+  };
+
+  const copyText = async () => {
+    const pdf = pdfRef.current;
+    if (copyProgress !== null) return;
+    if (!pdf || !numPages) {
+      showCopyNotice("စာအုပ် ဖွင့်ပြီးမှ စာသား ကူးပေးပါ။");
+      return;
+    }
+    setCopyProgress(0);
+    setCopyNotice("");
+    try {
+      const pages: string[] = [];
+      for (let pageNo = 1; pageNo <= pdf.numPages; pageNo += 1) {
+        const page = await pdf.getPage(pageNo);
+        const content = await page.getTextContent();
+        let pageText = "";
+        for (const item of content.items) {
+          if (!("str" in item)) continue;
+          pageText += item.str;
+          if (item.hasEOL) pageText += "\n";
+        }
+        if (pageText.trim()) pages.push(pageText.trim());
+        setCopyProgress(Math.round((pageNo / pdf.numPages) * 100));
+      }
+      const text = pages.join("\n\n").trim();
+      if (!text) {
+        showCopyNotice(
+          "ဒီစာအုပ်မှာ ကူးလို့ရတဲ့ စာသား မရှိပါ။ scan ဖတ်ထားတဲ့ စာမျက်နှာတွေ ဖြစ်နိုင်ပါတယ်။",
+        );
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        const copied = document.execCommand("copy");
+        textarea.remove();
+        if (!copied) throw new Error("copy failed");
+      }
+      showCopyNotice(
+        `စာသား ${text.length.toLocaleString("my-MM")} လုံး ကူးပြီးပါပြီ။`,
+      );
+    } catch {
+      showCopyNotice("စာသား ကူးလို့ မရပါ။ ထပ်ကြိုးစားပေးပါ။");
+    } finally {
+      setCopyProgress(null);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-[60] flex flex-col bg-[#f3ead9]"
@@ -299,7 +361,7 @@ function PdfViewer({
       aria-modal="true"
       aria-label={title}
     >
-      <div className="flex items-center gap-2 bg-gradient-to-r from-[#541522] to-[#791e30] px-3 py-2.5 text-white">
+      <div className="flex items-center gap-1.5 bg-gradient-to-r from-[#541522] to-[#791e30] px-2 py-2.5 text-white">
         <h2 className="min-w-0 flex-1 truncate text-sm font-bold leading-6">{title}</h2>
         {numPages > 0 && (
           <span className="shrink-0 text-[11px] font-bold text-[#f3dfae]">
@@ -314,7 +376,7 @@ function PdfViewer({
         >
           −
         </button>
-        <span className="w-10 shrink-0 text-center text-[11px] font-bold text-[#f3dfae]">
+        <span className="w-9 shrink-0 text-center text-[10px] font-bold text-[#f3dfae]">
           {Math.round(zoom * 100)}%
         </span>
         <button
@@ -327,9 +389,17 @@ function PdfViewer({
         </button>
         <button
           type="button"
+          onClick={copyText}
+          disabled={copyProgress !== null || numPages === 0}
+          className="h-8 shrink-0 whitespace-nowrap rounded-full border border-[#e2c17d]/50 px-2 text-[10px] font-black text-[#f3dfae] active:scale-[0.97] disabled:opacity-60"
+        >
+          {copyProgress === null ? "စာသားကူးရန်" : `ကူးနေသည် ${copyProgress}%`}
+        </button>
+        <button
+          type="button"
           onClick={save}
           disabled={saving !== undefined}
-          className="h-8 shrink-0 whitespace-nowrap rounded-full bg-[#e2c17d] px-3 text-[11px] font-black text-[#541522] active:scale-[0.97] disabled:opacity-60"
+          className="h-8 shrink-0 whitespace-nowrap rounded-full bg-[#e2c17d] px-2 text-[10px] font-black text-[#541522] active:scale-[0.97] disabled:opacity-60"
         >
           {saving === undefined
             ? "သိမ်းရန်"
@@ -393,6 +463,14 @@ function PdfViewer({
           ))
         )}
       </div>
+      {copyNotice && (
+        <div
+          role="status"
+          className="pointer-events-none absolute inset-x-4 bottom-6 z-10 mx-auto max-w-sm rounded-full bg-[#541522] px-4 py-2.5 text-center text-xs font-bold leading-5 text-[#f3dfae] shadow-lg"
+        >
+          {copyNotice}
+        </div>
+      )}
     </div>
   );
 }

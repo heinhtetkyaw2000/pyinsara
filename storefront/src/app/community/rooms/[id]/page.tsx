@@ -1693,7 +1693,7 @@ export default function ChatRoomPage() {
               }}
             >
               {mine && !message.is_deleted && userId && (
-                <OwlReactionBar targetId={message.id} targetType="message" userId={userId} />
+                <OwlReactionBar targetId={message.id} targetType="message" userId={userId} align="mine" />
               )}
               <div
                 className={`min-w-0 max-w-[78%] rounded-2xl px-4 py-3 shadow-sm ${
@@ -1937,7 +1937,7 @@ export default function ChatRoomPage() {
                 )}
               </div>
               {!mine && !message.is_deleted && userId && (
-                <OwlReactionBar targetId={message.id} targetType="message" userId={userId} />
+                <OwlReactionBar targetId={message.id} targetType="message" userId={userId} align="other" />
               )}
             </div>
             </Fragment>

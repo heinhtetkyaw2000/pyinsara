@@ -584,22 +584,6 @@ export default function DhammaPage() {
     return "YouTube ဗီဒီယို";
   };
 
-  const counts = {
-    books: books.length,
-    audio: visibleMedia.filter((x) => x.media_type === "audio").length,
-    video: visibleMedia.filter(
-      (x) => x.media_type === "video" || x.media_type === "youtube_video"
-    ).length,
-    live: visibleMedia.filter(
-      (x) => x.media_type === "youtube_live" && x.content_status !== "ended"
-    ).length,
-    replay: visibleMedia.filter(
-      (x) =>
-        x.media_type === "youtube_replay" ||
-        (x.media_type === "youtube_live" && x.content_status === "ended")
-    ).length,
-  };
-
   const visibleCount =
     filteredBooks.length + filteredMedia.length;
 
@@ -619,7 +603,7 @@ export default function DhammaPage() {
 
   return (
     <main className="min-h-screen bg-[#f8f1e6] text-[#302326] antialiased">
-      <section className="relative overflow-hidden bg-gradient-to-br from-[#2a0a12] via-[#541522] to-[#791e30] px-4 pb-10 pt-10 text-white sm:px-6 sm:pb-12 sm:pt-14 md:pb-16 md:pt-16">
+      <section className="relative overflow-hidden bg-gradient-to-br from-[#2a0a12] via-[#541522] to-[#791e30] px-4 pb-6 pt-6 text-white sm:px-6 sm:pb-8 sm:pt-8">
         <div className="pointer-events-none absolute -right-8 -top-14 select-none text-[190px] leading-none text-[#e2c17d]/10 sm:text-[240px]">
           ☸
         </div>
@@ -632,36 +616,14 @@ export default function DhammaPage() {
             PYINSARA သစ္စာဓမ္မ
           </p>
 
-          <div className="mt-6 text-4xl leading-none text-[#e2c17d] sm:mt-8 sm:text-5xl">❀</div>
-
-          <h1 className="mt-3 text-[2.55rem] font-black leading-[1.25] tracking-wide sm:text-5xl md:text-6xl">
-            သစ္စာဓမ္မ
-          </h1>
-
-          <p className="mt-4 max-w-2xl text-sm leading-8 text-rose-50/90 md:text-base md:leading-9">
-            ဓမ္မစာပေများ ဖတ်ရှုလေ့လာခြင်း၊ တရားတော်များ နားဆင်ခြင်း၊
-            ဗီဒီယိုများနှင့် တိုက်ရိုက်တရားပွဲများကို Pyinsara ထဲမှာပင်
-            အေးချမ်းစွာ လေ့လာနိုင်ပါသည်။
-          </p>
-
-          <div className="mt-6 flex flex-wrap gap-2 sm:mt-8 sm:gap-3">
-            <span className="rounded-full border border-[#e2c17d]/45 bg-white/10 px-3.5 py-1.5 text-[13px] font-semibold text-[#f3dfae] backdrop-blur-sm sm:px-4 sm:py-2 sm:text-sm">
-              ▤ စာအုပ် {counts.books}
-            </span>
-            <span className="rounded-full border border-[#e2c17d]/45 bg-white/10 px-3.5 py-1.5 text-[13px] font-semibold text-[#f3dfae] backdrop-blur-sm sm:px-4 sm:py-2 sm:text-sm">
-              ♫ အသံတရား {counts.audio}
-            </span>
-            <span className="rounded-full border border-[#e2c17d]/45 bg-white/10 px-3.5 py-1.5 text-[13px] font-semibold text-[#f3dfae] backdrop-blur-sm sm:px-4 sm:py-2 sm:text-sm">
-              ▷ ဗီဒီယို {counts.video}
-            </span>
-            <span className="rounded-full border border-[#e2c17d]/45 bg-white/10 px-3.5 py-1.5 text-[13px] font-semibold text-[#f3dfae] backdrop-blur-sm sm:px-4 sm:py-2 sm:text-sm">
-              ● LIVE {counts.live}
-            </span>
+          <div className="mt-3 flex items-center gap-2.5">
+            <span className="text-2xl leading-none text-[#e2c17d] sm:text-3xl">❀</span>
+            <h1 className="text-3xl font-black leading-[1.25] tracking-wide sm:text-4xl">
+              သစ္စာဓမ္မ
+            </h1>
           </div>
 
-          <div className="mt-7 h-px bg-gradient-to-r from-transparent via-[#e2c17d]/70 to-transparent sm:mt-9" />
-
-          <p className="mt-4 text-xs leading-6 tracking-wide text-[#e2c17d]/85">
+          <p className="mt-2 text-xs leading-6 tracking-wide text-[#e2c17d]/85">
             ဓမ္မကို လေ့လာခြင်းသည် စိတ်၏အလင်းရောင်
           </p>
         </div>

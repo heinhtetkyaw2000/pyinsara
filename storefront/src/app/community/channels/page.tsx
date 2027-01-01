@@ -37,7 +37,7 @@ export default function ChannelsPage() {
     if (!currentUserId) {
       setChannels([]);
       setLoading(false);
-      setError("Channel များကြည့်ရန် Login ဝင်ပါ။");
+      setError("ချန်နယ် များကြည့်ရန် အကောင့်ဝင်ပါ။");
       return;
     }
 
@@ -176,8 +176,7 @@ export default function ChannelsPage() {
               ←
             </Link>
             <div>
-              <h1 className="text-lg font-black text-[#791e30]">Channels</h1>
-              <p className="text-xs text-[#927f70]">Community Channels</p>
+              <h1 className="text-lg font-black text-[#791e30]">ချန်နယ်များ</h1>
             </div>
           </div>
 
@@ -187,7 +186,7 @@ export default function ChannelsPage() {
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Channel ရှာဖွေပါ..."
+            placeholder="ချန်နယ် ရှာဖွေပါ..."
             className="w-full rounded-2xl border border-[#eadcc5] bg-white px-4 py-3 text-sm outline-none focus:border-[#b99558]"
           />
         </div>
@@ -206,7 +205,7 @@ export default function ChannelsPage() {
           <div className="rounded-2xl border border-dashed border-[#d9c6a6] bg-white p-8 text-center">
             <div className="text-4xl">📢</div>
             <h2 className="mt-3 font-bold text-[#791e30]">
-              {search ? "ရှာဖွေမှု မတွေ့ပါ" : "Channel မရှိသေးပါ"}
+              {search ? "ရှာဖွေမှု မတွေ့ပါ" : "ချန်နယ် မရှိသေးပါ"}
             </h2>
             <p className="mt-1 text-sm text-[#927f70]">
               ချန်နယ်အသစ်ဖန်တီးရန် အောက်ညာဘက်ရှိ (+) ခလုတ်ကို နှိပ်ပါ။
@@ -250,7 +249,7 @@ export default function ChannelsPage() {
                 )}
                 <p className="mt-1 text-[11px] text-[#927f70]">
                   {channel.member_count || 0} subscribers
-                  {channel.visibility === "private" ? " · Private" : ""}
+                  {channel.visibility === "private" ? " · သီးသန့်" : ""}
                 </p>
               </div>
 
@@ -270,7 +269,7 @@ export default function ChannelsPage() {
                         onClick={() => void leaveChannel(channel)}
                         className="rounded-xl border border-[#eadcc5] px-3 py-2 text-xs font-bold text-[#927f70] disabled:opacity-50"
                       >
-                        Leave
+                        ထွက်ရန်
                       </button>
                     )}
                   </>
@@ -281,11 +280,11 @@ export default function ChannelsPage() {
                     onClick={() => void joinChannel(channel)}
                     className="rounded-xl bg-[#791e30] px-3 py-2 text-xs font-bold text-[#f1d493] disabled:opacity-50"
                   >
-                    {busyId === channel.id ? "..." : "Subscribe"}
+                    {busyId === channel.id ? "..." : "စာရင်းသွင်းရန်"}
                   </button>
                 ) : (
                   <span className="rounded-xl bg-[#f5eadb] px-3 py-2 text-xs text-[#927f70]">
-                    Private
+                    သီးသန့်
                   </span>
                 )}
               </div>
@@ -298,7 +297,7 @@ export default function ChannelsPage() {
           onClick={() => void loadChannels()}
           className="w-full rounded-xl border border-[#eadcc5] bg-white py-3 text-sm font-bold text-[#791e30]"
         >
-          ↻ Refresh
+          ↻ ပြန်ဖွင့်
         </button>
       </section>
     </main>

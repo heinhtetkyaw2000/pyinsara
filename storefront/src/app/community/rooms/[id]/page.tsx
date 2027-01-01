@@ -27,6 +27,28 @@ type Message = {
   is_starred?: boolean;
 };
 
+// Force the browser to paint a video frame as the preview thumbnail:
+// append a #t= media fragment (after any signed-URL query string) and
+// seek slightly into the video once metadata loads. Without this,
+// Android Chrome shows a grey/black poster until play is pressed.
+function videoFrameSrc(url: string): string {
+  if (!url) return url;
+  const base = url.split("#")[0];
+  return `${base}#t=0.5`;
+}
+
+function seekVideoFrame(event: { currentTarget: HTMLVideoElement }) {
+  const video = event.currentTarget;
+  try {
+    if (video.currentTime < 0.1 && Number.isFinite(video.duration) && video.duration > 0) {
+      video.currentTime = Math.min(0.5, video.duration / 2);
+    }
+  } catch {
+    // Seeking before enough data loads can throw on some browsers;
+    // the #t= fragment alone still gives a first frame.
+  }
+}
+
 type ForwardRoom = { id: string; room_type: string; title: string | null };
 // Phase 3: owl stickers (public/owls/*.webp). The live DB rejects
 // message_type "sticker", so stickers are sent as message_type "text"
@@ -44,7 +66,7 @@ const STICKERS = [
 ];
 
 function stickerLabel(content: string | null): string {
-  return STICKERS.find((sticker) => sticker.src === content)?.label || "ဇီးကွက် Sticker";
+  return STICKERS.find((sticker) => sticker.src === content)?.label || "ဇီးကွက် စတစ်ကာ";
 }
 
 function isStickerPath(content: string | null): content is string {
@@ -78,17 +100,17 @@ function messageText(message: Message): string {
   switch (message.message_type) {
     case "text": {
       const sticker = parseStickerMarker(message.content);
-      return sticker ? `🦉 [Sticker: ${stickerLabel(sticker)}]` : message.content || "";
+      return sticker ? `🦉 [စတစ်ကာ: ${stickerLabel(sticker)}]` : message.content || "";
     }
-    case "sticker": return `🦉 [Sticker: ${stickerLabel(message.content)}]`;
+    case "sticker": return `🦉 [စတစ်ကာ: ${stickerLabel(message.content)}]`;
     case "image": return `[ဓာတ်ပုံ${message.media_name ? `: ${message.media_name}` : ""}]`;
     case "video": return `[ဗီဒီယို${message.media_name ? `: ${message.media_name}` : ""}]`;
     case "audio": return `[အသံဖိုင်${message.media_name ? `: ${message.media_name}` : ""}]`;
     case "file": return `[ဖိုင်: ${message.media_name || message.content || ""}]`;
     case "location": return "[တည်နေရာ]";
     case "contact": {
-      try { return `[Contact: ${JSON.parse(message.content || "{}").full_name || ""}]`; }
-      catch { return "[Contact]"; }
+      try { return `[အဆက်အသွယ်: ${JSON.parse(message.content || "{}").full_name || ""}]`; }
+      catch { return "[အဆက်အသွယ်]"; }
     }
     case "article": {
       try { const a = JSON.parse(message.content || "{}"); return `[ဆောင်းပါး: ${a.title || a.url || ""}]`; }
@@ -300,7 +322,7 @@ export default function ChatRoomPage() {
       .maybeSingle();
 
     if (memberError || !membership) {
-      setError("ဒီ Chat ခန်းကို ဝင်ခွင့်မရှိပါ။");
+      setError("ဒီ စကားပြော ခန်းကို ဝင်ခွင့်မရှိပါ။");
       setLoading(false);
       return;
     }
@@ -313,7 +335,7 @@ export default function ChatRoomPage() {
       .single();
 
     if (roomError || !roomData) {
-      setError("Chat ခန်းကို ရယူမရပါ။");
+      setError("စကားပြော ခန်းကို ရယူမရပါ။");
       setLoading(false);
       return;
     }
@@ -404,7 +426,7 @@ export default function ChatRoomPage() {
         }
       }
     } else {
-      setHeaderName(roomData.title || "Group Chat");
+      setHeaderName(roomData.title || "အုပ်စုစကားပြော");
 
       const { data: groupMembers } = await supabase
         .from("py_community_members")
@@ -675,7 +697,7 @@ export default function ChatRoomPage() {
 
   function checkCanSend(): boolean {
     if (room?.room_type === "direct" && partnerId && blockedIds.includes(partnerId)) {
-      setError("ဒီသူကို ပိတ်ဆို့ (Block) ထားသောကြောင့် စာပို့၍ မရပါ။");
+      setError("ဒီသူကို ပိတ်ဆို့ ထားသောကြောင့် စာပို့၍ မရပါ။");
       return false;
     }
     const now = Date.now();
@@ -736,7 +758,7 @@ export default function ChatRoomPage() {
         reply_to: replyTo?.id || null,
       });
     if (sendError) {
-      setError("Sticker ပို့မရပါ။ " + sendError.message);
+      setError("စတစ်ကာ ပို့မရပါ။ " + sendError.message);
       setSending(false);
       return;
     }
@@ -753,7 +775,7 @@ export default function ChatRoomPage() {
         !hiddenIds.includes(message.id) &&
         (message.sender_id === userId || !blockedIds.includes(message.sender_id))
     );
-    const title = room?.room_type === "direct" ? headerName || "တိုက်ရိုက်စကားပြော" : room?.title || "Group Chat";
+    const title = room?.room_type === "direct" ? headerName || "တိုက်ရိုက်စကားပြော" : room?.title || "အုပ်စုစကားပြော";
     const stamp = new Date();
     const yyyymmdd = `${stamp.getFullYear()}${String(stamp.getMonth() + 1).padStart(2, "0")}${String(stamp.getDate()).padStart(2, "0")}`;
     let body: string;
@@ -779,7 +801,7 @@ export default function ChatRoomPage() {
       );
     } else {
       const lines = [
-        `Pyinsara Chat Backup — ${title}`,
+        `ပဉ္စရာ စကားပြော အရန်သိမ်းဆည်းမှု — ${title}`,
         `ထုတ်ယူချိန်: ${stamp.toLocaleString("my-MM")}`,
         "မှတ်ချက်: ဒီဖုန်းမှာ ဖတ်ပြီးစာများသာ ပါဝင်သည် (loaded messages only)။ အဟောင်းစာများ လိုလျှင် အပေါ်သို့ scroll လုပ်ပြီး ထပ်ဖတ်ပြီးမှ ထုတ်ယူပါ။",
         "",
@@ -799,7 +821,7 @@ export default function ChatRoomPage() {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setNotice(`Chat backup (${exportable.length} စာ) ထုတ်ယူပြီးပါပြီ။ ဖတ်ပြီးစာများသာ ပါဝင်သည်။`);
+    setNotice(`စကားပြော အရန်သိမ်းဆည်းမှု (${exportable.length} စာ) ထုတ်ယူပြီးပါပြီ။ ဖတ်ပြီးစာများသာ ပါဝင်သည်။`);
   }
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -870,7 +892,7 @@ export default function ChatRoomPage() {
       });
 
     if (messageError) {
-      setError("ဖိုင်တင်ပြီးပါပြီ။ Message မသိမ်းနိုင်ပါ။ " + messageError.message);
+      setError("ဖိုင်တင်ပြီးပါပြီ။ စာ မသိမ်းနိုင်ပါ။ " + messageError.message);
     } else {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       setPreviewUrl("");
@@ -886,7 +908,7 @@ export default function ChatRoomPage() {
     setAttachmentMenuOpen(false);
 
     if (!navigator.geolocation) {
-      setError("ဒီဖုန်း Browser မှာ Location အသုံးမပြုနိုင်ပါ။");
+      setError("ဒီဖုန်း ဘရောက်ဆာ မှာ တည်နေရာ အသုံးမပြုနိုင်ပါ။");
       return;
     }
 
@@ -906,7 +928,7 @@ export default function ChatRoomPage() {
           });
 
         if (sendError) {
-          setError("Location မပို့နိုင်ပါ။ " + sendError.message);
+          setError("တည်နေရာ မပို့နိုင်ပါ။ " + sendError.message);
         } else {
           setReplyTo(null);
           await loadRoom();
@@ -915,8 +937,8 @@ export default function ChatRoomPage() {
       (geoError) => {
         setError(
           geoError.code === 1
-            ? "Location ခွင့်ပြုချက် မရပါ။ ဖုန်း Settings မှ ခွင့်ပြုပေးပါ။"
-            : "လက်ရှိ Location ကို ရယူမရပါ။ ထပ်ကြိုးစားပါ။"
+            ? "တည်နေရာ ခွင့်ပြုချက် မရပါ။ ဖုန်း ဆက်တင်မှ ခွင့်ပြုပေးပါ။"
+            : "လက်ရှိ တည်နေရာ ကို ရယူမရပါ။ ထပ်ကြိုးစားပါ။"
         );
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
@@ -925,7 +947,7 @@ export default function ChatRoomPage() {
 
   async function shareContact() {
     setAttachmentMenuOpen(false);
-    const term = window.prompt("မျှဝေမည့်သူ၏ အမည် သို့မဟုတ် Username ကို ရိုက်ထည့်ပါ။");
+    const term = window.prompt("မျှဝေမည့်သူ၏ အမည် သို့မဟုတ် အသုံးပြုသူအမည် ကို ရိုက်ထည့်ပါ။");
     if (!term?.trim()) return;
 
     const query = term.trim();
@@ -939,19 +961,19 @@ export default function ChatRoomPage() {
     ).filter((profile) => profile.id !== userId);
 
     if (!matches.length) {
-      setError("ရှာဖွေထားသော Contact ကို မတွေ့ပါ။");
+      setError("ရှာဖွေထားသော အဆက်အသွယ် ကို မတွေ့ပါ။");
       return;
     }
 
     const choices = matches
       .map((profile, index) => `${index + 1}. ${profile.full_name || profile.username || "အမည်မရှိ"}${profile.username ? ` (@${profile.username})` : ""}`)
       .join("\n");
-    const answer = window.prompt(`မျှဝေမည့် Contact နံပါတ်ကို ရွေးပါ။\n${choices}`);
+    const answer = window.prompt(`မျှဝေမည့် အဆက်အသွယ် နံပါတ်ကို ရွေးပါ။\n${choices}`);
     if (!answer) return;
 
     const index = Number(answer) - 1;
     if (!Number.isInteger(index) || index < 0 || index >= matches.length) {
-      setError("Contact နံပါတ် မှားယွင်းနေပါတယ်။");
+      setError("အဆက်အသွယ် နံပါတ် မှားယွင်းနေပါတယ်။");
       return;
     }
 
@@ -967,13 +989,13 @@ export default function ChatRoomPage() {
       reply_to: replyTo?.id || null,
     });
 
-    if (sendError) setError("Contact မမျှဝေနိုင်ပါ။ " + sendError.message);
+    if (sendError) setError("အဆက်အသွယ် မမျှဝေနိုင်ပါ။ " + sendError.message);
     else { setReplyTo(null); await loadRoom(); }
   }
 
   async function shareArticle() {
     setAttachmentMenuOpen(false);
-    const rawUrl = window.prompt("မျှဝေမည့် Article / Website URL ကို ထည့်ပါ။");
+    const rawUrl = window.prompt("မျှဝေမည့် ဆောင်းပါး / ဝဘ်ဆိုက် URL ကို ထည့်ပါ။");
     if (!rawUrl?.trim()) return;
 
     let url: URL;
@@ -985,7 +1007,7 @@ export default function ChatRoomPage() {
       return;
     }
 
-    const title = window.prompt("Article ခေါင်းစဉ် (မထည့်လည်းရပါတယ်)") || url.hostname;
+    const title = window.prompt("ဆောင်းပါး ခေါင်းစဉ် (မထည့်လည်းရပါတယ်)") || url.hostname;
     const { error: sendError } = await supabase.from("py_community_messages").insert({
       room_id: roomId,
       sender_id: userId,
@@ -994,7 +1016,7 @@ export default function ChatRoomPage() {
       reply_to: replyTo?.id || null,
     });
 
-    if (sendError) setError("Article မမျှဝေနိုင်ပါ။ " + sendError.message);
+    if (sendError) setError("ဆောင်းပါး မမျှဝေနိုင်ပါ။ " + sendError.message);
     else { setReplyTo(null); await loadRoom(); }
   }
 
@@ -1087,16 +1109,16 @@ export default function ChatRoomPage() {
         setBlockedIds((prev) => prev.filter((id) => id !== targetId));
         setNotice("ပိတ်ဆို့မှု ဖြုတ်လိုက်ပါပြီ။");
       } else {
-        if (!window.confirm("ဒီသူကို ပိတ်ဆို့ (Block) မှာ သေချာပါသလား။ သူ့စာများ မမြင်ရတော့ပါ။")) return;
+        if (!window.confirm("ဒီသူကို ပိတ်ဆို့ မှာ သေချာပါသလား။ သူ့စာများ မမြင်ရတော့ပါ။")) return;
         const { error } = await supabase.from("py_community_blocks")
           .insert({ blocker_id: userId, blocked_id: targetId });
         if (error) throw error;
         setBlockedIds((prev) => [...prev, targetId]);
-        setNotice("ပိတ်ဆို့ (Block) လိုက်ပါပြီ။");
+        setNotice("ပိတ်ဆို့လိုက်ပါပြီ။");
       }
       setError("");
     } catch {
-      setError("Block လုပ်မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+      setError("ပိတ်ဆို့မရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်။");
     }
   }
 
@@ -1114,7 +1136,7 @@ export default function ChatRoomPage() {
       setNotice("တိုင်ကြားချက် ပို့ပြီးပါပြီ။ စီမံခန့်ခွဲသူ စစ်ဆေးပါမည်။");
       setError("");
     } catch {
-      setError("တိုင်ကြားချက် ပို့မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+      setError("တိုင်ကြားချက် ပို့မရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်။");
     }
     setReportTarget(null);
     setReportReason("");
@@ -1128,7 +1150,7 @@ export default function ChatRoomPage() {
         .insert({ user_id: userId, message_id: message.id });
       if (error) throw error;
     } catch {
-      setError("ကိုယ့်အတွက်သာ ဖျက်ခြင်းကို မသိမ်းနိုင်သေးပါ။ Database SQL run ပြီးမှ အမြဲတမ်း အလုပ်လုပ်ပါမည်။");
+      setError("ကိုယ့်အတွက်သာ ဖျက်ခြင်းကို မသိမ်းနိုင်သေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အမြဲတမ်း အလုပ်လုပ်ပါမည်။");
     }
   }
 
@@ -1142,7 +1164,7 @@ export default function ChatRoomPage() {
       setError("");
       await loadRoom();
     } catch {
-      setError("သိမ်းမရသေးပါ။ Database SQL run ပြီးမှ / ခွင့်ပြုချက် ရှိမှ အလုပ်လုပ်ပါမည်။");
+      setError("သိမ်းမရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ / ခွင့်ပြုချက် ရှိမှ အလုပ်လုပ်ပါမည်။");
     }
   }
 
@@ -1172,7 +1194,7 @@ export default function ChatRoomPage() {
       setInviteQuery("");
       await loadRoom();
     } catch {
-      setError("အဖွဲ့ဝင် ထည့်မရပါ။ ခွင့်ပြုချက် (RLS) ကြောင့် ဖြစ်နိုင်ပါသည်။");
+      setError("အဖွဲ့ဝင် ထည့်မရပါ။ ခွင့်ပြုချက် ကြောင့် ဖြစ်နိုင်ပါသည်။");
     }
   }
 
@@ -1185,7 +1207,7 @@ export default function ChatRoomPage() {
       setNotice("အဖွဲ့ဝင် ဖယ်ရှားပြီးပါပြီ။");
       await loadRoom();
     } catch {
-      setError("အဖွဲ့ဝင် ဖယ်ရှားမရပါ။ ခွင့်ပြုချက် (RLS) ကြောင့် ဖြစ်နိုင်ပါသည်။");
+      setError("အဖွဲ့ဝင် ဖယ်ရှားမရပါ။ ခွင့်ပြုချက် ကြောင့် ဖြစ်နိုင်ပါသည်။");
     }
   }
 
@@ -1194,10 +1216,10 @@ export default function ChatRoomPage() {
       const { error } = await supabase.from("py_community_members")
         .update({ role }).eq("room_id", roomId).eq("user_id", targetId);
       if (error) throw error;
-      setNotice(role === "admin" ? "Admin ခန့်ပြီးပါပြီ။" : "Admin ဖြုတ်ပြီးပါပြီ။");
+      setNotice(role === "admin" ? "စီမံသူ ခန့်ပြီးပါပြီ။" : "စီမံသူ ဖြုတ်ပြီးပါပြီ။");
       await loadRoom();
     } catch {
-      setError("Role ပြောင်းမရပါ။ ခွင့်ပြုချက် (RLS) ကြောင့် ဖြစ်နိုင်ပါသည်။");
+      setError("အခန်းကဏ္ဍ ပြောင်းမရပါ။ ခွင့်ပြုချက် ကြောင့် ဖြစ်နိုင်ပါသည်။");
     }
   }
 
@@ -1210,9 +1232,9 @@ export default function ChatRoomPage() {
       if (upError) throw upError;
       const { data: signed } = await supabase.storage.from("py-community-media")
         .createSignedUrl(path, 60 * 60 * 24 * 365);
-      await updateRoomField({ avatar_path: signed?.signedUrl || path }, "Group ဓာတ်ပုံ ပြောင်းပြီးပါပြီ။");
+      await updateRoomField({ avatar_path: signed?.signedUrl || path }, "အုပ်စု ဓာတ်ပုံ ပြောင်းပြီးပါပြီ။");
     } catch {
-      setError("Group ဓာတ်ပုံ တင်မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+      setError("အုပ်စု ဓာတ်ပုံ တင်မရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်။");
     }
   }
 
@@ -1238,8 +1260,8 @@ export default function ChatRoomPage() {
       ));
       if (field === "is_pinned") void loadRoom();
       setError(field === "is_pinned"
-        ? "ချိတ်၍ မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။"
-        : "ကြယ်မှတ်၍ မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+        ? "ချိတ်၍ မရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်။"
+        : "ကြယ်မှတ်၍ မရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်။");
     }
   }
 
@@ -1326,7 +1348,7 @@ export default function ChatRoomPage() {
   async function startRecording() {
     if (recording) return;
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      setError("ဒီ Browser မှာ အသံသွင်းလို့ မရပါ။");
+      setError("ဒီ ဘရောက်ဆာ မှာ အသံသွင်းလို့ မရပါ။");
       return;
     }
     try {
@@ -1362,7 +1384,7 @@ export default function ChatRoomPage() {
       setError("");
       recordTimerRef.current = setInterval(() => setRecordSeconds((value) => value + 1), 1000);
     } catch {
-      setError("မိုက်ခရိုဖုန်း ခွင့်ပြုချက် မရပါ။ Browser Settings မှ ခွင့်ပြုပေးပါ။");
+      setError("မိုက်ခရိုဖုန်း ခွင့်ပြုချက် မရပါ။ ဘရောက်ဆာ ဆက်တင်မှ ခွင့်ပြုပေးပါ။");
     }
   }
 
@@ -1416,10 +1438,10 @@ export default function ChatRoomPage() {
     return (
       <main className="min-h-screen bg-[#fffaf5] p-6">
         <Link href="/community" className="text-[#791e30]">
-          ← Community သို့ပြန်ရန်
+          ← ဆက်သွယ်ရေး သို့ပြန်ရန်
         </Link>
         <p className="mt-6 rounded-xl bg-red-50 p-4 text-red-700">
-          {error || "Chat ခန်း မတွေ့ပါ။"}
+          {error || "စကားပြော ခန်း မတွေ့ပါ။"}
         </p>
       </main>
     );
@@ -1435,12 +1457,12 @@ export default function ChatRoomPage() {
           ←
         </Link>
 
-        <button type="button" onClick={() => setSettingsOpen((open) => !open)} aria-label="Chat ဆက်တင်" className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
+        <button type="button" onClick={() => setSettingsOpen((open) => !open)} aria-label="စကားပြော ဆက်တင်" className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#e2c17d] bg-white/15 text-lg text-[#e2c17d]">
           {room.room_type === "direct" && headerAvatar
             ? <img src={headerAvatar} alt={headerName} className="h-full w-full object-cover" />
             : room.room_type === "group" && groupAvatar
-              ? <img src={groupAvatar} alt={room.title || "Group"} className="h-full w-full object-cover" />
+              ? <img src={groupAvatar} alt={room.title || "အုပ်စု"} className="h-full w-full object-cover" />
               : room.room_type === "group" ? "👥" : "🦉"}
         </span>
 
@@ -1478,7 +1500,7 @@ export default function ChatRoomPage() {
       {settingsOpen && (
         <div className="border-b border-[#eadcc8] bg-white px-3 py-3">
           <div className="mx-auto max-w-2xl space-y-3 text-sm">
-            <p className="font-bold text-[#791e30]">⚙️ Chat ဆက်တင်</p>
+            <p className="font-bold text-[#791e30]">⚙️ စကားပြော ဆက်တင်</p>
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => setSearchOpen((open) => !open)} className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]">🔍 ရှာဖွေရန်</button>
               <button type="button" onClick={() => void toggleRoomMute()} className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]">{roomMuted ? "🔔 အသံပြန်ဖွင့်ရန်" : "🔕 အသံပိတ်ရန်"}</button>
@@ -1486,7 +1508,7 @@ export default function ChatRoomPage() {
             {room.room_type === "direct" && partnerId && (
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => void toggleBlock(partnerId)} className="rounded-lg bg-red-50 px-3 py-2 font-bold text-red-700">
-                  {blockedIds.includes(partnerId) ? "🚫 ပိတ်ဆို့မှု ဖြုတ်ရန်" : "🚫 ပိတ်ဆို့ရန် (Block)"}
+                  {blockedIds.includes(partnerId) ? "🚫 ပိတ်ဆို့မှု ဖြုတ်ရန်" : "🚫 ပိတ်ဆို့ရန်"}
                 </button>
                 <button type="button" onClick={() => setReportTarget({ userId: partnerId })} className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]">
                   ⚠️ တိုင်ကြားရန်
@@ -1502,12 +1524,12 @@ export default function ChatRoomPage() {
                       <span className="min-w-0 flex-1 truncate">
                         {member.name}
                         <span className="ml-1 text-xs text-stone-400">
-                          {member.role === "owner" ? "(ပိုင်ရှင်)" : member.role === "admin" ? "(Admin)" : ""}
+                          {member.role === "owner" ? "(ပိုင်ရှင်)" : member.role === "admin" ? "(စီမံသူ)" : ""}
                         </span>
                       </span>
                       {myRole === "owner" && member.role !== "owner" && member.user_id !== userId && (
                         <button type="button" onClick={() => void setMemberRole(member.user_id, member.role === "admin" ? "member" : "admin")} className="rounded-lg bg-[#fff5e8] px-2 py-1 text-xs font-bold text-[#791e30]">
-                          {member.role === "admin" ? "Admin ဖြုတ်" : "Admin ခန့်"}
+                          {member.role === "admin" ? "စီမံသူ ဖြုတ်" : "စီမံသူ ခန့်"}
                         </button>
                       )}
                       {isGroupAdmin && member.role !== "owner" && member.user_id !== userId && (
@@ -1519,7 +1541,7 @@ export default function ChatRoomPage() {
                 {isGroupAdmin && (
                   <>
                     <div className="flex gap-2">
-                      <input value={inviteQuery} onChange={(e) => setInviteQuery(e.target.value)} placeholder="ဖိတ်ခေါ်မည့်သူ အမည်/Username ရှာပါ" className="min-w-0 flex-1 rounded-xl border border-[#eadcc8] bg-[#fffaf5] px-3 py-2 outline-none" />
+                      <input value={inviteQuery} onChange={(e) => setInviteQuery(e.target.value)} placeholder="ဖိတ်ခေါ်မည့်သူ အမည်/အသုံးပြုသူအမည် ရှာပါ" className="min-w-0 flex-1 rounded-xl border border-[#eadcc8] bg-[#fffaf5] px-3 py-2 outline-none" />
                       <button type="button" onClick={() => void searchInvite()} className="rounded-xl bg-[#791e30] px-3 py-2 font-bold text-white">ရှာရန်</button>
                     </div>
                     {inviteResults.map((result) => (
@@ -1530,8 +1552,8 @@ export default function ChatRoomPage() {
                     ))}
                     <div className="flex flex-wrap gap-2">
                       <button type="button" className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]" onClick={() => {
-                        const name = window.prompt("Group အမည်အသစ်", room.title || "");
-                        if (name?.trim()) void updateRoomField({ title: name.trim() }, "Group အမည် ပြောင်းပြီးပါပြီ။");
+                        const name = window.prompt("အုပ်စု အမည်အသစ်", room.title || "");
+                        if (name?.trim()) void updateRoomField({ title: name.trim() }, "အုပ်စု အမည် ပြောင်းပြီးပါပြီ။");
                       }}>✏️ အမည်ပြောင်းရန်</button>
                       <button type="button" className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]" onClick={() => groupPhotoInputRef.current?.click()}>🖼️ ဓာတ်ပုံပြောင်းရန်</button>
                       <input ref={groupPhotoInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => {
@@ -1545,7 +1567,7 @@ export default function ChatRoomPage() {
                       }}>📢 ကြေညာချက်</button>
                       <button type="button" className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]" onClick={() => {
                         void navigator.clipboard?.writeText(roomId).catch(() => {});
-                        setNotice("ဖိတ်ခေါ်ကုဒ် ကူးပြီးပါပြီ။ Community ဆက်တင်မှ ကုဒ်ထည့်ပြီး ဝင်နိုင်ပါသည်။");
+                        setNotice("ဖိတ်ခေါ်ကုဒ် ကူးပြီးပါပြီ။ ဆက်သွယ်ရေး ဆက်တင်မှ ကုဒ်ထည့်ပြီး ဝင်နိုင်ပါသည်။");
                       }}>🔗 ဖိတ်ခေါ်ကုဒ် ကူးရန်</button>
                     </div>
                   </>
@@ -1554,7 +1576,7 @@ export default function ChatRoomPage() {
             )}
             {(room.room_type === "direct" || isGroupAdmin) && (
               <label className="flex items-center gap-2">
-                <span className="flex-1">⏳ ပျောက်ကွယ်စာ (Disappearing)</span>
+                <span className="flex-1">⏳ ပျောက်ကွယ်စာ</span>
                 <select
                   value={disappearingHours ?? 0}
                   onChange={(e) => {
@@ -1570,9 +1592,9 @@ export default function ChatRoomPage() {
                 </select>
               </label>
             )}
-            <p className="text-xs text-stone-400">ပျောက်ကွယ်စာသည် ဒီဖုန်းတွင် ပြသမှုကိုသာ ဖျောက်ထားခြင်းဖြစ်ပြီး Server မှ အပြီးတိုင် ဖျက်ခြင်း မဟုတ်သေးပါ။</p>
+            <p className="text-xs text-stone-400">ပျောက်ကွယ်စာသည် ဒီဖုန်းတွင် ပြသမှုကိုသာ ဖျောက်ထားခြင်းဖြစ်ပြီး ဆာဗာမှ အပြီးတိုင် ဖျက်ခြင်း မဟုတ်သေးပါ။</p>
             <div>
-              <p className="mb-1 font-bold text-[#791e30]">💾 Chat Backup ထုတ်ယူရန်</p>
+              <p className="mb-1 font-bold text-[#791e30]">💾 စကားပြော အရန်သိမ်းဆည်းမှု ထုတ်ယူရန်</p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => exportChat("txt")} className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]">📄 .txt ထုတ်ယူမည်</button>
                 <button type="button" onClick={() => exportChat("json")} className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]">🗂️ .json ထုတ်ယူမည်</button>
@@ -1580,18 +1602,18 @@ export default function ChatRoomPage() {
               <p className="mt-1 text-xs text-stone-400">ဒီဖုန်းမှာ ဖတ်ပြီးစာများ ({messages.length} စာ) သာ ပါဝင်မည်။ အဟောင်းစာများ လိုလျှင် အရင် အပေါ်သို့ scroll လုပ်ပြီး ထပ်ဖတ်ပါ။</p>
             </div>
             <div>
-              <p className="mb-1 font-bold text-[#791e30]">🎨 အသွင်အပြင် (Theme)</p>
+              <p className="mb-1 font-bold text-[#791e30]">🎨 အသွင်အပြင်</p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" aria-pressed={pyTheme === "light"} onClick={() => changeAppearance("light", pyWallpaper)} className={`rounded-lg px-3 py-2 font-bold ${pyTheme === "light" ? "bg-[#791e30] text-white" : "bg-[#fff5e8] text-[#791e30]"}`}>☀️ အလင်း</button>
                 <button type="button" aria-pressed={pyTheme === "dark"} onClick={() => changeAppearance("dark", pyWallpaper)} className={`rounded-lg px-3 py-2 font-bold ${pyTheme === "dark" ? "bg-[#791e30] text-white" : "bg-[#fff5e8] text-[#791e30]"}`}>🌙 အမှောင်</button>
               </div>
-              <p className="mb-1 mt-2 font-bold text-[#791e30]">🖼️ နောက်ခံ (Wallpaper)</p>
+              <p className="mb-1 mt-2 font-bold text-[#791e30]">🖼️ နောက်ခံ</p>
               <div className="flex flex-wrap gap-2">
-                {([["owl", "🦉 ဇီးကွက်"], ["plain", "⬜ ရိုးရိုး"], ["gradient", "🌈 Gradient"]] as [PyWallpaper, string][]).map(([value, label]) => (
+                {([["owl", "🦉 ဇီးကွက်"], ["plain", "⬜ ရိုးရိုး"], ["gradient", "🌈 အရောင်အဆင့်"]] as [PyWallpaper, string][]).map(([value, label]) => (
                   <button key={value} type="button" aria-pressed={pyWallpaper === value} onClick={() => changeAppearance(pyTheme, value)} className={`rounded-lg px-3 py-2 font-bold ${pyWallpaper === value ? "bg-[#791e30] text-white" : "bg-[#fff5e8] text-[#791e30]"}`}>{label}</button>
                 ))}
               </div>
-              <p className="mt-1 text-xs text-stone-400">ဒီဖုန်း Browser တွင်သာ သိမ်းထားပြီး Community စာမျက်နှာများတွင်သာ သက်ရောက်သည်။</p>
+              <p className="mt-1 text-xs text-stone-400">ဒီဖုန်း ဘရောက်ဆာ တွင်သာ သိမ်းထားပြီး ဆက်သွယ်ရေး စာမျက်နှာများတွင်သာ သက်ရောက်သည်။</p>
             </div>
           </div>
         </div>
@@ -1604,7 +1626,7 @@ export default function ChatRoomPage() {
               autoFocus
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ဒီ Chat ထဲက စာရှာပါ..."
+              placeholder="ဒီ စကားပြော ထဲက စာရှာပါ..."
               className="w-full rounded-xl border border-[#eadcc8] bg-[#fffaf5] px-3 py-2 text-sm outline-none focus:border-[#b99558]"
             />
             {searchQuery.trim() && (() => {
@@ -1714,7 +1736,7 @@ export default function ChatRoomPage() {
                   stickerSrcOf(message)
                     ? "max-w-[78%] bg-transparent px-0 py-0 text-[#302326] shadow-none"
                     : message.media_path && (message.message_type === "image" || message.message_type === "video")
-                      ? `max-w-[min(78%,272px)] p-1.5 shadow-sm ${mine ? "rounded-br-sm bg-[#791e30] text-white" : "rounded-bl-sm border border-[#eadcc8] bg-white text-[#302326]"}`
+                      ? `max-w-[min(68%,232px)] p-1 shadow-sm ${mine ? "rounded-br-sm bg-[#791e30] text-white" : "rounded-bl-sm border border-[#eadcc8] bg-white text-[#302326]"}`
                       : `max-w-[78%] px-3 py-2 shadow-sm ${mine ? "rounded-br-sm bg-[#791e30] text-white" : "rounded-bl-sm border border-[#eadcc8] bg-white text-[#302326]"}`
                 }`}
               >
@@ -1741,17 +1763,21 @@ export default function ChatRoomPage() {
                         <img
                           src={mediaUrls[message.id]}
                           alt={message.media_name || "ဓာတ်ပုံ"}
-                          className="block max-h-[320px] w-auto max-w-[min(260px,70vw)] rounded-xl object-contain"
+                          className="block max-h-[280px] w-auto max-w-[min(220px,62vw)] rounded-xl object-contain"
                         />
                       </button>
                     )}
 
                     {message.message_type === "video" && (
                       <video
-                        src={mediaUrls[message.id]}
+                        src={videoFrameSrc(mediaUrls[message.id])}
                         controls
+                        muted
                         playsInline
-                        className="block max-h-[320px] w-[min(260px,70vw)] max-w-full rounded-xl bg-black object-cover"
+                        preload="metadata"
+                        onLoadedMetadata={seekVideoFrame}
+                        onPlay={(event) => { event.currentTarget.muted = false; }}
+                        className="block max-h-[280px] w-[min(220px,62vw)] max-w-full rounded-xl bg-black object-cover"
                       />
                     )}
 
@@ -1821,7 +1847,7 @@ export default function ChatRoomPage() {
                       >
                         📍 တည်နေရာကို ကြည့်ရန်
                         <span className="mt-1 block text-xs font-normal text-stone-500">
-                          Google Maps ဖြင့် ဖွင့်ပါ
+                          Google မြေပုံ ဖြင့် ဖွင့်ပါ
                         </span>
                       </a>
                     ) : null;
@@ -1831,7 +1857,7 @@ export default function ChatRoomPage() {
                       const contact = JSON.parse(message.content || "{}");
                       return (
                         <div className="rounded-xl border border-[#b99558] bg-[#fffaf5] p-3 text-sm text-[#791e30]">
-                          <p className="font-bold">👤 Contact မျှဝေထားသည်</p>
+                          <p className="font-bold">👤 အဆက်အသွယ် မျှဝေထားသည်</p>
                           <p className="mt-1 font-semibold">{contact.full_name || "အမည်မရှိ"}</p>
                           {contact.username && <p className="text-xs text-stone-500">@{contact.username}</p>}
                         </div>
@@ -1849,7 +1875,7 @@ export default function ChatRoomPage() {
                           rel="noreferrer"
                           className="block rounded-xl border border-[#b99558] bg-[#fffaf5] p-3 text-sm text-[#791e30]"
                         >
-                          <p className="font-bold">📰 {article.title || "Article ဖွင့်ရန်"}</p>
+                          <p className="font-bold">📰 {article.title || "ဆောင်းပါး ဖွင့်ရန်"}</p>
                           <p className="mt-1 break-all text-xs text-stone-500">{article.url}</p>
                           <p className="mt-2 text-xs font-bold">ဖတ်ရှုရန် ↗</p>
                         </a>
@@ -2058,15 +2084,15 @@ export default function ChatRoomPage() {
         <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={() => setForwardMessage(null)}>
           <div className="max-h-[80vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-4" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="font-bold text-[#791e30]">ဘယ် Chat သို့ ပို့မလဲ</h2>
+              <h2 className="font-bold text-[#791e30]">ဘယ် စကားပြော သို့ ပို့မလဲ</h2>
               <button type="button" onClick={() => setForwardMessage(null)} className="px-2 text-stone-500">✕</button>
             </div>
             {forwardLoading ? <p className="py-6 text-center text-sm text-stone-500">ယူနေသည်...</p>
-              : forwardRooms.length === 0 ? <p className="py-6 text-center text-sm text-stone-500">အခြား Chat မရှိသေးပါ။</p>
+              : forwardRooms.length === 0 ? <p className="py-6 text-center text-sm text-stone-500">အခြား စကားပြော မရှိသေးပါ။</p>
               : forwardRooms.map((target) => (
                 <button key={target.id} type="button" onClick={() => void forwardTo(target.id)} className="mb-2 flex w-full items-center gap-3 rounded-xl border border-[#eadcc8] px-3 py-3 text-left font-bold text-[#302326]">
                   <span>{target.room_type === "group" ? "👥" : "🦉"}</span>
-                  <span className="truncate">{target.title || (target.room_type === "group" ? "Group Chat" : "တိုက်ရိုက်စကားပြော")}</span>
+                  <span className="truncate">{target.title || (target.room_type === "group" ? "အုပ်စုစကားပြော" : "တိုက်ရိုက်စကားပြော")}</span>
                 </button>
               ))}
           </div>
@@ -2081,7 +2107,7 @@ export default function ChatRoomPage() {
               autoFocus
               value={reportReason}
               onChange={(e) => setReportReason(e.target.value)}
-              placeholder="အကြောင်းရင်း ရေးပါ (ဥပမာ - Spam၊ ရိုင်းစိုင်းသောစာ)"
+              placeholder="အကြောင်းရင်း ရေးပါ (ဥပမာ - အမှိုက်စာ၊ ရိုင်းစိုင်းသောစာ)"
               rows={3}
               className="w-full rounded-xl border border-[#eadcc8] bg-[#fffaf5] px-3 py-2 text-sm outline-none"
             />
@@ -2118,7 +2144,7 @@ export default function ChatRoomPage() {
         {selectedFile && (
           <div className="mx-auto mb-3 w-full max-w-2xl rounded-2xl border border-[#b99558] bg-[#fffaf5] p-3">
             <div className="mb-2 flex items-center justify-between">
-              <p className="font-bold text-[#791e30]">မပို့ခင် Preview</p>
+              <p className="font-bold text-[#791e30]">မပို့ခင် ကြိုကြည့်ရန်</p>
               <button
                 type="button"
                 onClick={() => {
@@ -2133,11 +2159,11 @@ export default function ChatRoomPage() {
             </div>
 
             {selectedFile.type.startsWith("image/") && (
-              <img src={previewUrl} alt="Image preview" className="max-h-64 w-auto rounded-xl object-contain" />
+              <img src={previewUrl} alt="ဓာတ်ပုံ ကြိုကြည့်ရန်" className="max-h-64 w-auto rounded-xl object-contain" />
             )}
 
             {selectedFile.type.startsWith("video/") && (
-              <video src={previewUrl} controls className="max-h-64 w-full rounded-xl" />
+              <video src={videoFrameSrc(previewUrl)} controls muted playsInline preload="metadata" onLoadedMetadata={seekVideoFrame} onPlay={(event) => { event.currentTarget.muted = false; }} className="max-h-64 w-full rounded-xl bg-black" />
             )}
 
             {selectedFile.type.startsWith("audio/") && (
@@ -2203,7 +2229,7 @@ export default function ChatRoomPage() {
                   <button key={emoji} type="button" onClick={() => { setDraft((value) => value + emoji); notifyTyping(); }} className="rounded-lg py-1 text-xl hover:bg-white">{emoji}</button>
                 ))}
               </div>
-              <p className="mb-1 mt-2 text-xs font-bold text-[#791e30]">🦉 ဇီးကွက် Sticker</p>
+              <p className="mb-1 mt-2 text-xs font-bold text-[#791e30]">🦉 ဇီးကွက် စတစ်ကာ</p>
               <div className="grid grid-cols-6 gap-1">
                 {STICKERS.map((sticker) => (
                   <button
@@ -2211,7 +2237,7 @@ export default function ChatRoomPage() {
                     type="button"
                     disabled={sending}
                     onClick={() => void sendSticker(sticker)}
-                    aria-label={`Sticker: ${sticker.label}`}
+                    aria-label={`စတစ်ကာ: ${sticker.label}`}
                     title={sticker.label}
                     className="rounded-xl p-1 hover:bg-white disabled:opacity-40"
                   >
@@ -2259,65 +2285,33 @@ export default function ChatRoomPage() {
 
           <div className="relative shrink-0">
             {attachmentMenuOpen && (
-              <div className="absolute bottom-full left-0 z-30 mb-2 w-48 overflow-hidden rounded-2xl border border-[#e7d7b8] bg-white shadow-xl">
-                <button
-                  type="button"
-                  onClick={() => void shareLocation()}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-bold text-[#791e30] hover:bg-[#fff5e8]"
-                >
-                  <span className="text-xl">📍</span>
-                  Location
-                  <span className="ml-auto text-xs text-stone-400">တည်နေရာ</span>
-                </button>
-                <div className="h-px bg-[#eadcc8]" />
-                <button
-                  type="button"
-                  onClick={() => void shareContact()}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-bold text-[#791e30] hover:bg-[#fff5e8]"
-                >
-                  <span className="text-xl">👤</span>
-                  Contact
-                  <span className="ml-auto text-xs text-stone-400">အဆက်အသွယ်</span>
-                </button>
-                <div className="h-px bg-[#eadcc8]" />
-                <button
-                  type="button"
-                  onClick={() => void shareArticle()}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-bold text-[#791e30] hover:bg-[#fff5e8]"
-                >
-                  <span className="text-xl">📰</span>
-                  Article
-                  <span className="ml-auto text-xs text-stone-400">ဆောင်းပါးလင့်ခ်</span>
-                </button>
-                <div className="h-px bg-[#eadcc8]" />
+              <div className="absolute bottom-full left-0 z-30 mb-2 w-[220px] max-w-[calc(100vw-24px)] overflow-hidden rounded-2xl border border-[#e7d7b8] bg-white shadow-xl">
                 <button
                   type="button"
                   onClick={() => galleryInputRef.current?.click()}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-bold text-[#791e30] hover:bg-[#fff5e8]"
+                  className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm font-bold text-[#791e30] hover:bg-[#fff5e8]"
                 >
-                  <span className="text-xl">🖼️</span>
-                  Gallery
-                  <span className="ml-auto text-xs text-stone-400">ဓာတ်ပုံ</span>
+                  <span className="text-lg leading-none">🖼️</span>
+                  ဓာတ်ပုံ
                 </button>
                 <div className="h-px bg-[#eadcc8]" />
                 <button
                   type="button"
                   onClick={() => videoInputRef.current?.click()}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-bold text-[#791e30] hover:bg-[#fff5e8]"
+                  className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm font-bold text-[#791e30] hover:bg-[#fff5e8]"
                 >
-                  <span className="text-xl">🎬</span>
-                  Video
-                  <span className="ml-auto text-xs text-stone-400">ဗီဒီယို</span>
+                  <span className="text-lg leading-none">🎬</span>
+                  ဗီဒီယို
                 </button>
                 <div className="h-px bg-[#eadcc8]" />
                 <button
                   type="button"
                   onClick={() => documentInputRef.current?.click()}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm font-bold text-[#791e30] hover:bg-[#fff5e8]"
+                  className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left text-sm font-bold text-[#791e30] hover:bg-[#fff5e8]"
                 >
-                  <span className="text-xl">📎</span>
-                  File
-                  <span className="ml-auto text-xs text-stone-400">PDF / Audio</span>
+                  <span className="text-lg leading-none">📎</span>
+                  ဖိုင်
+                  <span className="ml-auto text-[11px] font-semibold text-stone-400">PDF / အသံ</span>
                 </button>
               </div>
             )}
@@ -2325,14 +2319,14 @@ export default function ChatRoomPage() {
             <button
               type="button"
               onClick={() => setAttachmentMenuOpen((open) => !open)}
-              aria-label="Attachment menu"
+              aria-label="ဖိုင်တွဲရန်"
               aria-expanded={attachmentMenuOpen}
               className="flex h-10 w-10 items-center justify-center rounded-full border border-[#b99558] text-lg font-bold text-[#791e30]"
             >
               {attachmentMenuOpen ? "×" : "＋"}
             </button>
           </div>
-          <button type="button" onClick={() => setEmojiOpen((open) => !open)} aria-label="Emoji" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#b99558] text-base">😊</button>
+          <button type="button" onClick={() => setEmojiOpen((open) => !open)} aria-label="အီမိုဂျီ" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#b99558] text-base">😊</button>
           <button type="button" onClick={() => void startRecording()} disabled={recording || uploading} aria-label="အသံသွင်းရန်" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#b99558] text-base disabled:opacity-40">🎤</button>
           <textarea
             value={draft}

@@ -8,6 +8,28 @@ import * as tus from "tus-js-client";
 import OwlReactionBar from "@/components/community/owl-reaction-bar";
 import OwlLoader from "@/components/owl-loader";
 
+// Force the browser to paint a video frame as the preview thumbnail:
+// append a #t= media fragment (after any signed-URL query string) and
+// seek slightly into the video once metadata loads. Without this,
+// Android Chrome shows a grey/black poster until play is pressed.
+function videoFrameSrc(url: string): string {
+  if (!url) return url;
+  const base = url.split("#")[0];
+  return `${base}#t=0.5`;
+}
+
+function seekVideoFrame(event: { currentTarget: HTMLVideoElement }) {
+  const video = event.currentTarget;
+  try {
+    if (video.currentTime < 0.1 && Number.isFinite(video.duration) && video.duration > 0) {
+      video.currentTime = Math.min(0.5, video.duration / 2);
+    }
+  } catch {
+    // Seeking before enough data loads can throw on some browsers;
+    // the #t= fragment alone still gives a first frame.
+  }
+}
+
 type Channel = {
   id: string;
   title: string;
@@ -186,7 +208,7 @@ export default function ChannelDetailPage() {
     setUserId(currentUserId);
 
     if (!currentUserId) {
-      setError("Channel ကြည့်ရန် Login ဝင်ပါ။");
+      setError("ချန်နယ် ကြည့်ရန် အကောင့်ဝင်ပါ။");
       setLoading(false);
       hasLoadedOnce.current = true;
       return;
@@ -200,7 +222,7 @@ export default function ChannelDetailPage() {
       .maybeSingle();
 
     if (channelError || !channelData) {
-      setError(channelError?.message || "Channel ကို ရှာမတွေ့ပါ။");
+      setError(channelError?.message || "ချန်နယ် ကို ရှာမတွေ့ပါ။");
       setChannel(null);
       setLoading(false);
       hasLoadedOnce.current = true;
@@ -345,7 +367,7 @@ export default function ChannelDetailPage() {
 
     if (membersError) {
       setChannelMembers([]);
-      setError(`Member စာရင်းဖတ်မရပါ။ ${membersError.message}`);
+      setError(`အဖွဲ့ဝင် စာရင်းဖတ်မရပါ။ ${membersError.message}`);
     } else {
       setChannelMembers((memberRows || []) as ChannelMember[]);
     }
@@ -446,7 +468,7 @@ export default function ChannelDetailPage() {
         .order("created_at", { ascending: true });
 
       if (commentError) {
-        setError(`Comment များဖတ်မရပါ။ ${commentError.message}`);
+        setError(`မှတ်ချက် များဖတ်မရပါ။ ${commentError.message}`);
       } else {
         const grouped: Record<string, ChannelComment[]> = {};
         (commentRows || []).forEach((comment: ChannelComment) => {
@@ -539,7 +561,7 @@ export default function ChannelDetailPage() {
         .maybeSingle();
       if (!banError && banRow) {
         setBannedSelf(true);
-        setError("သင်သည် ဒီ Channel မှ ပိတ်ပင် (Ban) ခံထားရသောကြောင့် ပြန်ဝင်မရပါ။");
+        setError("သင်သည် ဒီ ချန်နယ် မှ ပိတ်ပင် ခံထားရသောကြောင့် ပြန်ဝင်မရပါ။");
         setBusy(false);
         return;
       }
@@ -604,8 +626,8 @@ export default function ChannelDetailPage() {
 
     const makeAdmin = member.role !== "admin";
     const message = makeAdmin
-      ? "ဒီ Member ကို Channel Admin ခန့်မှာ သေချာပါသလား?"
-      : "ဒီ Admin ကို Subscriber အဖြစ် ပြန်ပြောင်းမှာ သေချာပါသလား?";
+      ? "ဒီ အဖွဲ့ဝင် ကို ချန်နယ် စီမံသူ ခန့်မှာ သေချာပါသလား?"
+      : "ဒီ စီမံသူ ကို စာရင်းသွင်းသူ အဖြစ် ပြန်ပြောင်းမှာ သေချာပါသလား?";
 
     if (!window.confirm(message)) return;
 
@@ -622,7 +644,7 @@ export default function ChannelDetailPage() {
     );
 
     if (rpcError) {
-      setError(`Admin Role ပြောင်းမရပါ။ ${rpcError.message}`);
+      setError(`စီမံသူ အခန်းကဏ္ဍ ပြောင်းမရပါ။ ${rpcError.message}`);
     } else {
       await loadChannel();
     }
@@ -662,14 +684,14 @@ export default function ChannelDetailPage() {
       const result = Array.isArray(data) ? data[0] : data;
       const code = result?.invite_code;
       if (!code) {
-        setError("ဖိတ်ခေါ်လင့်ခ် ဖန်တီးပြီးပါပြီ။ Link Code ကို ပြန်မရရှိပါ။ စာမျက်နှာကို Refresh လုပ်ပါ။");
+        setError("ဖိတ်ခေါ်လင့်ခ် ဖန်တီးပြီးပါပြီ။ လင့်ခ်ကုဒ်ကို ပြန်မရရှိပါ။ စာမျက်နှာကို ပြန်ဖွင့်ပါ။");
       } else {
         const link = `${window.location.origin}/community/channels/invite/${code}`;
         try {
           await navigator.clipboard.writeText(link);
-          window.alert("ဖိတ်ခေါ်လင့်ခ်ကို Copy လုပ်ပြီးပါပြီ။");
+          window.alert("ဖိတ်ခေါ်လင့်ခ်ကို ကူးယူပြီးပါပြီ။");
         } catch {
-          window.prompt("ဖိတ်ခေါ်လင့်ခ်ကို Copy လုပ်ပါ။", link);
+          window.prompt("ဖိတ်ခေါ်လင့်ခ်ကို ကူးယူပါ။", link);
         }
         await loadChannel();
       }
@@ -702,9 +724,9 @@ export default function ChannelDetailPage() {
     const link = `${window.location.origin}/community/channels/invite/${invite.invite_code}`;
     try {
       await navigator.clipboard.writeText(link);
-      window.alert("ဖိတ်ခေါ်လင့်ခ်ကို Copy လုပ်ပြီးပါပြီ။");
+      window.alert("ဖိတ်ခေါ်လင့်ခ်ကို ကူးယူပြီးပါပြီ။");
     } catch {
-      window.prompt("ဖိတ်ခေါ်လင့်ခ်ကို Copy လုပ်ပါ။", link);
+      window.prompt("ဖိတ်ခေါ်လင့်ခ်ကို ကူးယူပါ။", link);
     }
   }
 
@@ -712,11 +734,11 @@ export default function ChannelDetailPage() {
     if (!channel || busy || member.role === "owner") return;
 
     if (member.role === "admin" && !isOwner) {
-      setError("Admin ကို Owner သာ ဖယ်ရှားနိုင်ပါတယ်။");
+      setError("စီမံသူ ကို ပိုင်ရှင် သာ ဖယ်ရှားနိုင်ပါတယ်။");
       return;
     }
 
-    if (!window.confirm("ဒီ Member ကို Channel မှ ဖယ်ရှားမှာ သေချာပါသလား?")) {
+    if (!window.confirm("ဒီ အဖွဲ့ဝင် ကို ချန်နယ် မှ ဖယ်ရှားမှာ သေချာပါသလား?")) {
       return;
     }
 
@@ -732,7 +754,7 @@ export default function ChannelDetailPage() {
     );
 
     if (rpcError) {
-      setError(`Member ဖယ်ရှားမရပါ။ ${rpcError.message}`);
+      setError(`အဖွဲ့ဝင် ဖယ်ရှားမရပါ။ ${rpcError.message}`);
     } else {
       await loadChannel();
     }
@@ -781,7 +803,7 @@ export default function ChannelDetailPage() {
       setShowPollForm(false);
       await loadChannel();
     } catch {
-      setError("မဲပေးရန် ဖန်တီးမရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+      setError("မဲပေးရန် ဖန်တီးမရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်။");
     }
     setPollBusy(false);
   }
@@ -810,7 +832,7 @@ export default function ChannelDetailPage() {
       }
       await loadChannel();
     } catch {
-      setError("မဲပေးမရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+      setError("မဲပေးမရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်။");
     }
     setPollBusy(false);
   }
@@ -818,10 +840,10 @@ export default function ChannelDetailPage() {
   async function banMember(member: ChannelMember) {
     if (!channel || busy || member.role === "owner") return;
     if (member.role === "admin" && !isOwner) {
-      setError("Admin ကို Owner သာ ပိတ်ပင်နိုင်ပါတယ်။");
+      setError("စီမံသူ ကို ပိုင်ရှင် သာ ပိတ်ပင်နိုင်ပါတယ်။");
       return;
     }
-    if (!window.confirm("ဒီ Member ကို Ban လုပ်မှာ သေချာပါသလား? Channel မှ ဖယ်ရှားပြီး ပြန်ဝင်ခွင့် ပိတ်ပါမည်။")) return;
+    if (!window.confirm("ဒီ အဖွဲ့ဝင် ကို ပိတ်ပင်မှာ သေချာပါသလား? ချန်နယ် မှ ဖယ်ရှားပြီး ပြန်ဝင်ခွင့် ပိတ်ပါမည်။")) return;
     setBusy(true);
     setError("");
     let banSaved = true;
@@ -839,10 +861,10 @@ export default function ChannelDetailPage() {
       { p_channel_id: channel.id, p_user_id: member.user_id }
     );
     if (rpcError) {
-      setError(`Member ဖယ်ရှားမရပါ။ ${rpcError.message}`);
+      setError(`အဖွဲ့ဝင် ဖယ်ရှားမရပါ။ ${rpcError.message}`);
     } else {
       if (!banSaved) {
-        setError("Member ကို ဖယ်ရှားပြီးပါပြီ။ Ban မှတ်တမ်း သိမ်းမရသေးပါ (Database SQL run ပြီးမှ ပြန်ဝင်ခွင့် ပိတ်နိုင်ပါမည်)။");
+        setError("အဖွဲ့ဝင် ကို ဖယ်ရှားပြီးပါပြီ။ ပိတ်ပင်မှတ်တမ်း သိမ်းမရသေးပါ (ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ ပြန်ဝင်ခွင့် ပိတ်နိုင်ပါမည်)။");
       }
       await loadChannel();
     }
@@ -851,7 +873,7 @@ export default function ChannelDetailPage() {
 
   async function unbanMember(ban: ChannelBan) {
     if (!channel || busy) return;
-    if (!window.confirm("ဒီသူ၏ Ban ကို ဖြုတ်မှာ သေချာပါသလား?")) return;
+    if (!window.confirm("ဒီသူ၏ ပိတ်ပင် ကို ဖြုတ်မှာ သေချာပါသလား?")) return;
     setBusy(true);
     setError("");
     try {
@@ -863,7 +885,7 @@ export default function ChannelDetailPage() {
       if (unbanError) throw unbanError;
       await loadChannel();
     } catch {
-      setError("Ban ဖြုတ်မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+      setError("ပိတ်ပင်ဖြုတ်မရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်။");
     }
     setBusy(false);
   }
@@ -881,7 +903,7 @@ export default function ChannelDetailPage() {
       if (updateError) throw updateError;
     } catch {
       setJoinApproval(previous);
-      setError("ဝင်ခွင့်အတည်ပြုစနစ် ဖွင့်/ပိတ် မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+      setError("ဝင်ခွင့်အတည်ပြုစနစ် ဖွင့်/ပိတ် မရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်။");
     }
   }
 
@@ -898,7 +920,7 @@ export default function ChannelDetailPage() {
       if (updateError) throw updateError;
       await loadChannel();
     } catch {
-      setError("အတည်ပြုမရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+      setError("အတည်ပြုမရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်။");
     }
     setBusy(false);
   }
@@ -935,7 +957,7 @@ export default function ChannelDetailPage() {
     if (!files || files.length === 0) return;
     const images = Array.from(files).filter((file) => file.type.startsWith("image/"));
     if (images.length !== files.length) {
-      setError("Album အတွက် ဓာတ်ပုံများကိုသာ ရွေးပါ။");
+      setError("ဓာတ်ပုံစု အတွက် ဓာတ်ပုံများကိုသာ ရွေးပါ။");
       return;
     }
     if (images.some((file) => file.size > 50 * 1024 * 1024)) {
@@ -943,7 +965,7 @@ export default function ChannelDetailPage() {
       return;
     }
     if (images.length > 10) {
-      setError("Album တစ်ကြိမ်လျှင် ဓာတ်ပုံ 10 ပုံအထိသာ တင်နိုင်ပါတယ်။");
+      setError("ဓာတ်ပုံစု တစ်ကြိမ်လျှင် ဓာတ်ပုံ 10 ပုံအထိသာ တင်နိုင်ပါတယ်။");
       return;
     }
     setError("");
@@ -979,7 +1001,7 @@ export default function ChannelDetailPage() {
     setAttachmentMenu(false);
 
     if (!navigator.geolocation) {
-      setError("ဒီဖုန်း Browser မှာ Location အသုံးမပြုနိုင်ပါ။");
+      setError("ဒီဖုန်း ဘရောက်ဆာ မှာ တည်နေရာ အသုံးမပြုနိုင်ပါ။");
       return;
     }
 
@@ -994,8 +1016,8 @@ export default function ChannelDetailPage() {
       (geoError) => {
         setError(
           geoError.code === 1
-            ? "Location ခွင့်ပြုချက် မရပါ။ ဖုန်း Settings မှ ခွင့်ပြုပေးပါ။"
-            : "လက်ရှိ Location ကို ရယူမရပါ။ ထပ်ကြိုးစားပါ။"
+            ? "တည်နေရာ ခွင့်ပြုချက် မရပါ။ ဖုန်း ဆက်တင်မှ ခွင့်ပြုပေးပါ။"
+            : "လက်ရှိ တည်နေရာ ကို ရယူမရပါ။ ထပ်ကြိုးစားပါ။"
         );
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
@@ -1004,7 +1026,7 @@ export default function ChannelDetailPage() {
 
   async function shareContact() {
     setAttachmentMenu(false);
-    const term = window.prompt("မျှဝေမည့်သူ၏ အမည် သို့မဟုတ် Username ကို ရှာပါ။");
+    const term = window.prompt("မျှဝေမည့်သူ၏ အမည် သို့မဟုတ် အသုံးပြုသူအမည် ကို ရှာပါ။");
     if (!term?.trim()) return;
 
     const query = term.trim();
@@ -1021,7 +1043,7 @@ export default function ChannelDetailPage() {
     ).filter((profile) => profile.id !== userId);
 
     if (!matches.length) {
-      setError("ရှာဖွေထားသော Contact ကို မတွေ့ပါ။");
+      setError("ရှာဖွေထားသော အဆက်အသွယ် ကို မတွေ့ပါ။");
       return;
     }
 
@@ -1029,12 +1051,12 @@ export default function ChannelDetailPage() {
       `${index + 1}. ${profile.full_name || profile.username || "အမည်မရှိ"}${profile.username ? ` (@${profile.username})` : ""}`
     ).join("\n");
 
-    const answer = window.prompt(`မျှဝေမည့် Contact နံပါတ်ကို ရွေးပါ။\n${choices}`);
+    const answer = window.prompt(`မျှဝေမည့် အဆက်အသွယ် နံပါတ်ကို ရွေးပါ။\n${choices}`);
     if (!answer) return;
 
     const index = Number(answer) - 1;
     if (!Number.isInteger(index) || index < 0 || index >= matches.length) {
-      setError("Contact နံပါတ် မှားယွင်းနေပါတယ်။");
+      setError("အဆက်အသွယ် နံပါတ် မှားယွင်းနေပါတယ်။");
       return;
     }
 
@@ -1049,7 +1071,7 @@ export default function ChannelDetailPage() {
 
   async function shareArticle() {
     setAttachmentMenu(false);
-    const rawUrl = window.prompt("မျှဝေမည့် Article / Website URL ထည့်ပါ။");
+    const rawUrl = window.prompt("မျှဝေမည့် ဆောင်းပါး / ဝဘ်ဆိုက် URL ထည့်ပါ။");
     if (!rawUrl?.trim()) return;
 
     let url: URL;
@@ -1061,7 +1083,7 @@ export default function ChannelDetailPage() {
       return;
     }
 
-    const title = window.prompt("Article ခေါင်းစဉ် (မထည့်လည်းရပါတယ်)") || url.hostname;
+    const title = window.prompt("ဆောင်းပါး ခေါင်းစဉ် (မထည့်လည်းရပါတယ်)") || url.hostname;
     setContent(
       `[[py-article]]${JSON.stringify({
         url: url.toString(),
@@ -1071,7 +1093,7 @@ export default function ChannelDetailPage() {
   }
 
   async function uploadChannelFile(file: File) {
-    if (!channel) throw new Error("Channel မရှိပါ။");
+    if (!channel) throw new Error("ချန်နယ် မရှိပါ။");
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
     const mediaPath = `${channel.id}/${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`;
     const mediaMime = file.type || "application/octet-stream";
@@ -1079,14 +1101,14 @@ export default function ChannelDetailPage() {
     const { data: sessionData, error: sessionError } =
       await supabase.auth.getSession();
     if (sessionError || !sessionData.session?.access_token) {
-      throw new Error("Login Session မရှိပါ။ ပြန်ဝင်ပေးပါ။");
+      throw new Error("အကောင့်ဝင်ထားမှု မရှိပါ။ ပြန်ဝင်ပေးပါ။");
     }
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseKey =
       process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     if (!supabaseUrl || !supabaseKey) {
-      throw new Error("Supabase Environment Variables မရှိပါ။");
+      throw new Error("စနစ်ဆက်တင် မပြည့်စုံပါ။");
     }
 
     await new Promise<void>((resolve, reject) => {
@@ -1114,7 +1136,7 @@ export default function ChannelDetailPage() {
             ? Math.min(100, Math.round((bytesUploaded / bytesTotal) * 100))
             : 0;
           setUploadPercent(percent);
-          setUploadStatus(`ဖိုင် Upload လုပ်နေသည်... ${percent}%`);
+          setUploadStatus(`ဖိုင်တင်နေသည်... ${percent}%`);
         },
         onSuccess() {
           setUploadPercent(100);
@@ -1136,7 +1158,7 @@ export default function ChannelDetailPage() {
     media_name: string | null;
     media_mime: string | null;
   }, scheduledIso: string | null): Promise<{ error: string | null; scheduledApplied: boolean }> {
-    if (!channel) return { error: "Channel မရှိပါ။", scheduledApplied: false };
+    if (!channel) return { error: "ချန်နယ် မရှိပါ။", scheduledApplied: false };
     const base = { channel_id: channel.id, author_id: userId, ...row };
     if (scheduledIso) {
       const scheduledInsert = await supabase
@@ -1191,7 +1213,7 @@ export default function ChannelDetailPage() {
       for (let index = 0; index < albumFiles.length; index += 1) {
         const file = albumFiles[index];
         setUploadPercent(0);
-        setUploadStatus(`Album ဓာတ်ပုံ ${index + 1}/${albumFiles.length} တင်နေသည်...`);
+        setUploadStatus(`ဓာတ်ပုံစု ဓာတ်ပုံ ${index + 1}/${albumFiles.length} တင်နေသည်...`);
         let uploaded: { mediaPath: string; mediaName: string; mediaMime: string };
         try {
           uploaded = await uploadChannelFile(file);
@@ -1216,7 +1238,7 @@ export default function ChannelDetailPage() {
         if (scheduledIso && !result.scheduledApplied) scheduledApplied = false;
         if (result.error) {
           await supabase.storage.from("py-community-media").remove([uploaded.mediaPath]);
-          setError(`Album Post တင်မရပါ။ ${result.error}`);
+          setError(`ဓာတ်ပုံစု ပို့စ် တင်မရပါ။ ${result.error}`);
           setUploadStatus("");
           setSending(false);
           await loadChannel();
@@ -1230,13 +1252,13 @@ export default function ChannelDetailPage() {
       setUploadPercent(0);
       setSending(false);
       if (scheduledIso && !scheduledApplied) {
-        setError("Album တင်ပြီးပါပြီ။ အချိန်သတ်မှတ်ချက် မသိမ်းရသေးပါ (Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်)။");
+        setError("ဓာတ်ပုံစု တင်ပြီးပါပြီ။ အချိန်သတ်မှတ်ချက် မသိမ်းရသေးပါ (ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်)။");
       }
       await loadChannel();
       return;
     }
 
-    setUploadStatus(selectedFile ? "ဖိုင် Upload လုပ်ရန် ပြင်ဆင်နေသည်..." : "Post တင်နေသည်...");
+    setUploadStatus(selectedFile ? "ဖိုင်တင်ရန် ပြင်ဆင်နေသည်..." : "ပို့စ် တင်နေသည်...");
 
     let mediaPath: string | null = null;
     let mediaName: string | null = null;
@@ -1244,7 +1266,7 @@ export default function ChannelDetailPage() {
 
     if (selectedFile) {
       setUploadPercent(0);
-      setUploadStatus("ဖိုင် Upload လုပ်နေသည်...");
+      setUploadStatus("ဖိုင်တင်နေသည်...");
       try {
         const uploaded = await uploadChannelFile(selectedFile);
         mediaPath = uploaded.mediaPath;
@@ -1263,7 +1285,7 @@ export default function ChannelDetailPage() {
       }
     }
 
-    setUploadStatus("Channel Post သိမ်းဆည်းနေသည်...");
+    setUploadStatus("ချန်နယ် ပို့စ် သိမ်းဆည်းနေသည်...");
     const result = await insertChannelPost({
       content: message || null,
       media_path: mediaPath,
@@ -1275,7 +1297,7 @@ export default function ChannelDetailPage() {
       if (mediaPath) {
         await supabase.storage.from("py-community-media").remove([mediaPath]);
       }
-      setError(`Post တင်မရပါ။ ${result.error}`);
+      setError(`ပို့စ် တင်မရပါ။ ${result.error}`);
       setUploadStatus("");
       setSending(false);
       return;
@@ -1287,7 +1309,7 @@ export default function ChannelDetailPage() {
     setUploadStatus("");
     setSending(false);
     if (scheduledIso && !result.scheduledApplied) {
-      setError("Post တင်ပြီးပါပြီ။ အချိန်သတ်မှတ်ချက် မသိမ်းရသေးပါ (Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်)။");
+      setError("ပို့စ် တင်ပြီးပါပြီ။ အချိန်သတ်မှတ်ချက် မသိမ်းရသေးပါ (ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်)။");
     }
     await loadChannel();
   }
@@ -1295,7 +1317,7 @@ export default function ChannelDetailPage() {
   async function deletePost(post: Post) {
     if (!channel || busy) return;
 
-    const confirmed = window.confirm("ဒီ Post ကို ဖျက်မှာ သေချာပါသလား?");
+    const confirmed = window.confirm("ဒီ ပို့စ် ကို ဖျက်မှာ သေချာပါသလား?");
     if (!confirmed) return;
 
     setBusy(true);
@@ -1323,22 +1345,22 @@ export default function ChannelDetailPage() {
   async function editChannelDetails() {
     if (!isOwner || !channel || busy) return;
 
-    const nextTitle = window.prompt("Channel အမည်", channel.title);
+    const nextTitle = window.prompt("ချန်နယ် အမည်", channel.title);
     if (nextTitle === null) return;
     const cleanTitle = nextTitle.trim();
     if (!cleanTitle) {
-      setError("Channel အမည် မလွတ်ရပါ။");
+      setError("ချန်နယ် အမည် မလွတ်ရပါ။");
       return;
     }
 
     const nextDescription = window.prompt(
-      "Channel အကြောင်းအရာ",
+      "ချန်နယ် အကြောင်းအရာ",
       channel.description || ""
     );
     if (nextDescription === null) return;
 
     const nextVisibility = window.confirm(
-      "Private Channel ပြုလုပ်မလား?\nOK = Private / Cancel = Public"
+      "သီးသန့်ချန်နယ် ပြုလုပ်မလား?\nအတည်ပြုရန် = သီးသန့် / ပယ်ဖျက်ရန် = အများသုံး"
     ) ? "private" : "public";
 
     setBusy(true);
@@ -1355,7 +1377,7 @@ export default function ChannelDetailPage() {
       .eq("owner_id", userId);
 
     if (updateError) {
-      setError(`Channel အချက်အလက် ပြင်မရပါ။ ${updateError.message}`);
+      setError(`ချန်နယ် အချက်အလက် ပြင်မရပါ။ ${updateError.message}`);
     } else {
       await loadChannel();
     }
@@ -1380,7 +1402,7 @@ export default function ChannelDetailPage() {
       .from("py-community-media")
       .upload(path, file, { contentType: file.type, upsert: false });
     if (uploadError) {
-      setError("Channel ပုံ တင်မရပါ။ " + uploadError.message);
+      setError("ချန်နယ် ပုံ တင်မရပါ။ " + uploadError.message);
       setAvatarUploading(false);
       return;
     }
@@ -1394,7 +1416,7 @@ export default function ChannelDetailPage() {
       .update({ avatar_path: signed?.signedUrl || path, updated_at: new Date().toISOString() })
       .eq("id", channel.id);
     if (updateError) {
-      setError("Channel ပုံ သိမ်းမရပါ။ " + updateError.message);
+      setError("ချန်နယ် ပုံ သိမ်းမရပါ။ " + updateError.message);
     } else {
       await loadChannel();
     }
@@ -1415,7 +1437,7 @@ export default function ChannelDetailPage() {
       if (updateError) throw updateError;
     } catch {
       setChannelMuted(previous);
-      setError("Channel အသံပိတ်/ဖွင့် မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+      setError("ချန်နယ် အသံပိတ်/ဖွင့် မရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်။");
     }
   }
 
@@ -1432,13 +1454,13 @@ export default function ChannelDetailPage() {
       if (updateError) throw updateError;
     } catch {
       setCommentsEnabled(previous);
-      setError("မှတ်ချက် ဖွင့်/ပိတ် မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+      setError("မှတ်ချက် ဖွင့်/ပိတ် မရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်။");
     }
   }
 
   async function deleteComment(comment: ChannelComment) {
     if (busy || !(comment.user_id === userId || canPost)) return;
-    if (!window.confirm("ဒီ Comment ကို ဖျက်မှာ သေချာပါသလား?")) return;
+    if (!window.confirm("ဒီ မှတ်ချက် ကို ဖျက်မှာ သေချာပါသလား?")) return;
 
     setBusy(true);
     setError("");
@@ -1448,7 +1470,7 @@ export default function ChannelDetailPage() {
       .eq("id", comment.id);
 
     if (deleteError) {
-      setError(`Comment ဖျက်မရပါ။ ${deleteError.message}`);
+      setError(`မှတ်ချက် ဖျက်မရပါ။ ${deleteError.message}`);
     } else {
       await loadChannel();
     }
@@ -1466,7 +1488,7 @@ export default function ChannelDetailPage() {
       .insert({ post_id: postId, user_id: userId, content: value });
 
     if (commentError) {
-      setError(`Comment ပို့မရပါ။ ${commentError.message}`);
+      setError(`မှတ်ချက် ပို့မရပါ။ ${commentError.message}`);
     } else {
       setCommentDrafts((old) => ({ ...old, [postId]: "" }));
       await loadChannel();
@@ -1483,17 +1505,17 @@ export default function ChannelDetailPage() {
       .update({ is_pinned: !post.is_pinned })
       .eq("id", post.id)
       .eq("channel_id", channelId);
-    if (updateError) setError(`Pin ပြောင်းမရပါ။ ${updateError.message}`);
+    if (updateError) setError(`ချိတ်မှု ပြောင်းမရပါ။ ${updateError.message}`);
     else await loadChannel();
     setBusy(false);
   }
 
   async function editPost(post: Post) {
     if (!(post.author_id === userId || canPost) || busy) return;
-    const next = window.prompt("Post စာသားကို ပြင်ဆင်ပါ။", post.content || "");
+    const next = window.prompt("ပို့စ် စာသားကို ပြင်ဆင်ပါ။", post.content || "");
     if (next === null) return;
     if (!next.trim() && !post.media_path) {
-      setError("စာသားမရှိလျှင် Post ကို ဖျက်နိုင်ပါတယ်။");
+      setError("စာသားမရှိလျှင် ပို့စ် ကို ဖျက်နိုင်ပါတယ်။");
       return;
     }
     setBusy(true);
@@ -1502,7 +1524,7 @@ export default function ChannelDetailPage() {
       .from("py_community_channel_posts")
       .update({ content: next.trim() || null, is_edited: true })
       .eq("id", post.id);
-    if (updateError) setError(`Post ပြင်မရပါ။ ${updateError.message}`);
+    if (updateError) setError(`ပို့စ် ပြင်မရပါ။ ${updateError.message}`);
     else await loadChannel();
     setBusy(false);
   }
@@ -1518,7 +1540,7 @@ export default function ChannelDetailPage() {
           <a href={url} target="_blank" rel="noreferrer"
             className="block rounded-xl border border-[#eadcc5] bg-[#fffaf5] p-3 text-sm font-bold text-[#791e30]">
             📍 တည်နေရာကို ကြည့်ရန်
-            <span className="mt-1 block text-xs font-normal text-[#927f70]">Google Maps ဖြင့် ဖွင့်ပါ</span>
+            <span className="mt-1 block text-xs font-normal text-[#927f70]">Google မြေပုံ ဖြင့် ဖွင့်ပါ</span>
           </a>
         );
       } catch { return null; }
@@ -1529,7 +1551,7 @@ export default function ChannelDetailPage() {
         const contact = JSON.parse(value.slice("[[py-contact]]".length));
         return (
           <div className="rounded-xl border border-[#eadcc5] bg-[#fffaf5] p-3 text-sm text-[#791e30]">
-            <p className="font-bold">👤 Contact မျှဝေထားသည်</p>
+            <p className="font-bold">👤 အဆက်အသွယ် မျှဝေထားသည်</p>
             <p className="mt-1 font-semibold">{contact.full_name || "အမည်မရှိ"}</p>
             {contact.username && <p className="text-xs text-[#927f70]">@{contact.username}</p>}
           </div>
@@ -1543,7 +1565,7 @@ export default function ChannelDetailPage() {
         return (
           <a href={article.url} target="_blank" rel="noreferrer"
             className="block rounded-xl border border-[#eadcc5] bg-[#fffaf5] p-3 text-sm text-[#791e30]">
-            <p className="font-bold">📰 {article.title || "Article ဖွင့်ရန်"}</p>
+            <p className="font-bold">📰 {article.title || "ဆောင်းပါး ဖွင့်ရန်"}</p>
             <p className="mt-1 break-all text-xs text-[#927f70]">{article.url}</p>
             <p className="mt-2 text-xs font-bold">ဖတ်ရှုရန် ↗</p>
           </a>
@@ -1576,7 +1598,7 @@ export default function ChannelDetailPage() {
         <a href={post.media_url} target="_blank" rel="noreferrer">
           <img
             src={post.media_url}
-            alt={post.media_name || "Channel image"}
+            alt={post.media_name || "ချန်နယ်ပုံ"}
             className="mt-3 max-h-[420px] w-full rounded-xl bg-[#f5eadb] object-contain"
           />
         </a>
@@ -1587,9 +1609,12 @@ export default function ChannelDetailPage() {
       return (
         <video
           controls
+          muted
           playsInline
           preload="metadata"
-          src={post.media_url}
+          onLoadedMetadata={seekVideoFrame}
+          onPlay={(event) => { event.currentTarget.muted = false; }}
+          src={videoFrameSrc(post.media_url || "")}
           className="mt-3 max-h-[420px] w-full rounded-xl bg-black"
         />
       );
@@ -1656,10 +1681,10 @@ export default function ChannelDetailPage() {
 
           <div className="min-w-0 flex-1">
             <h1 className="truncate font-black text-[#791e30]">
-              {channel?.title || "Channel"}
+              {channel?.title || "ချန်နယ်"}
             </h1>
             <p className="truncate text-xs text-[#b99558]">
-              {channel ? `@${channel.username}` : "Community Channel"}
+              {channel ? `@${channel.username}` : "ဆက်သွယ်ရေး ချန်နယ်"}
             </p>
           </div>
 
@@ -1684,12 +1709,12 @@ export default function ChannelDetailPage() {
           <OwlLoader className="!min-h-[180px]" />
         ) : !channel ? (
           <div className="rounded-2xl bg-white p-6 text-center text-sm text-[#927f70]">
-            Channel ကို ဖွင့်မရပါ။
+            ချန်နယ် ကို ဖွင့်မရပါ။
             <Link
               href="/community/channels"
               className="mt-3 block font-bold text-[#791e30]"
             >
-              Channel စာရင်းသို့ ပြန်သွားရန်
+              ချန်နယ် စာရင်းသို့ ပြန်သွားရန်
             </Link>
           </div>
         ) : (
@@ -1720,7 +1745,7 @@ export default function ChannelDetailPage() {
                   onClick={() => void subscribe()}
                   className="mt-4 w-full rounded-xl bg-[#791e30] py-3 text-sm font-bold text-[#f1d493] disabled:opacity-50"
                 >
-                  {busy ? "လုပ်ဆောင်နေသည်..." : "＋ Subscribe"}
+                  {busy ? "လုပ်ဆောင်နေသည်..." : "＋ စာရင်းသွင်းရန်"}
                 </button>
               )}
 
@@ -1731,14 +1756,14 @@ export default function ChannelDetailPage() {
                   onClick={() => void unsubscribe()}
                   className="mt-4 rounded-xl border border-[#eadcc5] px-4 py-2 text-xs font-bold text-[#927f70] disabled:opacity-50"
                 >
-                  {busy ? "..." : "Leave Channel"}
+                  {busy ? "..." : "ချန်နယ်မှထွက်ရန်"}
                 </button>
               )}
 
               {isOwner && (
                 <div className="mt-3 flex items-center justify-between gap-2">
                   <p className="text-xs font-bold text-[#b99558]">
-                    Channel Owner
+                    ချန်နယ် ပိုင်ရှင်
                   </p>
                   <button
                     type="button"
@@ -1746,7 +1771,7 @@ export default function ChannelDetailPage() {
                     onClick={() => void editChannelDetails()}
                     className="rounded-lg border border-[#eadcc5] px-3 py-2 text-xs font-bold text-[#791e30] disabled:opacity-50"
                   >
-                    ⚙ Channel Settings
+                    ⚙ ချန်နယ် ဆက်တင်
                   </button>
                 </div>
               )}
@@ -1774,7 +1799,7 @@ export default function ChannelDetailPage() {
                   )}
                 </div>
                 {canPost && pollsAvailable === false && (
-                  <p className="mt-2 text-xs text-[#927f70]">မဲပေးစနစ် မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။</p>
+                  <p className="mt-2 text-xs text-[#927f70]">မဲပေးစနစ် မရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်။</p>
                 )}
                 {canPost && showPollForm && (
                   <div className="mt-3 space-y-2 rounded-xl bg-[#fffaf5] p-3">
@@ -1836,7 +1861,7 @@ export default function ChannelDetailPage() {
                     }}
                   />
                   <button type="button" disabled={avatarUploading} onClick={() => avatarInputRef.current?.click()} className="rounded-xl border border-[#eadcc5] bg-white px-3 py-2 text-xs font-bold text-[#791e30] disabled:opacity-50">
-                    {avatarUploading ? "ပုံတင်နေသည်..." : "🖼 Channel ပုံ ပြောင်းရန်"}
+                    {avatarUploading ? "ပုံတင်နေသည်..." : "🖼 ချန်နယ် ပုံ ပြောင်းရန်"}
                   </button>
                   <button type="button" disabled={busy} onClick={() => void toggleCommentsEnabled()} className="rounded-xl border border-[#eadcc5] bg-white px-3 py-2 text-xs font-bold text-[#791e30] disabled:opacity-50">
                     {commentsEnabled === false ? "💬 မှတ်ချက် ပြန်ဖွင့်ရန်" : "💬 မှတ်ချက် ပိတ်ရန်"}
@@ -1858,12 +1883,12 @@ export default function ChannelDetailPage() {
 
             {canPost && showAnalytics && (
               <section className="rounded-2xl border border-[#eadcc5] bg-white p-4">
-                <h2 className="font-black text-[#791e30]">📈 Channel စာရင်းအင်း</h2>
+                <h2 className="font-black text-[#791e30]">📈 ချန်နယ် စာရင်းအင်း</h2>
                 <div className="mt-3 grid grid-cols-2 gap-2 text-center">
                   {[
-                    ["👥 Subscriber", String(activeMembers.length)],
-                    ["📝 Post စုစုပေါင်း", String(posts.length)],
-                    ["🦉 Reaction စုစုပေါင်း", analyticsReactions === null ? "—" : String(analyticsReactions)],
+                    ["👥 စာရင်းသွင်းသူ", String(activeMembers.length)],
+                    ["📝 ပို့စ် စုစုပေါင်း", String(posts.length)],
+                    ["🦉 တုံ့ပြန်မှု စုစုပေါင်း", analyticsReactions === null ? "—" : String(analyticsReactions)],
                     ["💬 မှတ်ချက် စုစုပေါင်း", String(totalComments)],
                     ["👀 ကြည့်ရှုသူ (ထူးခြား)", analyticsViews === null ? "— (SQL လိုအပ်)" : String(analyticsViews)],
                     ["⏳ အတည်ပြုရန်ကျန်", String(pendingMembers.length)],
@@ -1904,7 +1929,7 @@ export default function ChannelDetailPage() {
                         <p className="break-all text-xs font-bold text-[#302326]">{ban.user_id}</p>
                         <p className="mt-1 text-[11px] text-[#927f70]">{new Date(ban.created_at).toLocaleString()}</p>
                       </div>
-                      <button type="button" disabled={busy} onClick={() => void unbanMember(ban)} className="shrink-0 rounded-lg border border-[#eadcc5] px-3 py-2 text-[11px] font-bold text-[#791e30] disabled:opacity-40">Ban ဖြုတ်</button>
+                      <button type="button" disabled={busy} onClick={() => void unbanMember(ban)} className="shrink-0 rounded-lg border border-[#eadcc5] px-3 py-2 text-[11px] font-bold text-[#791e30] disabled:opacity-40">ပိတ်ပင်ဖြုတ်</button>
                     </div>
                   ))}
                 </div>
@@ -1915,7 +1940,7 @@ export default function ChannelDetailPage() {
               <section className="rounded-2xl border border-[#eadcc5] bg-white p-4">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-black text-[#791e30]">
-                    👥 Channel Members
+                    👥 ချန်နယ် အဖွဲ့ဝင်များ
                   </h2>
                   <span className="text-xs text-[#927f70]">
                     {channelMembers.length} ယောက်
@@ -1924,8 +1949,8 @@ export default function ChannelDetailPage() {
 
                 <p className="mt-1 text-xs text-[#927f70]">
                   {isOwner
-                    ? "Owner အနေဖြင့် Admin ခန့်ခြင်း၊ ဖြုတ်ခြင်းနှင့် Member ဖယ်ရှားခြင်း ပြုလုပ်နိုင်ပါတယ်။"
-                    : "Admin အနေဖြင့် Subscriber များကိုသာ ဖယ်ရှားနိုင်ပါတယ်။"}
+                    ? "ပိုင်ရှင် အနေဖြင့် စီမံသူ ခန့်ခြင်း၊ ဖြုတ်ခြင်းနှင့် အဖွဲ့ဝင် ဖယ်ရှားခြင်း ပြုလုပ်နိုင်ပါတယ်။"
+                    : "စီမံသူ အနေဖြင့် စာရင်းသွင်းသူ များကိုသာ ဖယ်ရှားနိုင်ပါတယ်။"}
                 </p>
 
                 <div className="mt-3 space-y-2">
@@ -1940,10 +1965,10 @@ export default function ChannelDetailPage() {
                         </p>
                         <p className="mt-1 text-[11px] font-bold text-[#b99558]">
                           {member.role === "owner"
-                            ? "👑 Owner"
+                            ? "👑 ပိုင်ရှင်"
                             : member.role === "admin"
-                              ? "🛡️ Admin"
-                              : "👤 Subscriber"}
+                              ? "🛡️ စီမံသူ"
+                              : "👤 စာရင်းသွင်းသူ"}
                           {member.status === "pending" ? " · ⏳ အတည်ပြုရန်ကျန်" : ""}
                         </p>
                       </div>
@@ -1955,7 +1980,7 @@ export default function ChannelDetailPage() {
                           onClick={() => void manageChannelAdmin(member)}
                           className="shrink-0 rounded-lg border border-[#eadcc5] px-2 py-2 text-[11px] font-bold text-[#791e30] disabled:opacity-40"
                         >
-                          {member.role === "admin" ? "Admin ဖြုတ်" : "Admin ခန့်"}
+                          {member.role === "admin" ? "စီမံသူ ဖြုတ်" : "စီမံသူ ခန့်"}
                         </button>
                       )}
 
@@ -1976,7 +2001,7 @@ export default function ChannelDetailPage() {
                               onClick={() => void banMember(member)}
                               className="shrink-0 rounded-lg bg-red-50 px-2 py-2 text-[11px] font-bold text-red-700 disabled:opacity-40"
                             >
-                              🚫 Ban
+                              🚫 ပိတ်ပင်
                             </button>
                           </>
                         )}
@@ -1985,7 +2010,7 @@ export default function ChannelDetailPage() {
 
                   {channelMembers.length === 0 && (
                     <p className="py-3 text-center text-xs text-[#927f70]">
-                      Member မရှိသေးပါ။
+                      အဖွဲ့ဝင် မရှိသေးပါ။
                     </p>
                   )}
                 </div>
@@ -1994,7 +2019,7 @@ export default function ChannelDetailPage() {
 
             {(isOwner || memberRole === "admin") && channel.visibility === "private" && (
               <section className="rounded-2xl border border-[#eadcc5] bg-white p-4">
-                <h2 className="font-black text-[#791e30]">🔐 Private Channel ဖိတ်ခေါ်မှု</h2>
+                <h2 className="font-black text-[#791e30]">🔐 သီးသန့် ချန်နယ် ဖိတ်ခေါ်မှု</h2>
                 <p className="mt-1 text-xs text-[#927f70]">
                   ဒီလင့်ခ်ရှိသူများသာ Private Channel ထဲ ဝင်နိုင်ပါတယ်။ သက်တမ်းကုန်ခြင်းနှင့် အသုံးပြုခွင့် ပြည့်ခြင်းရှိပါက ဝင်မရတော့ပါ။
                 </p>
@@ -2038,7 +2063,7 @@ export default function ChannelDetailPage() {
                   onClick={() => void createChannelInvite()}
                   className="mt-3 w-full rounded-xl bg-[#791e30] py-3 text-sm font-bold text-[#f1d493] disabled:opacity-50"
                 >
-                  {inviteBusy ? "လုပ်ဆောင်နေသည်..." : "＋ ဖိတ်ခေါ်လင့်ခ် ဖန်တီးပြီး Copy ယူမည်"}
+                  {inviteBusy ? "လုပ်ဆောင်နေသည်..." : "＋ ဖိတ်ခေါ်လင့်ခ် ဖန်တီးပြီး ကူးယူမည်"}
                 </button>
 
                 <div className="mt-4 space-y-2">
@@ -2069,7 +2094,7 @@ export default function ChannelDetailPage() {
                             onClick={() => void copyChannelInvite(invite)}
                             className="flex-1 rounded-lg border border-[#eadcc5] px-2 py-2 text-xs font-bold text-[#791e30] disabled:opacity-40"
                           >
-                            Link Copy
+                            လင့်ခ် ကူးယူ
                           </button>
                           {invite.is_active && (
                             <button
@@ -2104,7 +2129,7 @@ export default function ChannelDetailPage() {
                   maxLength={10000}
                   value={content}
                   onChange={(event) => setContent(event.target.value)}
-                  placeholder="Channel မှာ Post တင်ပါ..."
+                  placeholder="ချန်နယ် မှာ ပို့စ် တင်ပါ..."
                   className="w-full resize-none rounded-xl bg-[#fffaf5] p-3 text-sm outline-none focus:ring-1 focus:ring-[#b99558]"
                 />
 
@@ -2211,25 +2236,29 @@ export default function ChannelDetailPage() {
                     {selectedFile.type.startsWith("image/") ? (
                       <img
                         src={previewUrl}
-                        alt="Upload preview"
+                        alt="တင်မည့်ပုံ ကြိုကြည့်ရန်"
                         className="max-h-[320px] w-full bg-white object-contain"
                       />
                     ) : selectedFile.type.startsWith("video/") ? (
                       <video
-                        src={previewUrl}
+                        src={videoFrameSrc(previewUrl)}
                         controls
+                        muted
                         playsInline
+                        preload="metadata"
+                        onLoadedMetadata={seekVideoFrame}
+          onPlay={(event) => { event.currentTarget.muted = false; }}
                         className="max-h-[320px] w-full bg-black"
                       />
                     ) : selectedFile.type.startsWith("audio/") ? (
                       <div className="p-3">
-                        <p className="mb-2 text-xs font-bold text-[#791e30]">အသံဖိုင် Preview</p>
+                        <p className="mb-2 text-xs font-bold text-[#791e30]">အသံဖိုင် ကြိုကြည့်ရန်</p>
                         <audio src={previewUrl} controls className="w-full" />
                       </div>
                     ) : selectedFile.type === "application/pdf" ? (
                       <iframe
                         src={previewUrl}
-                        title="PDF Preview"
+                        title="PDF ကြိုကြည့်ရန်"
                         className="h-64 w-full bg-white"
                       />
                     ) : (
@@ -2279,7 +2308,7 @@ export default function ChannelDetailPage() {
                   <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl border border-[#eadcc5] bg-[#fffaf5] p-2">
                     <button type="button" onClick={() => galleryRef.current?.click()}
                       className="rounded-xl bg-white p-3 text-sm font-bold text-[#791e30]">
-                      🖼️ Gallery
+                      🖼️ ဓာတ်ပုံပြခန်း
                     </button>
                     <button type="button" onClick={() => albumRef.current?.click()}
                       className="rounded-xl bg-white p-3 text-sm font-bold text-[#791e30]">
@@ -2287,23 +2316,23 @@ export default function ChannelDetailPage() {
                     </button>
                     <button type="button" onClick={() => videoRef.current?.click()}
                       className="rounded-xl bg-white p-3 text-sm font-bold text-[#791e30]">
-                      🎬 Video
+                      🎬 ဗီဒီယို
                     </button>
                     <button type="button" onClick={() => documentRef.current?.click()}
                       className="rounded-xl bg-white p-3 text-sm font-bold text-[#791e30]">
-                      📎 File
+                      📎 ဖိုင်
                     </button>
                     <button type="button" onClick={() => void shareLocation()}
                       className="rounded-xl bg-white p-3 text-sm font-bold text-[#791e30]">
-                      📍 Location
+                      📍 တည်နေရာ
                     </button>
                     <button type="button" onClick={() => void shareContact()}
                       className="rounded-xl bg-white p-3 text-sm font-bold text-[#791e30]">
-                      👤 Contact
+                      👤 အဆက်အသွယ်
                     </button>
                     <button type="button" onClick={() => void shareArticle()}
                       className="rounded-xl bg-white p-3 text-sm font-bold text-[#791e30]">
-                      📰 Article
+                      📰 ဆောင်းပါး
                     </button>
                   </div>
                 )}
@@ -2322,14 +2351,14 @@ export default function ChannelDetailPage() {
                     disabled={sending}
                     className="rounded-xl bg-[#791e30] px-5 py-2.5 text-sm font-bold text-[#f1d493] disabled:opacity-50"
                   >
-                    {sending ? (uploadStatus || "တင်နေသည်...") : "Post တင်မည်"}
+                    {sending ? (uploadStatus || "တင်နေသည်...") : "ပို့စ် တင်မည်"}
                   </button>
                 </div>
               </form>
             )}
 
             <div className="flex items-center justify-between">
-              <h2 className="font-black text-[#791e30]">Channel Posts</h2>
+              <h2 className="font-black text-[#791e30]">ချန်နယ် ပို့စ်များ</h2>
               <span className="text-xs text-[#927f70]">
                 {visiblePosts.length} Posts
               </span>
@@ -2339,10 +2368,10 @@ export default function ChannelDetailPage() {
               <div className="rounded-2xl border border-dashed border-[#d9c6a6] bg-white p-8 text-center">
                 <div className="text-4xl">📝</div>
                 <p className="mt-2 text-sm font-bold text-[#791e30]">
-                  Post မရှိသေးပါ
+                  ပို့စ် မရှိသေးပါ
                 </p>
                 <p className="mt-1 text-xs text-[#927f70]">
-                  ပထမဆုံး Post ကို ဒီနေရာမှာ တင်နိုင်ပါတယ်။
+                  ပထမဆုံး ပို့စ် ကို ဒီနေရာမှာ တင်နိုင်ပါတယ်။
                 </p>
               </div>
             ) : (
@@ -2365,9 +2394,9 @@ export default function ChannelDetailPage() {
                 >
                   <div className="mb-3 flex items-center justify-between gap-2">
                     <div className="text-xs font-bold text-[#b99558]">
-                      {post.is_pinned ? "📌 Pinned · " : ""}
+                      {post.is_pinned ? "📌 ချိတ်ထားသည် · " : ""}
                       {new Date(post.created_at).toLocaleString()}
-                      {post.is_edited ? " · Edited" : ""}
+                      {post.is_edited ? " · ပြင်ထားသည်" : ""}
                       {post.scheduled_at && new Date(post.scheduled_at).getTime() > Date.now() && (
                         <span className="ml-1 rounded-md bg-[#f1d493]/60 px-1.5 py-0.5 text-[10px] font-black text-[#791e30]">
                           🕐 အချိန်သတ်မှတ်ထား · {new Date(post.scheduled_at).toLocaleString()}
@@ -2377,7 +2406,7 @@ export default function ChannelDetailPage() {
 
                     <button
                       type="button"
-                      aria-label="Post လုပ်ဆောင်ချက်များ"
+                      aria-label="ပို့စ် လုပ်ဆောင်ချက်များ"
                       title="လုပ်ဆောင်ချက်များ"
                       onClick={() => setMenuTarget({ type: "post", post })}
                       className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-base font-black leading-none text-[#791e30] transition hover:bg-[#fff3df] active:bg-[#f7e7c8]"
@@ -2422,7 +2451,7 @@ export default function ChannelDetailPage() {
                       >
                         <div className="min-w-0 flex-1">
                           <p className="text-[10px] font-bold text-[#b99558]">
-                            {comment.user_id === userId ? "သင်" : "Community Member"}
+                            {comment.user_id === userId ? "သင်" : "အဖွဲ့ဝင်"}
                             {" · "}{new Date(comment.created_at).toLocaleString()}
                           </p>
                           <p className="whitespace-pre-wrap break-words text-sm text-[#302326]">
@@ -2490,7 +2519,7 @@ export default function ChannelDetailPage() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={post ? "Post လုပ်ဆောင်ချက်များ" : "မှတ်ချက် လုပ်ဆောင်ချက်များ"}
+            aria-label={post ? "ပို့စ် လုပ်ဆောင်ချက်များ" : "မှတ်ချက် လုပ်ဆောင်ချက်များ"}
             className="fixed inset-0 z-[85] flex items-center justify-center overflow-hidden bg-black/55 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))] backdrop-blur-[2px]"
             onClickCapture={(event) => {
               if (Date.now() - menuOpenedAtRef.current < 400) {
@@ -2516,7 +2545,7 @@ export default function ChannelDetailPage() {
               )}
               <div
                 role="menu"
-                aria-label={post ? "Post လုပ်ဆောင်ချက်များ" : "မှတ်ချက် လုပ်ဆောင်ချက်များ"}
+                aria-label={post ? "ပို့စ် လုပ်ဆောင်ချက်များ" : "မှတ်ချက် လုပ်ဆောင်ချက်များ"}
                 className="w-[260px] max-w-full shrink-0 overflow-hidden rounded-2xl bg-[#2b2126]/95 py-1.5 shadow-[0_16px_44px_rgba(0,0,0,0.5)] ring-1 ring-white/10 backdrop-blur"
               >
                 {post?.content && (

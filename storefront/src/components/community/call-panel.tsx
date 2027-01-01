@@ -121,7 +121,7 @@ export default function CallPanel({
     if (error) throw error;
 
     const other = (data || []).find((item) => item.user_id !== userId)?.user_id;
-    if (!other) throw new Error("အခြား Call အဖွဲ့ဝင် မတွေ့ပါ။");
+    if (!other) throw new Error("အခြား ခေါ်ဆိုမှု အဖွဲ့ဝင် မတွေ့ပါ။");
 
     otherRef.current = other;
     setOtherUser(other);
@@ -202,7 +202,7 @@ export default function CallPanel({
         setConnectedAt((previous) => previous ?? Date.now());
       }
       if (pc.connectionState === "failed") {
-        setError("Call ချိတ်ဆက်မရပါ။ Network ကို စစ်ဆေးပါ။");
+        setError("ခေါ်ဆိုမှု ချိတ်ဆက်မရပါ။ ကွန်ရက် ကို စစ်ဆေးပါ။");
       }
     };
 
@@ -319,7 +319,7 @@ export default function CallPanel({
 
               if (signal.signal_type === "hangup") cleanup();
             } catch (err) {
-              setError(err instanceof Error ? err.message : "Call Signal Error");
+              setError(err instanceof Error ? err.message : "ခေါ်ဆိုမှု အချက်ပြအမှား");
             }
           })();
         }
@@ -358,7 +358,7 @@ export default function CallPanel({
       }
     } catch {}
     cleanup();
-    setError("တစ်ဖက်လူ မကိုင်ပါ။ Call ကို အလိုအလျောက် ရပ်လိုက်ပါပြီ။");
+    setError("တစ်ဖက်လူ မကိုင်ပါ။ ခေါ်ဆိုမှု ကို အလိုအလျောက် ရပ်လိုက်ပါပြီ။");
     // sendSignal is stable enough for this panel's lifetime.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cleanup, userId]);
@@ -381,7 +381,7 @@ export default function CallPanel({
     incomingTimerRef.current = setTimeout(() => {
       dismissedIncomingRef.current.add(incomingId);
       setIncoming((current) => (current?.id === incomingId ? null : current));
-      setError("ဝင်လာသော Call ကို မကိုင်လိုက်ပါ (လွတ်သွားပါသည်)။");
+      setError("ဝင်လာသော ခေါ်ဆိုမှု ကို မကိုင်လိုက်ပါ (လွတ်သွားပါသည်)။");
       void (async () => {
         try {
           await supabase
@@ -434,7 +434,7 @@ export default function CallPanel({
       await sendSignal(callId, recipient, "offer", offer);
     } catch (err) {
       cleanup();
-      setError(err instanceof Error ? err.message : "Call စတင်မရပါ။");
+      setError(err instanceof Error ? err.message : "ခေါ်ဆိုမှု စတင်မရပါ။");
     } finally {
       setBusy(false);
     }
@@ -469,7 +469,7 @@ export default function CallPanel({
         .limit(1);
 
       if (offerError) throw offerError;
-      if (!offers?.length) throw new Error("Call ဖိတ်ခေါ်ချက် မတွေ့ပါ။");
+      if (!offers?.length) throw new Error("ခေါ်ဆိုမှု ဖိတ်ခေါ်ချက် မတွေ့ပါ။");
 
       await pc.setRemoteDescription(
         offers[0].signal_data as RTCSessionDescriptionInit
@@ -496,7 +496,7 @@ export default function CallPanel({
         .eq("id", current.id);
     } catch (err) {
       cleanup();
-      setError(err instanceof Error ? err.message : "Call လက်ခံမရပါ။");
+      setError(err instanceof Error ? err.message : "ခေါ်ဆိုမှု လက်ခံမရပါ။");
     } finally {
       setBusy(false);
     }
@@ -573,8 +573,8 @@ export default function CallPanel({
       <div className={inline ? "flex shrink-0 items-center gap-1.5" : "flex gap-2 px-3 py-2"}>
         <button
           type="button"
-          title="Voice Call"
-          aria-label="Voice Call"
+          title="အသံခေါ်ဆိုရန်"
+          aria-label="အသံခေါ်ဆိုရန်"
           disabled={busy || !!call || !!incoming}
           onClick={() => void startCall("voice")}
           className={`flex shrink-0 items-center justify-center rounded-full border border-[#b99558] bg-white text-[#791e30] disabled:opacity-40 ${inline ? "h-9 w-9 text-lg" : "h-10 w-10 text-xl"}`}
@@ -585,8 +585,8 @@ export default function CallPanel({
         </button>
         <button
           type="button"
-          title="Video Call"
-          aria-label="Video Call"
+          title="ဗီဒီယိုခေါ်ဆိုရန်"
+          aria-label="ဗီဒီယိုခေါ်ဆိုရန်"
           disabled={busy || !!call || !!incoming}
           onClick={() => void startCall("video")}
           className={`flex shrink-0 items-center justify-center rounded-full bg-[#791e30] text-[#e2c17d] disabled:opacity-40 ${inline ? "h-9 w-9" : "h-10 w-10"}`}
@@ -610,10 +610,10 @@ export default function CallPanel({
             <div className="relative z-10">
               <div className="text-6xl">🦉</div>
               <h2 className="mt-4 text-xl font-bold text-[#791e30]">
-                {incoming.call_type === "video" ? "Video Call" : "Voice Call"}
+                {incoming.call_type === "video" ? "ဗီဒီယိုခေါ်ဆိုရန်" : "အသံခေါ်ဆိုရန်"}
               </h2>
               <p className="mt-2 text-sm text-stone-600">
-                ဝင်လာသော Call ကို လက်ခံမလား။
+                ဝင်လာသော ခေါ်ဆိုမှု ကို လက်ခံမလား။
               </p>
               <div className="mt-7 flex gap-3">
                 <button
@@ -677,7 +677,7 @@ export default function CallPanel({
                     }}
                   />
                 )}
-                <p className="text-[#e2c17d]">Voice Call ချိတ်ဆက်နေသည်...</p>
+                <p className="text-[#e2c17d]">အသံခေါ်ဆိုမှု ချိတ်ဆက်နေသည်...</p>
               </>
             )}
 
@@ -685,7 +685,7 @@ export default function CallPanel({
               {connectedAt
                 ? `Call ချိတ်ဆက်ပြီး · ${String(Math.floor(durationSecs / 60)).padStart(2, "0")}:${String(durationSecs % 60).padStart(2, "0")}`
                 : call.status === "active"
-                  ? "Call ချိတ်ဆက်ပြီး"
+                  ? "ခေါ်ဆိုမှု ချိတ်ဆက်ပြီး"
                   : "ခေါ်ဆိုနေသည်..."}
             </p>
           </div>

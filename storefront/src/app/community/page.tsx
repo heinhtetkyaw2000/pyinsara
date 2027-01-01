@@ -111,7 +111,7 @@ const [channelsLoading, setChannelsLoading] = useState(false);
     .order("created_at", { ascending: false });
 
   if (channelError) {
-    setError("Channel ရယူမရပါ။ " + channelError.message);
+    setError("ချန်နယ် ရယူမရပါ။ " + channelError.message);
     setChannels([]);
     setChannelsLoading(false);
     return;
@@ -173,7 +173,7 @@ async function joinChannel(channel: Channel) {
     });
 
   if (joinError && !joinError.message.toLowerCase().includes("duplicate")) {
-    setError("Subscribe လုပ်မရပါ။ " + joinError.message);
+    setError("စာရင်းသွင်းမရပါ။ " + joinError.message);
     return;
   }
 
@@ -190,7 +190,7 @@ async function leaveChannel(channel: Channel) {
     .eq("user_id", userId);
 
   if (leaveError) {
-    setError("Channel မှထွက်မရပါ။ " + leaveError.message);
+    setError("ချန်နယ် မှထွက်မရပါ။ " + leaveError.message);
     return;
   }
 
@@ -215,7 +215,7 @@ async function findAndStartChat(decoded: string) {
   } else if (rawCustomerCode) {
     query = query.ilike("customer_code", rawCustomerCode[0]);
   } else {
-    setError("Pyinsara QR Code မမှန်ပါ။");
+    setError("ပဉ္စရာ QR ကုဒ် မမှန်ပါ။");
     return;
   }
 
@@ -238,11 +238,11 @@ async function findAndStartChat(decoded: string) {
     );
 
     if (chatError) throw chatError;
-    if (!roomId) throw new Error("Chat ခန်း ID မရရှိပါ။");
+    if (!roomId) throw new Error("စကားပြော ခန်း ID မရရှိပါ။");
 
     router.push(`/community/rooms/${roomId}`);
   } catch (err) {
-    setError("Chat ဖွင့်မရပါ။ " + (err instanceof Error ? err.message : ""));
+    setError("စကားပြော ဖွင့်မရပါ။ " + (err instanceof Error ? err.message : ""));
   }
 }
 
@@ -284,7 +284,7 @@ const loadCommunity = useCallback(async () => {
       .eq("user_id", uid);
 
     if (memberError) {
-      setError("Member အချက်အလက် ရယူမရပါ။ " + memberError.message);
+      setError("အဖွဲ့ဝင် အချက်အလက် ရယူမရပါ။ " + memberError.message);
       setLoading(false);
       return;
     }
@@ -310,7 +310,7 @@ const loadCommunity = useCallback(async () => {
       .order("updated_at", { ascending: false });
 
     if (roomError) {
-      setError("Chat ခန်း ရယူမရပါ။ " + roomError.message);
+      setError("စကားပြော ခန်း ရယူမရပါ။ " + roomError.message);
       setLoading(false);
       return;
     }
@@ -325,7 +325,7 @@ const loadCommunity = useCallback(async () => {
       .limit(200);
 
     if (messageError) {
-      setError("Message ရယူမရပါ။ " + messageError.message);
+      setError("စာ ရယူမရပါ။ " + messageError.message);
     }
 
     setMessages((messageData || []) as Message[]);
@@ -408,7 +408,7 @@ const loadCommunity = useCallback(async () => {
 
       const profileError = profileResults.find((item) => item.error)?.error;
       if (profileError) {
-        setError("Profile ရယူမရပါ။ " + profileError.message);
+        setError("ပရိုဖိုင် ရယူမရပါ။ " + profileError.message);
       }
 
       setProfiles(
@@ -453,7 +453,7 @@ const loadCommunity = useCallback(async () => {
       } catch {
         if (!cancelled) {
           setQrOpen(false);
-          setError("Camera ဖွင့်မရပါ။ Browser Camera Permission ကို ခွင့်ပြုပေးပါ။");
+          setError("ကင်မရာ ဖွင့်မရပါ။ ဘရောက်ဆာ ကင်မရာ ခွင့်ပြုချက် ပေးပါ။");
         }
       }
     }
@@ -614,7 +614,7 @@ const visibleRooms = useMemo(() => {
       .single();
 
     if (roomError || !room) {
-      setError("Group ဖန်တီးမရပါ။ " + (roomError?.message || ""));
+      setError("အုပ်စု ဖန်တီးမရပါ။ " + (roomError?.message || ""));
       setSaving(false);
       return;
     }
@@ -628,7 +628,7 @@ const visibleRooms = useMemo(() => {
       });
 
     if (memberError) {
-      setError("Group Member ထည့်မရပါ။ " + memberError.message);
+      setError("အုပ်စု အဖွဲ့ဝင် ထည့်မရပါ။ " + memberError.message);
       setSaving(false);
       return;
     }
@@ -695,7 +695,7 @@ const visibleRooms = useMemo(() => {
       setNotice("ကိုယ်ရေးကိုယ်တာ ဆက်တင် သိမ်းပြီးပါပြီ။");
     } catch {
       setPrivacy(privacy);
-      setError("ဆက်တင် သိမ်းမရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+      setError("ဆက်တင် သိမ်းမရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်။");
     }
   }
 
@@ -707,7 +707,7 @@ const visibleRooms = useMemo(() => {
       setBlockedUsers((prev) => prev.filter((u) => u.id !== targetId));
       setNotice("ပိတ်ဆို့မှု ဖြုတ်လိုက်ပါပြီ။");
     } catch {
-      setError("ပိတ်ဆို့မှု ဖြုတ်မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+      setError("ပိတ်ဆို့မှု ဖြုတ်မရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်။");
     }
   }
 
@@ -719,11 +719,11 @@ const visibleRooms = useMemo(() => {
         .insert({ room_id: code, user_id: userId, role: "member" });
       if (error && !error.message.toLowerCase().includes("duplicate")) throw error;
       setJoinCode("");
-      setNotice("Group သို့ ဝင်ပြီးပါပြီ။");
+      setNotice("အုပ်စု သို့ ဝင်ပြီးပါပြီ။");
       await loadCommunity();
       router.push(`/community/rooms/${code}`);
     } catch {
-      setError("ကုဒ်ဖြင့် Group ဝင်မရပါ။ ကုဒ် မှန်/မမှန် စစ်ပါ။");
+      setError("ကုဒ်ဖြင့် အုပ်စု ဝင်မရပါ။ ကုဒ် မှန်/မမှန် စစ်ပါ။");
     }
   }
 
@@ -792,7 +792,7 @@ const visibleRooms = useMemo(() => {
     if (
       message.message_type === "sticker" ||
       /^\[\[sticker:\/owls\/[a-z]+\.webp\]\]$/.test((message.content || "").trim())
-    ) return "🦉 Sticker";
+    ) return "🦉 စတစ်ကာ";
 
     return message.content || "စာအသစ်";
   }
@@ -902,9 +902,9 @@ const visibleRooms = useMemo(() => {
           <div className="mx-auto mt-3 max-w-2xl rounded-2xl bg-white p-3 text-[#302326]">
             <p className="mb-2 text-sm font-bold text-[#791e30]">⚙️ ကိုယ်ရေးကိုယ်တာ ဆက်တင်</p>
             {([
-              ["show_last_seen", "Online အခြေအနေ ပြရန်"],
-              ["show_read_receipts", "ဖတ်ပြီးကြောင်း (Seen ✓✓) ပြရန်"],
-              ["show_profile_photo", "Profile ဓာတ်ပုံ ပြရန်"],
+              ["show_last_seen", "လိုင်းပေါ်ရှိမှု ပြရန်"],
+              ["show_read_receipts", "ဖတ်ပြီးကြောင်း ✓✓ ပြရန်"],
+              ["show_profile_photo", "ကိုယ်ပိုင်ဓာတ်ပုံ ပြရန်"],
             ] as [keyof typeof privacy, string][]).map(([field, label]) => (
               <label key={field} className="flex items-center gap-2 border-b border-[#f1e8dd] py-2 last:border-0">
                 <span className="flex-1 text-sm">{label}</span>
@@ -920,7 +920,7 @@ const visibleRooms = useMemo(() => {
                   <button type="button" onClick={() => void unblockUser(blocked.id)} className="rounded-lg bg-[#fff5e8] px-3 py-1 text-sm font-bold text-[#791e30]">ဖြုတ်ရန်</button>
                 </div>
               ))}
-            <p className="mb-1 mt-3 text-sm font-bold text-[#791e30]">🔗 ဖိတ်ခေါ်ကုဒ်ဖြင့် Group ဝင်ရန်</p>
+            <p className="mb-1 mt-3 text-sm font-bold text-[#791e30]">🔗 ဖိတ်ခေါ်ကုဒ်ဖြင့် အုပ်စု ဝင်ရန်</p>
             <div className="flex gap-2">
               <input value={joinCode} onChange={(e) => setJoinCode(e.target.value)} placeholder="ဖိတ်ခေါ်ကုဒ် ထည့်ပါ" className="min-w-0 flex-1 rounded-xl border border-[#eadcc8] bg-[#fffaf5] px-3 py-2 text-sm outline-none" />
               <button type="button" onClick={() => void joinGroupByCode()} className="rounded-xl bg-[#791e30] px-3 py-2 text-sm font-bold text-white">ဝင်ရန်</button>
@@ -994,8 +994,7 @@ const visibleRooms = useMemo(() => {
 
         {tab === "channels" ? (
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <p className="font-bold text-[#791e30]">ချန်နယ်များ</p>
+        <div className="flex items-center justify-end">
           <span className="text-xs text-stone-500">{visibleChannels.length} ခု</span>
         </div>
 
@@ -1041,15 +1040,7 @@ const visibleRooms = useMemo(() => {
       </section>
     ) : (
           <>
-            <div className="mb-3 flex items-center justify-between">
-              <p className="text-sm font-bold text-[#791e30]">
-                {showArchived
-                  ? "သိမ်းထားသောစာများ"
-                  : tab === "groups"
-                    ? "အုပ်စုများ"
-                    : "စကားပြောများ"}
-              </p>
-
+            <div className="mb-3 flex items-center justify-end">
               <span className="text-xs text-stone-500">
                 {visibleRooms.length} ခန်း
               </span>
@@ -1119,8 +1110,8 @@ const visibleRooms = useMemo(() => {
                             type="button"
                             onClick={() => togglePin(room.id, !!member?.is_pinned)}
                             className="flex h-6 w-6 items-center justify-center rounded-full text-[11px] text-[#9b7135] active:bg-[#fff5e8]"
-                            title={member?.is_pinned ? "Pin ဖြုတ်ရန်" : "Pin လုပ်ရန်"}
-                            aria-label={member?.is_pinned ? "Pin ဖြုတ်ရန်" : "Pin လုပ်ရန်"}
+                            title={member?.is_pinned ? "ချိတ်ဖြုတ်ရန်" : "ချိတ်ရန်"}
+                            aria-label={member?.is_pinned ? "ချိတ်ဖြုတ်ရန်" : "ချိတ်ရန်"}
                           >
                             {member?.is_pinned ? "📌" : "📍"}
                           </button>
@@ -1218,9 +1209,6 @@ const visibleRooms = useMemo(() => {
               id="pyinsara-community-qr-reader"
               className="w-full overflow-hidden rounded-xl"
             />
-            <p className="mt-3 text-center text-xs text-stone-500">
-              တစ်ဖက်လူ၏ Pyinsara QR Code ကို ကင်မရာဖြင့် ဖတ်ပါ။
-            </p>
           </div>
         </div>
       )}
@@ -1296,10 +1284,7 @@ const visibleRooms = useMemo(() => {
                 className="flex w-full items-center gap-3 border-b border-[#f1e8dd] px-4 py-3 text-left font-semibold text-[#302326] active:bg-[#fffaf5]"
               >
                 <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f7f1e8] text-xl">👥</span>
-                <span>
-                  အုပ်စုအသစ်
-                  <span className="block text-xs font-normal text-stone-500">အုပ်စုအသစ် ဖွဲ့ရန်</span>
-                </span>
+                <span>အုပ်စုအသစ်</span>
               </button>
 
               <Link
@@ -1308,10 +1293,7 @@ const visibleRooms = useMemo(() => {
                 className="flex items-center gap-3 px-4 py-3 font-semibold text-[#302326] active:bg-[#fffaf5]"
               >
                 <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f7f1e8] text-xl">📢</span>
-                <span>
-                  ချန်နယ်အသစ်
-                  <span className="block text-xs font-normal text-stone-500">ချန်နယ်အသစ် ဖန်တီးရန်</span>
-                </span>
+                <span>ချန်နယ်အသစ်</span>
               </Link>
             </div>
           )}

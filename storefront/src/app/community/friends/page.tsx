@@ -127,7 +127,7 @@ export default function FriendsPage() {
       "py_community_send_friend_request",
       { p_target_id: targetId }
     );
-    setMessage(error ? error.message : "Friend Request ပို့ပြီးပါပြီ။");
+    setMessage(error ? error.message : "သူငယ်ချင်းဖိတ်ခေါ်မှု ပို့ပြီးပါပြီ။");
     if (!error && userId) await loadData(userId);
     setLoading(false);
   };
@@ -139,8 +139,8 @@ export default function FriendsPage() {
       { p_request_id: requestId, p_action: action }
     );
     setMessage(error ? error.message : action === "accepted"
-      ? "Friend အဖြစ် လက်ခံပြီးပါပြီ။"
-      : "Request ကို ငြင်းပယ်ပြီးပါပြီ။");
+      ? "သူငယ်ချင်း အဖြစ် လက်ခံပြီးပါပြီ။"
+      : "တောင်းဆိုမှု ကို ငြင်းပယ်ပြီးပါပြီ။");
     if (!error && userId) await loadData(userId);
     setLoading(false);
   };
@@ -160,7 +160,7 @@ export default function FriendsPage() {
           setScanning(false);
           const match = decoded.match(/^pyinsara:user:([0-9a-f-]{36})$/i);
           if (!match) {
-            setMessage("Pyinsara Friend QR မဟုတ်ပါ။");
+            setMessage("ပဉ္စရာ သူငယ်ချင်း QR မဟုတ်ပါ။");
             return;
           }
           await lookupProfile(match[1]);
@@ -169,7 +169,7 @@ export default function FriendsPage() {
       );
       setScanning(true);
     } catch {
-      setMessage("Camera ဖွင့်မရပါ။ Browser Camera Permission ကို ခွင့်ပြုပေးပါ။");
+      setMessage("ကင်မရာ ဖွင့်မရပါ။ ဘရောက်ဆာ ကင်မရာ ခွင့်ပြုချက် ပေးပါ။");
       setScanning(false);
     }
   };
@@ -192,7 +192,7 @@ export default function FriendsPage() {
   const person = (id: string) => profiles[id];
 
   if (!userId) {
-    return <main className="min-h-screen bg-[#fffaf5] p-6 text-center text-[#302326]">Login ဝင်ပေးပါ။</main>;
+    return <main className="min-h-screen bg-[#fffaf5] p-6 text-center text-[#302326]">အကောင့်ဝင်ပေးပါ။</main>;
   }
 
   return (
@@ -201,17 +201,16 @@ export default function FriendsPage() {
         <Link href="/community" className="text-xl">←</Link>
         <div>
           <h1 className="text-lg font-bold text-[#791e30]">သူငယ်ချင်းများ</h1>
-          <p className="text-xs text-[#8b7772]">Pyinsara Friends</p>
         </div>
       </header>
 
       <div className="mx-auto max-w-xl p-4">
         <div className="grid grid-cols-4 gap-2">
           {[
-            ["qr", "My QR"],
-            ["scan", "Scan"],
+            ["qr", "ကျွန်ုပ်၏ QR"],
+            ["scan", "ဖတ်ရန်"],
             ["search", "ရှာရန်"],
-            ["friends", "Friends"],
+            ["friends", "သူငယ်ချင်းများ"],
           ].map(([key, label]) => (
             <button key={key} onClick={() => {
               setTab(key);
@@ -230,29 +229,26 @@ export default function FriendsPage() {
 
         {tab === "qr" && (
           <section className="mt-6 rounded-2xl border border-[#eadccf] bg-white p-6 text-center shadow-sm">
-            <h2 className="text-lg font-bold">ကိုယ့် Friend QR Code</h2>
-            <p className="mt-2 text-sm text-[#8b7772]">ဒီ QR ကို သူငယ်ချင်းဆီ ပြပေးပါ။ Scan ဖတ်ပြီး Add Friend လုပ်နိုင်ပါတယ်။</p>
+            <h2 className="text-lg font-bold">ကျွန်ုပ်၏ QR</h2>
             <div className="mx-auto my-6 inline-block rounded-xl bg-white p-3">
               <QRCodeSVG value={`pyinsara:user:${userId}`} size={230} level="H" />
             </div>
-            <p className="break-all text-xs text-[#8b7772]">Pyinsara User QR</p>
           </section>
         )}
 
         {tab === "scan" && (
           <section className="mt-6 rounded-2xl border border-[#eadccf] bg-white p-5">
-            <h2 className="text-lg font-bold">QR Code Scan ဖတ်ရန်</h2>
-            <p className="mt-2 text-sm text-[#8b7772]">သူငယ်ချင်းရဲ့ Pyinsara QR ကို Camera နဲ့ Scan ဖတ်ပါ။</p>
+            <h2 className="text-lg font-bold">QR ဖတ်ရန်</h2>
             <div id="pyinsara-qr-reader" className="mt-4 min-h-24 overflow-hidden rounded-xl" />
             {!scanning ? (
-              <button onClick={startScanner} className="mt-3 w-full rounded-xl bg-[#791e30] p-3 font-semibold text-white">Camera ဖွင့်မယ်</button>
+              <button onClick={startScanner} className="mt-3 w-full rounded-xl bg-[#791e30] p-3 font-semibold text-white">ကင်မရာ ဖွင့်မယ်</button>
             ) : (
-              <button onClick={stopScanner} className="mt-3 w-full rounded-xl border border-[#791e30] p-3 font-semibold text-[#791e30]">Scan ရပ်မယ်</button>
+              <button onClick={stopScanner} className="mt-3 w-full rounded-xl border border-[#791e30] p-3 font-semibold text-[#791e30]">ဖတ်ရန် ရပ်မယ်</button>
             )}
             {scanTarget && (
               <div className="mt-5 rounded-xl bg-[#fffaf5] p-4">
                 <PersonCard profile={scanTarget} />
-                <button disabled={loading} onClick={() => sendRequest(scanTarget.id)} className="mt-4 w-full rounded-xl bg-[#791e30] p-3 font-semibold text-white disabled:opacity-50">Add Friend</button>
+                <button disabled={loading} onClick={() => sendRequest(scanTarget.id)} className="mt-4 w-full rounded-xl bg-[#791e30] p-3 font-semibold text-white disabled:opacity-50">သူငယ်ချင်းထည့်ရန်</button>
               </div>
             )}
           </section>
@@ -260,7 +256,7 @@ export default function FriendsPage() {
 
         {tab === "search" && (
           <section className="mt-6">
-            <h2 className="mb-3 font-bold">Username နဲ့ ရှာမယ်</h2>
+            <h2 className="mb-3 font-bold">အမည်ဖြင့် ရှာရန်</h2>
             <div className="flex gap-2">
               <input value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.key === "Enter" && searchPeople()} placeholder="@username" className="min-w-0 flex-1 rounded-xl border border-[#ddc9bb] bg-white px-4 py-3 outline-none focus:border-[#791e30]" />
               <button disabled={loading} onClick={searchPeople} className="rounded-xl bg-[#791e30] px-5 font-semibold text-white">ရှာမယ်</button>
@@ -269,7 +265,7 @@ export default function FriendsPage() {
               {results.map((p) => (
                 <div key={p.id} className="flex items-center justify-between gap-3 rounded-xl border border-[#eadccf] bg-white p-3">
                   <PersonCard profile={p} />
-                  <button disabled={loading} onClick={() => sendRequest(p.id)} className="shrink-0 rounded-lg bg-[#791e30] px-3 py-2 text-sm text-white">Add</button>
+                  <button disabled={loading} onClick={() => sendRequest(p.id)} className="shrink-0 rounded-lg bg-[#791e30] px-3 py-2 text-sm text-white">ထည့်ရန်</button>
                 </div>
               ))}
             </div>
@@ -279,8 +275,8 @@ export default function FriendsPage() {
         {tab === "friends" && (
           <section className="mt-6 space-y-6">
             <div>
-              <h2 className="mb-3 font-bold">လက်ခံရန် Request ({incoming.length})</h2>
-              {incoming.length === 0 && <p className="text-sm text-[#8b7772]">ဝင်လာတဲ့ Request မရှိသေးပါ။</p>}
+              <h2 className="mb-3 font-bold">လက်ခံရန် တောင်းဆိုမှု ({incoming.length})</h2>
+              {incoming.length === 0 && <p className="text-sm text-[#8b7772]">တောင်းဆိုမှု မရှိသေးပါ။</p>}
               {incoming.map((r) => (
                 <div key={r.id} className="mb-3 rounded-xl border border-[#eadccf] bg-white p-3">
                   <PersonCard profile={person(r.requester_id)} fallbackId={r.requester_id} />
@@ -293,7 +289,7 @@ export default function FriendsPage() {
             </div>
 
             <div>
-              <h2 className="mb-3 font-bold">ပို့ထားသော Request ({outgoing.length})</h2>
+              <h2 className="mb-3 font-bold">ပို့ထားသော တောင်းဆိုမှု ({outgoing.length})</h2>
               {outgoing.map((r) => (
                 <div key={r.id} className="mb-2 rounded-xl border border-[#eadccf] bg-white p-3">
                   <PersonCard profile={person(r.addressee_id)} fallbackId={r.addressee_id} />
@@ -303,8 +299,8 @@ export default function FriendsPage() {
             </div>
 
             <div>
-              <h2 className="mb-3 font-bold">ကျွန်ုပ်၏ Friends ({friends.length})</h2>
-              {friends.length === 0 && <p className="text-sm text-[#8b7772]">Friend မရှိသေးပါ။</p>}
+              <h2 className="mb-3 font-bold">သူငယ်ချင်းများ ({friends.length})</h2>
+              {friends.length === 0 && <p className="text-sm text-[#8b7772]">သူငယ်ချင်း မရှိသေးပါ။</p>}
               {friends.map((p) => (
                 <div key={p.id} className="mb-2 rounded-xl border border-[#eadccf] bg-white p-3">
                   <PersonCard profile={p} />
@@ -325,7 +321,7 @@ function PersonCard({ profile, fallbackId }: { profile?: Profile; fallbackId?: s
         {(profile?.full_name || profile?.username || "?").slice(0, 1).toUpperCase()}
       </div>
       <div className="min-w-0">
-        <p className="truncate font-semibold">{profile?.full_name || "Pyinsara User"}</p>
+        <p className="truncate font-semibold">{profile?.full_name || "ပဉ္စရာ အသုံးပြုသူ"}</p>
         <p className="truncate text-xs text-[#8b7772]">
           {profile?.username ? `@${profile.username}` : fallbackId || ""}
         </p>

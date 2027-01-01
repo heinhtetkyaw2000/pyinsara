@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import OwlLoader from "@/components/owl-loader";
 import { useRouter } from "next/navigation";
@@ -87,6 +87,315 @@ const OFFLINE_CACHE = "pyinsara-dhamma-offline-v1";
 const offlineKey = (itemType: string, itemId: string) =>
   `${window.location.origin}/__dhamma_offline__/${itemType}-${itemId}`;
 
+// ── သစ္စာပါရမီ ဖိုင်များ: CORS မရှိလို့ ကိုယ့် proxy ကနေပဲ ဖတ်/သိမ်းသည် ──
+function proxyFileUrl(url: string, download = false, filename = "") {
+  try {
+    if (new URL(url).hostname !== "fileapi.thitsarparami.org") return url;
+  } catch {
+    return url;
+  }
+  const params = new URLSearchParams({ url });
+  if (download) params.set("download", "1");
+  if (filename) params.set("filename", filename);
+  return `/api/dhamma-pdf?${params.toString()}`;
+}
+
+async function downloadFileToPhone(
+  url: string,
+  title: string,
+  ext: string,
+  onProgress: (pct: number | null) => void,
+) {
+  const filename = `${title.replace(/[\\/:*?"<>|]/g, "").trim().slice(0, 100) || "dhamma"}${ext}`;
+  const source = proxyFileUrl(url, true, filename);
+  try {
+    const response = await fetch(source);
+    if (!response.ok || !response.body) throw new Error("download failed");
+    const total = Number(response.headers.get("content-length") || 0);
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let loaded = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        chunks.push(value);
+        loaded += value.length;
+        onProgress(total > 0 ? Math.min(99, Math.round((loaded / total) * 100)) : null);
+      }
+    }
+    const type =
+      response.headers.get("content-type") ||
+      (ext === ".mp3" ? "audio/mpeg" : "application/pdf");
+    const blob = new Blob(chunks as BlobPart[], { type });
+    const file = new File([blob], filename, { type });
+    const nav = navigator as Navigator & {
+      canShare?: (data: { files: File[] }) => boolean;
+    };
+    if (nav.canShare?.({ files: [file] }) && nav.share) {
+      await nav.share({ files: [file], title });
+      return;
+    }
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") return;
+    // Blob နဲ့ သိမ်းမရရင် attachment proxy ကို ဖွင့်ပေးသည် (download manager က ယူလိမ့်မည်)။
+    window.open(source, "_blank", "noopener");
+  }
+}
+
+const PDFJS_CDN = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174";
+let pdfJsPromise: Promise<any> | null = null;
+function loadPdfJs(): Promise<any> {
+  if (!pdfJsPromise) {
+    pdfJsPromise = new Promise((resolve, reject) => {
+      const win = window as any;
+      if (win.pdfjsLib) return resolve(win.pdfjsLib);
+      const script = document.createElement("script");
+      script.src = `${PDFJS_CDN}/pdf.min.js`;
+      script.onload = () => {
+        if (win.pdfjsLib) {
+          win.pdfjsLib.GlobalWorkerOptions.workerSrc = `${PDFJS_CDN}/pdf.worker.min.js`;
+          resolve(win.pdfjsLib);
+        } else reject(new Error("pdf.js load failed"));
+      };
+      script.onerror = () => {
+        pdfJsPromise = null;
+        reject(new Error("pdf.js load failed"));
+      };
+      document.head.appendChild(script);
+    });
+  }
+  return pdfJsPromise;
+}
+
+function PdfViewer({
+  title,
+  url,
+  onClose,
+}: {
+  title: string;
+  url: string;
+  onClose: () => void;
+}) {
+  const [numPages, setNumPages] = useState(0);
+  const [progress, setProgress] = useState<number | null>(0);
+  const [error, setError] = useState("");
+  const [zoom, setZoom] = useState(1);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [saving, setSaving] = useState<number | null | undefined>(undefined);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const pageEls = useRef<(HTMLDivElement | null)[]>([]);
+  const pdfRef = useRef<any>(null);
+  const renderedRef = useRef<Set<number>>(new Set());
+  const renderingRef = useRef<Set<number>>(new Set());
+  const zoomRef = useRef(1);
+  zoomRef.current = zoom;
+
+  useEffect(() => {
+    let cancelled = false;
+    let loadingTask: any = null;
+    setNumPages(0);
+    setProgress(0);
+    setError("");
+    renderedRef.current.clear();
+    renderingRef.current.clear();
+    (async () => {
+      try {
+        const pdfjs = await loadPdfJs();
+        loadingTask = pdfjs.getDocument({
+          url: proxyFileUrl(url),
+          disableAutoFetch: true,
+          rangeChunkSize: 262144,
+        });
+        loadingTask.onProgress = (p: { loaded: number; total: number }) => {
+          if (!cancelled && p.total > 0)
+            setProgress(Math.min(100, Math.round((p.loaded / p.total) * 100)));
+        };
+        const pdf = await loadingTask.promise;
+        if (cancelled) return;
+        pdfRef.current = pdf;
+        setNumPages(pdf.numPages);
+        setProgress(null);
+      } catch {
+        if (!cancelled)
+          setError("စာအုပ်ကို ဖွင့်လို့ မရပါ။ အင်တာနက် စစ်ပြီး ထပ်ကြိုးစားပါ။");
+      }
+    })();
+    return () => {
+      cancelled = true;
+      pdfRef.current = null;
+      loadingTask?.destroy?.().catch(() => undefined);
+    };
+  }, [url, reloadKey]);
+
+  const renderPage = useCallback(async (pageNo: number) => {
+    const pdf = pdfRef.current;
+    const el = pageEls.current[pageNo - 1];
+    if (!pdf || !el || renderedRef.current.has(pageNo) || renderingRef.current.has(pageNo))
+      return;
+    renderingRef.current.add(pageNo);
+    try {
+      const page = await pdf.getPage(pageNo);
+      const base = page.getViewport({ scale: 1 });
+      const cssWidth = el.clientWidth || 360;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const viewport = page.getViewport({ scale: (cssWidth * dpr) / base.width });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      canvas.style.width = "100%";
+      canvas.style.height = "auto";
+      canvas.style.display = "block";
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      el.replaceChildren(canvas);
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      renderedRef.current.add(pageNo);
+    } catch {
+      // စာမျက်နှာ တစ်ခုခု မပေါ်ရင် scroll လုပ်တဲ့အခါ ပြန်ကြိုးစားမည်။
+    } finally {
+      renderingRef.current.delete(pageNo);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!numPages) return;
+    renderedRef.current.clear();
+    for (const el of pageEls.current) el?.replaceChildren();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const pageNo = Number((entry.target as HTMLElement).dataset.page);
+            if (pageNo) void renderPage(pageNo);
+          }
+        }
+      },
+      { root: scrollRef.current, rootMargin: "800px 0px" },
+    );
+    for (const el of pageEls.current) if (el) observer.observe(el);
+    return () => observer.disconnect();
+  }, [numPages, zoom, renderPage]);
+
+  const save = async () => {
+    if (saving !== undefined) return;
+    setSaving(null);
+    await downloadFileToPhone(url, title, ".pdf", setSaving);
+    setSaving(undefined);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex flex-col bg-[#f3ead9]"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+    >
+      <div className="flex items-center gap-2 bg-gradient-to-r from-[#541522] to-[#791e30] px-3 py-2.5 text-white">
+        <h2 className="min-w-0 flex-1 truncate text-sm font-bold leading-6">{title}</h2>
+        {numPages > 0 && (
+          <span className="shrink-0 text-[11px] font-bold text-[#f3dfae]">
+            {numPages} ရွက်
+          </span>
+        )}
+        <button
+          type="button"
+          aria-label="သေးအောင်"
+          onClick={() => setZoom((z) => Math.max(0.7, Math.round((z - 0.2) * 10) / 10))}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#e2c17d]/50 font-bold text-[#f3dfae] active:scale-[0.97]"
+        >
+          −
+        </button>
+        <span className="w-10 shrink-0 text-center text-[11px] font-bold text-[#f3dfae]">
+          {Math.round(zoom * 100)}%
+        </span>
+        <button
+          type="button"
+          aria-label="ကြီးအောင်"
+          onClick={() => setZoom((z) => Math.min(2.6, Math.round((z + 0.2) * 10) / 10))}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#e2c17d]/50 font-bold text-[#f3dfae] active:scale-[0.97]"
+        >
+          +
+        </button>
+        <button
+          type="button"
+          onClick={save}
+          disabled={saving !== undefined}
+          className="h-8 shrink-0 whitespace-nowrap rounded-full bg-[#e2c17d] px-3 text-[11px] font-black text-[#541522] active:scale-[0.97] disabled:opacity-60"
+        >
+          {saving === undefined
+            ? "သိမ်းရန်"
+            : saving === null
+              ? "သိမ်းနေသည်…"
+              : `သိမ်းနေသည် ${saving}%`}
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="ပိတ်ရန်"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#e2c17d]/50 font-bold text-[#f3dfae] active:scale-[0.97]"
+        >
+          ✕
+        </button>
+      </div>
+
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto px-2 py-3">
+        {error ? (
+          <div className="mx-auto mt-16 max-w-xs text-center">
+            <p className="text-sm font-bold leading-6 text-[#541522]">{error}</p>
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              className="mt-4 h-10 rounded-full bg-[#541522] px-5 text-sm font-bold text-[#f3dfae] active:scale-[0.98]"
+            >
+              ထပ်ကြိုးစားရန်
+            </button>
+          </div>
+        ) : numPages === 0 ? (
+          <div className="mx-auto mt-16 max-w-xs text-center">
+            <p className="text-sm font-bold text-[#541522]">
+              စာအုပ် ဖွင့်နေသည်{progress ? `… ${progress}%` : "…"}
+            </p>
+            <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#541522]/15">
+              <div
+                className="h-full rounded-full bg-[#791e30] transition-all"
+                style={{ width: `${progress ?? 10}%` }}
+              />
+            </div>
+            <p className="mt-2 text-[11px] leading-4 text-stone-500">
+              စာအုပ်ကြီးရင် ခဏ စောင့်ပေးပါ။
+            </p>
+          </div>
+        ) : (
+          Array.from({ length: numPages }, (_, i) => i + 1).map((pageNo) => (
+            <div
+              key={`${reloadKey}-${pageNo}`}
+              data-page={pageNo}
+              ref={(el) => {
+                pageEls.current[pageNo - 1] = el;
+              }}
+              className="mx-auto mb-3 overflow-hidden rounded-md bg-white shadow"
+              style={{
+                width: zoom > 1 ? `${zoom * 100}%` : "100%",
+                maxWidth: zoom > 1 ? "none" : 720,
+                aspectRatio: "1 / 1.414",
+              }}
+            />
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function DhammaPage() {
   const router = useRouter();
 
@@ -110,6 +419,24 @@ export default function DhammaPage() {
   const [talkAuthor, setTalkAuthor] = useState("all");
   const [pdfViewer, setPdfViewer] = useState<{ title: string; url: string } | null>(null);
   const [libraryTab, setLibraryTab] = useState<"books" | "audio" | "video">("books");
+  const [savingFile, setSavingFile] = useState<Record<string, number | null>>({});
+
+  const saveToPhone = async (key: string, url: string, title: string, ext: string) => {
+    if (key in savingFile) return;
+    setSavingFile((old) => ({ ...old, [key]: null }));
+    await downloadFileToPhone(url, title, ext, (pct) =>
+      setSavingFile((old) => ({ ...old, [key]: pct })),
+    );
+    setSavingFile((old) => {
+      const next = { ...old };
+      delete next[key];
+      return next;
+    });
+  };
+  const savingLabel = (key: string) =>
+    savingFile[key] === null
+      ? "သိမ်းနေသည်…"
+      : `သိမ်းနေသည် ${savingFile[key]}%`;
 
   const loadLibrary = useCallback(async () => {
     setLoading(true);
@@ -718,7 +1045,7 @@ export default function DhammaPage() {
                 key={item.id}
                 type="button"
                 onClick={() => setLibraryTab(item.id)}
-                className={`rounded-full px-2 py-2 text-xs font-bold leading-5 active:scale-[0.98] ${
+                className={`whitespace-nowrap rounded-full px-1 py-2 text-[11px] font-bold leading-5 active:scale-[0.98] ${
                   libraryTab === item.id
                     ? "bg-[#e2c17d] text-[#541522]"
                     : "text-[#f3dfae]"
@@ -813,13 +1140,14 @@ export default function DhammaPage() {
                     >
                       ဖတ်ရန်
                     </button>
-                    <a
-                      href={book.pdf}
-                      download
-                      className="flex h-8 min-w-0 flex-1 items-center justify-center whitespace-nowrap rounded-full border border-[#541522]/30 px-1 text-center text-xs font-bold leading-4 active:scale-[0.98]"
+                    <button
+                      type="button"
+                      disabled={book.pdf in savingFile}
+                      onClick={() => saveToPhone(book.pdf, book.pdf, book.title, ".pdf")}
+                      className="flex h-8 min-w-0 flex-1 items-center justify-center whitespace-nowrap rounded-full border border-[#541522]/30 px-1 text-center text-xs font-bold leading-4 active:scale-[0.98] disabled:opacity-60"
                     >
-                      ဒေါင်းလုဒ်
-                    </a>
+                      {book.pdf in savingFile ? savingLabel(book.pdf) : "ဒေါင်းလုဒ်"}
+                    </button>
                   </div>
                 </div>
               </div>
@@ -871,13 +1199,14 @@ export default function DhammaPage() {
                       src={talk.mp3}
                       className="h-9 min-w-0 flex-1"
                     />
-                    <a
-                      href={talk.mp3}
-                      download
-                      className="shrink-0 rounded-full border border-[#541522]/30 px-3 py-1.5 text-[11px] font-bold active:scale-[0.98]"
+                    <button
+                      type="button"
+                      disabled={talk.mp3 in savingFile}
+                      onClick={() => saveToPhone(talk.mp3, talk.mp3, talk.title, ".mp3")}
+                      className="shrink-0 whitespace-nowrap rounded-full border border-[#541522]/30 px-3 py-1.5 text-[11px] font-bold active:scale-[0.98] disabled:opacity-60"
                     >
-                      ဒေါင်းလုဒ်
-                    </a>
+                      {talk.mp3 in savingFile ? savingLabel(talk.mp3) : "ဒေါင်းလုဒ်"}
+                    </button>
                   </div>
                 </div>
               ))}
@@ -1363,11 +1692,23 @@ export default function DhammaPage() {
             <div className="min-h-0 flex-1 overflow-auto bg-[#f3ead9] p-2.5 sm:p-3 md:p-5">
               {isBook(selected) ? (
                 fileUrl(`book-${selected.id}`) ? (
-                  <iframe
-                    src={fileUrl(`book-${selected.id}`)}
-                    title={selected.title}
-                    className="h-full min-h-[62vh] w-full rounded-xl bg-white shadow-sm ring-1 ring-[#541522]/10"
-                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPdfViewer({
+                        title: selected.title,
+                        url: fileUrl(`book-${selected.id}`),
+                      })
+                    }
+                    className="grid min-h-[40vh] w-full place-items-center rounded-xl bg-white shadow-sm ring-1 ring-[#541522]/10 active:scale-[0.99]"
+                  >
+                    <span className="text-center">
+                      <span className="block text-5xl">📚</span>
+                      <span className="mt-3 block text-sm font-black text-[#541522]">
+                        စာအုပ် ဖတ်ရန် နှိပ်ပါ
+                      </span>
+                    </span>
+                  </button>
                 ) : (
                   <p className="rounded-2xl border border-[#e2c17d]/60 bg-white p-8 text-center leading-7 text-stone-600">
                     စာအုပ်ဖိုင်ကို ဖွင့်မရသေးပါ။
@@ -1422,29 +1763,11 @@ export default function DhammaPage() {
       )}
 
       {pdfViewer && (
-        <div
-          className="fixed inset-0 z-[60] flex flex-col bg-[#fffaf0]"
-          role="dialog"
-          aria-modal="true"
-          aria-label={pdfViewer.title}
-        >
-          <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-[#541522] to-[#791e30] px-4 py-3 text-white">
-            <h2 className="min-w-0 truncate text-sm font-bold leading-6">{pdfViewer.title}</h2>
-            <button
-              type="button"
-              onClick={() => setPdfViewer(null)}
-              aria-label="ပိတ်ရန်"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#e2c17d]/50 text-base font-bold text-[#f3dfae] transition hover:bg-white/10 active:scale-[0.97]"
-            >
-              ✕
-            </button>
-          </div>
-          <iframe
-            src={pdfViewer.url}
-            title={pdfViewer.title}
-            className="min-h-0 w-full flex-1 bg-white"
-          />
-        </div>
+        <PdfViewer
+          title={pdfViewer.title}
+          url={pdfViewer.url}
+          onClose={() => setPdfViewer(null)}
+        />
       )}
     </main>
   );

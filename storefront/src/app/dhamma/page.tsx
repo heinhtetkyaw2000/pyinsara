@@ -715,25 +715,6 @@ export default function DhammaPage() {
             />
           </div>
 
-          <div className="mt-3 grid grid-cols-3 gap-2">
-            {[
-              { href: "https://thitsarparami.org/ebooks", icon: "📚", label: "ဓမ္မစာအုပ်များ" },
-              { href: "https://thitsarparami.org/dhamma-talk", icon: "🎧", label: "တရားတော်များ" },
-              { href: "https://thitsarparami.org/chanting", icon: "🙏", label: "ပရိတ်တော်များ" },
-            ].map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-2xl bg-[#fffaf0] px-2 py-3 text-center text-[#541522] transition hover:bg-[#f7ecd4] active:scale-[0.98]"
-              >
-                <span className="block text-xl leading-7">{item.icon}</span>
-                <span className="block text-xs font-bold leading-5">{item.label}</span>
-              </a>
-            ))}
-          </div>
-
           <h3 className="mt-4 text-sm font-black leading-6 text-[#f3dfae]">
             📚 ဓမ္မစာအုပ်များ ({thitsarparamiBooks.length} အုပ်)
           </h3>

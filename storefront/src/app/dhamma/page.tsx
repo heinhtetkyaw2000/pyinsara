@@ -594,6 +594,10 @@ export default function DhammaPage() {
   const visibleCount =
     filteredBooks.length + filteredMedia.length;
 
+  const showDbSection =
+    !loading &&
+    (books.length > 0 || visibleMedia.length > 0 || downloads.length > 0);
+
   const closeViewer = () => setSelected(null);
 
   useEffect(() => {
@@ -805,14 +809,14 @@ export default function DhammaPage() {
                     <button
                       type="button"
                       onClick={() => setPdfViewer({ title: book.title, url: book.pdf })}
-                      className="flex-1 rounded-full bg-[#541522] px-2 py-1.5 text-center text-[11px] font-bold text-[#f3dfae] active:scale-[0.98]"
+                      className="flex h-8 min-w-0 flex-1 items-center justify-center whitespace-nowrap rounded-full bg-[#541522] px-1 text-center text-xs font-bold leading-4 text-[#f3dfae] active:scale-[0.98]"
                     >
                       ဖတ်ရန်
                     </button>
                     <a
                       href={book.pdf}
                       download
-                      className="flex-1 rounded-full border border-[#541522]/30 px-2 py-1.5 text-center text-[11px] font-bold active:scale-[0.98]"
+                      className="flex h-8 min-w-0 flex-1 items-center justify-center whitespace-nowrap rounded-full border border-[#541522]/30 px-1 text-center text-xs font-bold leading-4 active:scale-[0.98]"
                     >
                       ဒေါင်းလုဒ်
                     </a>
@@ -940,6 +944,8 @@ export default function DhammaPage() {
           </p>
         </section>
 
+        {showDbSection && (
+        <>
         <section className="rounded-[1.75rem] border border-[#e2c17d]/55 bg-white/95 p-4 shadow-[0_12px_36px_rgba(84,21,34,0.08)] sm:p-5 md:p-7">
           <div className="flex flex-col gap-3 md:flex-row md:gap-4">
             <div className="relative flex-1">
@@ -1315,6 +1321,9 @@ export default function DhammaPage() {
               </div>
             )}
           </>
+        )}
+
+        </>
         )}
 
         <footer className="border-t border-[#e2c17d]/50 py-8 text-center">

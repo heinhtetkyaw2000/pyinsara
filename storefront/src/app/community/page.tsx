@@ -812,29 +812,27 @@ const visibleRooms = useMemo(() => {
 
   return (
     <main className="py-community min-h-screen bg-[#fffaf5] pb-24 text-[#302326]">
-      <header className="sticky top-0 z-20 border-b border-[#eadcc8] bg-[#791e30] px-4 pb-4 pt-5 text-white shadow-sm">
-        <div className="mx-auto flex max-w-2xl items-center justify-between">
-          <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-20 border-b border-[#eadcc8] bg-[#791e30] px-3 pb-3 pt-3 text-white shadow-sm">
+        <div className="mx-auto flex max-w-2xl items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <img
               src="/pyinsara-logo.jpg"
               alt="Pyinsara"
-              className="h-11 w-11 rounded-xl border border-[#e2c17d] bg-white object-contain p-1"
+              className="h-10 w-10 shrink-0 rounded-xl border border-[#e2c17d] bg-white object-contain p-1"
             />
 
-            <div>
-              <h1 className="text-xl font-bold">Community</h1>
-              <p className="text-xs text-[#f2dcae]">
-                ပဉ္စရာ ဆက်သွယ်ရေး
-              </p>
+            <div className="min-w-0">
+              <h1 className="truncate text-lg font-bold leading-tight">ဆက်သွယ်ရေး</h1>
+              <p className="truncate text-[11px] leading-tight text-[#f2dcae]">ပဉ္စရာ</p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <Link
               href="/community/calls"
               aria-label="Call မှတ်တမ်း"
               title="Call မှတ်တမ်း"
-              className="rounded-xl border border-white/30 px-3 py-2 text-sm"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-white/10 text-sm"
             >
               📞
             </Link>
@@ -842,7 +840,7 @@ const visibleRooms = useMemo(() => {
               type="button"
               onClick={() => void openNotifications()}
               aria-label="အသိပေးချက်များ"
-              className="relative rounded-xl border border-white/30 px-3 py-2 text-sm"
+              className="relative flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-white/10 text-sm"
             >
               🔔
               {unreadNotificationCount > 0 && (
@@ -851,42 +849,47 @@ const visibleRooms = useMemo(() => {
                 </span>
               )}
             </button>
-            <button
-              type="button"
-              onClick={toggleOwlSound}
-              aria-pressed={owlSoundEnabled}
-              className="rounded-xl border border-white/30 px-3 py-2 text-xs font-semibold"
-              title="Owl notification sound"
-            >
-              {owlSoundEnabled ? "🦉 အသံဖွင့်" : "🔇 အသံပိတ်"}
-            </button>
-            <button
-          type="button"
-          onClick={() => setShowMyQR(true)}
-          className="rounded-xl border border-[#e2c17d] bg-[#e2c17d] px-3 py-2 text-sm font-bold text-[#4a1721]"
-        >
-          ▦ My QR
-        </button>
 
             <button
               type="button"
               onClick={() => setPrivacyOpen((open) => !open)}
               aria-label="ကိုယ်ရေးကိုယ်တာ ဆက်တင်"
-              className="rounded-xl border border-white/30 px-3 py-2 text-sm"
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-white/10 text-sm"
             >
               ⚙️
-            </button>
-            <button
-              onClick={() => setShowArchived(!showArchived)}
-              className="rounded-xl border border-white/30 px-3 py-2 text-sm"
-            >
-              {showArchived ? "← Chats" : "Archive"}
             </button>
           </div>
         </div>
 
+        <div className="mx-auto mt-2.5 flex max-w-2xl items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <button
+            type="button"
+            onClick={() => setShowMyQR(true)}
+            className="flex h-8 shrink-0 items-center rounded-full bg-[#e2c17d] px-3 text-xs font-bold text-[#4a1721]"
+          >
+            ▦ ကျွန်ုပ်၏ QR
+          </button>
+          <button
+            type="button"
+            onClick={toggleOwlSound}
+            aria-pressed={owlSoundEnabled}
+            title="ဇီးကွက်အသံ ဖွင့်/ပိတ်"
+            className="flex h-8 shrink-0 items-center rounded-full border border-white/25 bg-white/10 px-3 text-xs font-semibold"
+          >
+            {owlSoundEnabled ? "🦉 အသံဖွင့်" : "🔇 အသံပိတ်"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowArchived(!showArchived)}
+            aria-pressed={showArchived}
+            className={`flex h-8 shrink-0 items-center rounded-full border px-3 text-xs font-semibold ${showArchived ? "border-[#e2c17d] bg-[#e2c17d] text-[#4a1721]" : "border-white/25 bg-white/10"}`}
+          >
+            {showArchived ? "← စကားပြော" : "📦 သိမ်းထားသောစာများ"}
+          </button>
+        </div>
+
         {notificationsOpen && (
-          <div className="mx-auto mt-4 max-h-72 max-w-2xl overflow-y-auto rounded-2xl bg-white p-3 text-[#302326]">
+          <div className="mx-auto mt-3 max-h-72 max-w-2xl overflow-y-auto rounded-2xl bg-white p-3 text-[#302326]">
             <p className="mb-2 text-sm font-bold text-[#791e30]">🔔 အသိပေးချက်များ</p>
             {notifications.length === 0 ? (
               <p className="py-4 text-center text-sm text-stone-500">အသိပေးချက် မရှိသေးပါ။</p>
@@ -904,7 +907,7 @@ const visibleRooms = useMemo(() => {
         )}
 
         {privacyOpen && (
-          <div className="mx-auto mt-4 max-w-2xl rounded-2xl bg-white p-3 text-[#302326]">
+          <div className="mx-auto mt-3 max-w-2xl rounded-2xl bg-white p-3 text-[#302326]">
             <p className="mb-2 text-sm font-bold text-[#791e30]">⚙️ ကိုယ်ရေးကိုယ်တာ ဆက်တင်</p>
             {([
               ["show_last_seen", "Online အခြေအနေ ပြရန်"],
@@ -933,13 +936,13 @@ const visibleRooms = useMemo(() => {
           </div>
         )}
 
-        <div className="mx-auto mt-4 max-w-2xl">
-          <div className="flex items-center rounded-xl bg-white pr-2">
+        <div className="mx-auto mt-2.5 max-w-2xl">
+          <div className="flex items-center gap-1 rounded-full bg-white p-1">
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="စကားပြောခန်း ရှာဖွေပါ..."
-              className="min-w-0 flex-1 rounded-xl bg-transparent px-4 py-3 text-sm text-[#302326] outline-none placeholder:text-stone-400 focus:ring-2 focus:ring-[#e2c17d]"
+              className="min-w-0 flex-1 rounded-full bg-transparent px-3 py-1.5 text-sm text-[#302326] outline-none placeholder:text-stone-400"
             />
             <button
               type="button"
@@ -947,29 +950,29 @@ const visibleRooms = useMemo(() => {
                 setError("");
                 setQrOpen(true);
               }}
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#791e30] text-xl text-[#e2c17d]"
-              aria-label="QR Scan"
-              title="QR Scan"
-            ><svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#791e30] text-[#e2c17d]"
+              aria-label="QR ဖတ်ရန်"
+              title="QR ဖတ်ရန်"
+            ><svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3" />
         <path d="M8 8l8 8M13 7l4 4M7 13l4 4" />
       </svg></button>
           </div>
         </div>
 
-        <div className="mx-auto mt-4 grid max-w-2xl grid-cols-3 gap-2">
+        <div className="mx-auto mt-2.5 grid max-w-2xl grid-cols-3 gap-1 rounded-full bg-white/10 p-1">
           {[
-            ["chats", "Chats"],
-            ["groups", "Groups"],
-            ["channels", "Channels"],
+            ["chats", "စကားပြော"],
+            ["groups", "အုပ်စု"],
+            ["channels", "ချန်နယ်"],
           ].map(([value, label]) => (
             <button
               key={value}
               onClick={() => setTab(value as typeof tab)}
-              className={`rounded-xl py-2 text-sm font-bold ${
+              className={`rounded-full py-1.5 text-[13px] font-bold ${
                 tab === value
                   ? "bg-[#e2c17d] text-[#4a1721]"
-                  : "bg-white/10 text-white"
+                  : "text-white"
               }`}
             >
               {label}
@@ -993,17 +996,17 @@ const visibleRooms = useMemo(() => {
         {tab === "channels" ? (
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <p className="font-bold text-[#791e30]">Community Channels</p>
+          <p className="font-bold text-[#791e30]">ချန်နယ်များ</p>
           <span className="text-xs text-stone-500">{visibleChannels.length} ခု</span>
         </div>
 
         {channelsLoading ? (
-          <div className="rounded-2xl bg-white p-8 text-center">Channel များ ရယူနေသည်...</div>
+          <div className="rounded-2xl bg-white p-8 text-center">ချန်နယ်များ ရယူနေသည်...</div>
         ) : visibleChannels.length === 0 ? (
           <div className="rounded-2xl border border-[#eadcc8] bg-white p-8 text-center">
             <div className="text-4xl">📢</div>
-            <p className="mt-3 font-bold text-[#791e30]">Channel မရှိသေးပါ</p>
-            <p className="mt-1 text-sm text-stone-500">အောက်ဘက်ရှိ + ခလုတ်မှ Channel အသစ်ဖန်တီးနိုင်ပါတယ်။</p>
+            <p className="mt-3 font-bold text-[#791e30]">ချန်နယ် မရှိသေးပါ</p>
+            <p className="mt-1 text-sm text-stone-500">အောက်ဘက်ရှိ + ခလုတ်မှ ချန်နယ်အသစ် ဖန်တီးနိုင်ပါတယ်။</p>
           </div>
         ) : visibleChannels.map((channel) => (
           <div key={channel.id} className="flex items-center gap-3 rounded-2xl border border-[#eadcc8] bg-white p-3">
@@ -1017,7 +1020,7 @@ const visibleRooms = useMemo(() => {
               <p className="truncate text-xs text-stone-500">@{channel.username}</p>
               {channel.description && <p className="mt-1 line-clamp-2 text-xs text-stone-500">{channel.description}</p>}
               <p className="mt-1 text-xs text-stone-500">
-                👥 {channel.member_count} · {channel.visibility === "private" ? "🔒 Private" : "Public"}
+                👥 {channel.member_count} · {channel.visibility === "private" ? "🔒 သီးသန့်" : "အများသုံး"}
               </p>
             </div>
             <div className="flex shrink-0 flex-col gap-2">
@@ -1025,13 +1028,13 @@ const visibleRooms = useMemo(() => {
                 <>
                   <Link href={`/community/channels/${channel.id}`} className="rounded-lg bg-[#791e30] px-3 py-2 text-center text-xs font-bold text-white">ဖွင့်ရန်</Link>
                   {channel.owner_id !== userId && (
-                    <button type="button" onClick={() => void leaveChannel(channel)} className="rounded-lg border px-3 py-2 text-xs">Leave</button>
+                    <button type="button" onClick={() => void leaveChannel(channel)} className="rounded-lg border px-3 py-2 text-xs">ထွက်ရန်</button>
                   )}
                 </>
               ) : channel.visibility === "public" ? (
-                <button type="button" onClick={() => void joinChannel(channel)} className="rounded-lg bg-[#e2c17d] px-3 py-2 text-xs font-bold text-[#4a1721]">Subscribe</button>
+                <button type="button" onClick={() => void joinChannel(channel)} className="rounded-lg bg-[#e2c17d] px-3 py-2 text-xs font-bold text-[#4a1721]">စာရင်းသွင်းရန်</button>
               ) : (
-                <span className="rounded-lg bg-stone-100 px-3 py-2 text-xs text-stone-500">Private</span>
+                <span className="rounded-lg bg-stone-100 px-3 py-2 text-xs text-stone-500">သီးသန့်</span>
               )}
             </div>
           </div>
@@ -1042,10 +1045,10 @@ const visibleRooms = useMemo(() => {
             <div className="mb-3 flex items-center justify-between">
               <p className="text-sm font-bold text-[#791e30]">
                 {showArchived
-                  ? "Archived Chats"
+                  ? "သိမ်းထားသောစာများ"
                   : tab === "groups"
-                    ? "Groups"
-                    : "Chats"}
+                    ? "အုပ်စုများ"
+                    : "စကားပြောများ"}
               </p>
 
               <span className="text-xs text-stone-500">
@@ -1062,7 +1065,7 @@ const visibleRooms = useMemo(() => {
                 </p>
 
                 <p className="mt-1 text-sm text-stone-500">
-                  Group အသစ်ဖန်တီးပြီး စတင်အသုံးပြုနိုင်ပါတယ်။
+                  အုပ်စုအသစ်ဖန်တီးပြီး စတင်အသုံးပြုနိုင်ပါတယ်။
                 </p>
               </div>
             ) : (
@@ -1077,7 +1080,7 @@ const visibleRooms = useMemo(() => {
                   return (
                     <div
                       key={room.id}
-                      className="flex items-center gap-3 border-b border-[#f1e8dd] px-3 py-3 last:border-0"
+                      className="flex items-center gap-2.5 border-b border-[#f1e8dd] px-3 py-2.5 last:border-0"
                     >
                       <Link
                         href={`/community/rooms/${room.id}`}
@@ -1089,64 +1092,58 @@ const visibleRooms = useMemo(() => {
 
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <p className="truncate font-bold text-[#302326]">
+                            <p className="truncate text-[15px] font-bold text-[#302326]">
                               {roomTitle(room)}
                             </p>
 
-                            {member?.is_pinned && (
-                              <span className="text-xs text-[#b99558]">
-                                📌
-                              </span>
-                            )}
-                            {member?.is_muted && <span className="text-xs">🔕</span>}
                           </div>
 
-                          <p className="mt-1 truncate text-sm text-stone-500">
+                          <p className="mt-0.5 truncate text-[13px] text-stone-500">
                             {message?.sender_id === userId ? "သင်: " : ""}
                             {messagePreview(room.id)}
                           </p>
                         </div>
 
-                        <span className="flex shrink-0 flex-col items-end gap-1">
-                          <span className="text-[11px] text-stone-400">
-                            {message ? formatTime(message.created_at) : ""}
-                          </span>
+                      </Link>
+
+                      <div className="flex shrink-0 flex-col items-end gap-1">
+                        <span className="text-[11px] leading-none text-stone-400">
+                          {message ? formatTime(message.created_at) : ""}
+                        </span>
+                        <div className="flex items-center gap-0.5">
                           {(unreadCounts[room.id] || 0) > 0 && (
-                            <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#791e30] px-1 text-[10px] font-bold text-white">
+                            <span className="mr-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#791e30] px-1 text-[10px] font-bold text-white">
                               {unreadCounts[room.id] > 99 ? "99+" : unreadCounts[room.id]}
                             </span>
                           )}
-                        </span>
-                      </Link>
-
-                      <div className="flex shrink-0 flex-col gap-1">
-                        <button
-                          onClick={() =>
-                            togglePin(room.id, !!member?.is_pinned)
-                          }
-                          className="rounded-lg px-2 py-1 text-xs text-[#9b7135]"
-                          title="Pin"
-                        >
-                          {member?.is_pinned ? "📌" : "📍"}
-                        </button>
-
-                        <button
-                          onClick={() =>
-                            toggleArchive(room.id, !!member?.is_archived)
-                          }
-                          className="rounded-lg px-2 py-1 text-xs text-stone-400"
-                          title="Archive"
-                        >
-                          {showArchived ? "↩️" : "📦"}
-                        </button>
-
-                        <button
-                          onClick={() => toggleMute(room.id, !!member?.is_muted)}
-                          className="rounded-lg px-2 py-1 text-xs text-stone-400"
-                          title={member?.is_muted ? "အသံပြန်ဖွင့်ရန်" : "အသံပိတ်ရန်"}
-                        >
-                          {member?.is_muted ? "🔕" : "🔔"}
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => togglePin(room.id, !!member?.is_pinned)}
+                            className="flex h-6 w-6 items-center justify-center rounded-full text-[11px] text-[#9b7135] active:bg-[#fff5e8]"
+                            title={member?.is_pinned ? "Pin ဖြုတ်ရန်" : "Pin လုပ်ရန်"}
+                            aria-label={member?.is_pinned ? "Pin ဖြုတ်ရန်" : "Pin လုပ်ရန်"}
+                          >
+                            {member?.is_pinned ? "📌" : "📍"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleArchive(room.id, !!member?.is_archived)}
+                            className="flex h-6 w-6 items-center justify-center rounded-full text-[11px] text-stone-400 active:bg-[#fff5e8]"
+                            title={showArchived ? "ပြန်ထုတ်ရန်" : "သိမ်းရန်"}
+                            aria-label={showArchived ? "ပြန်ထုတ်ရန်" : "သိမ်းရန်"}
+                          >
+                            {showArchived ? "↩️" : "📦"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleMute(room.id, !!member?.is_muted)}
+                            className="flex h-6 w-6 items-center justify-center rounded-full text-[11px] text-stone-400 active:bg-[#fff5e8]"
+                            title={member?.is_muted ? "အသံပြန်ဖွင့်ရန်" : "အသံပိတ်ရန်"}
+                            aria-label={member?.is_muted ? "အသံပြန်ဖွင့်ရန်" : "အသံပိတ်ရန်"}
+                          >
+                            {member?.is_muted ? "🔕" : "🔔"}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -1163,7 +1160,7 @@ const visibleRooms = useMemo(() => {
               className="w-full max-w-md space-y-4 rounded-2xl bg-white p-5 shadow-xl"
             >
               <h2 className="text-lg font-bold text-[#791e30]">
-                Group အသစ်ဖန်တီးရန်
+                အုပ်စုအသစ် ဖန်တီးရန်
               </h2>
 
               <input
@@ -1171,7 +1168,7 @@ const visibleRooms = useMemo(() => {
                 maxLength={80}
                 value={groupName}
                 onChange={(e) => setGroupName(e.target.value)}
-                placeholder="Group အမည်"
+                placeholder="အုပ်စုအမည်"
                 className="w-full rounded-xl border p-3 outline-none focus:border-[#b99558]"
               />
 
@@ -1179,7 +1176,7 @@ const visibleRooms = useMemo(() => {
                 maxLength={500}
                 value={groupDescription}
                 onChange={(e) => setGroupDescription(e.target.value)}
-                placeholder="Group အကြောင်းအရာ (မဖြည့်လည်းရသည်)"
+                placeholder="အုပ်စုအကြောင်းအရာ (မဖြည့်လည်းရသည်)"
                 className="w-full rounded-xl border p-3 outline-none focus:border-[#b99558]"
               />
 
@@ -1209,7 +1206,7 @@ const visibleRooms = useMemo(() => {
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4">
           <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="font-bold text-[#791e30]">QR Code Scan</h2>
+              <h2 className="font-bold text-[#791e30]">QR ဖတ်ရန်</h2>
               <button
                 type="button"
                 onClick={() => setQrOpen(false)}
@@ -1239,7 +1236,7 @@ const visibleRooms = useMemo(() => {
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between">
-        <h2 className="font-bold text-[#791e30]">My QR Code</h2>
+        <h2 className="font-bold text-[#791e30]">ကျွန်ုပ်၏ QR</h2>
         <button
           type="button"
           onClick={() => setShowMyQR(false)}
@@ -1268,7 +1265,7 @@ const visibleRooms = useMemo(() => {
         href="/community/friends"
         className="mt-5 inline-block rounded-xl bg-[#791e30] px-5 py-3 text-sm font-bold text-white"
       >
-        Friends သို့သွားရန်
+        သူငယ်ချင်းများသို့
       </Link>
     </div>
   </div>
@@ -1277,15 +1274,15 @@ const visibleRooms = useMemo(() => {
 {!showArchived && (
         <>
           {showCreateMenu && (
-            <div className="fixed bottom-44 right-5 z-40 w-60 overflow-hidden rounded-2xl border border-[#e2c17d] bg-white shadow-2xl">
+            <div className="fixed bottom-[160px] right-4 z-40 w-56 overflow-hidden rounded-2xl border border-[#e2c17d] bg-white shadow-2xl">
               <Link
                 href="/community/new-chat"
                 onClick={() => setShowCreateMenu(false)}
-                className="flex items-center gap-3 border-b border-[#f1e8dd] px-4 py-4 font-semibold text-[#302326] active:bg-[#fffaf5]"
+                className="flex items-center gap-3 border-b border-[#f1e8dd] px-4 py-3 font-semibold text-[#302326] active:bg-[#fffaf5]"
               >
                 <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f7f1e8] text-xl">💬</span>
                 <span>
-                  New Chat
+                  စကားပြောအသစ်
                   <span className="block text-xs font-normal text-stone-500">တစ်ဦးချင်း စကားပြောရန်</span>
                 </span>
               </Link>
@@ -1297,24 +1294,24 @@ const visibleRooms = useMemo(() => {
                   setTab("groups");
                   setShowCreate(true);
                 }}
-                className="flex w-full items-center gap-3 border-b border-[#f1e8dd] px-4 py-4 text-left font-semibold text-[#302326] active:bg-[#fffaf5]"
+                className="flex w-full items-center gap-3 border-b border-[#f1e8dd] px-4 py-3 text-left font-semibold text-[#302326] active:bg-[#fffaf5]"
               >
                 <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f7f1e8] text-xl">👥</span>
                 <span>
-                  New Group
-                  <span className="block text-xs font-normal text-stone-500">Group အသစ်ဖွဲ့ရန်</span>
+                  အုပ်စုအသစ်
+                  <span className="block text-xs font-normal text-stone-500">အုပ်စုအသစ် ဖွဲ့ရန်</span>
                 </span>
               </button>
 
               <Link
                 href="/community/channels/create"
                 onClick={() => setShowCreateMenu(false)}
-                className="flex items-center gap-3 px-4 py-4 font-semibold text-[#302326] active:bg-[#fffaf5]"
+                className="flex items-center gap-3 px-4 py-3 font-semibold text-[#302326] active:bg-[#fffaf5]"
               >
                 <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f7f1e8] text-xl">📢</span>
                 <span>
-                  New Channel
-                  <span className="block text-xs font-normal text-stone-500">Channel အသစ်ဖန်တီးရန်</span>
+                  ချန်နယ်အသစ်
+                  <span className="block text-xs font-normal text-stone-500">ချန်နယ်အသစ် ဖန်တီးရန်</span>
                 </span>
               </Link>
             </div>
@@ -1323,8 +1320,8 @@ const visibleRooms = useMemo(() => {
           <button
             type="button"
             onClick={() => setShowCreateMenu(!showCreateMenu)}
-            className="fixed bottom-24 right-5 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-[#791e30] text-3xl text-[#e2c17d] shadow-lg ring-2 ring-[#e2c17d]"
-            aria-label="Create new chat, group or channel"
+            className="fixed bottom-[96px] right-4 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-[#791e30] text-2xl font-light text-[#e2c17d] shadow-lg ring-2 ring-[#e2c17d]"
+            aria-label="စကားပြော၊ အုပ်စု သို့မဟုတ် ချန်နယ် အသစ်ဖန်တီးရန်"
           >
             {showCreateMenu ? "×" : "+"}
           </button>

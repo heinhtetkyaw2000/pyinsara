@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import OwlLoader from "@/components/owl-loader";
 import { useRouter } from "next/navigation";
+import { thitsarparamiBooks } from "@/lib/thitsarparami-books";
 
 type Book = {
   id: string;
@@ -725,8 +726,51 @@ export default function DhammaPage() {
             ))}
           </div>
 
+          <h3 className="mt-4 text-sm font-black leading-6 text-[#f3dfae]">
+            📚 ပိုင်းလော့ဆရာတော် စာအုပ်များ
+          </h3>
+          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {thitsarparamiBooks.map((book) => (
+              <div
+                key={book.pdf}
+                className="flex flex-col overflow-hidden rounded-2xl bg-[#fffaf0] text-[#541522]"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={book.cover}
+                  alt={book.title}
+                  loading="lazy"
+                  className="aspect-[3/4] w-full object-cover"
+                />
+                <div className="flex flex-1 flex-col p-2">
+                  <p className="line-clamp-2 text-xs font-bold leading-5">{book.title}</p>
+                  <p className="mt-0.5 line-clamp-1 text-[11px] leading-4 text-stone-500">
+                    {book.author}
+                  </p>
+                  <div className="mt-auto flex gap-1.5 pt-2">
+                    <a
+                      href={book.pdf}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex-1 rounded-full bg-[#541522] px-2 py-1.5 text-center text-[11px] font-bold text-[#f3dfae] active:scale-[0.98]"
+                    >
+                      ဖတ်ရန်
+                    </a>
+                    <a
+                      href={book.pdf}
+                      download
+                      className="flex-1 rounded-full border border-[#541522]/30 px-2 py-1.5 text-center text-[11px] font-bold active:scale-[0.98]"
+                    >
+                      ဒေါင်းလုဒ်
+                    </a>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
           <p className="mt-3 text-[11px] leading-5 text-[#e2c17d]/85">
-            အရင်းအမြစ် — သစ္စာပါရမီ ဓမ္မရိပ်သာ
+            အရင်းအမြစ် — သစ္စာပါရမီ ဓမ္မအလှူ
           </p>
         </section>
 

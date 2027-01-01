@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
 type TargetType = "message" | "channel";
@@ -22,12 +22,17 @@ type Props = {
   targetId: string;
   targetType: TargetType;
   userId: string;
+  /** "mine": bar sits left of own bubble; "other": right of theirs. */
+  align?: "mine" | "other" | "channel";
 };
+
+const PICKER_WIDTH = 248;
 
 export default function OwlReactionBar({
   targetId,
   targetType,
   userId,
+  align = "channel",
 }: Props) {
   const table =
     targetType === "message"
@@ -38,8 +43,10 @@ export default function OwlReactionBar({
   const [types, setTypes] = useState<ReactionType[]>([]);
   const [reactions, setReactions] = useState<ReactionRow[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerPos, setPickerPos] = useState<{ left: number; bottom: number } | null>(null);
   const [busyCode, setBusyCode] = useState("");
   const [reactionError, setReactionError] = useState("");
+  const addButtonRef = useRef<HTMLButtonElement>(null);
 
   const loadReactions = useCallback(async () => {
     const [{ data: typeData }, { data: reactionData }] = await Promise.all([
@@ -81,6 +88,24 @@ export default function OwlReactionBar({
     };
   }, [foreignKey, loadReactions, table, targetId, targetType]);
 
+  // Close picker on scroll/resize/Escape so the fixed-position pill
+  // never detaches from its message.
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const close = () => setPickerOpen(false);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [pickerOpen]);
+
   const reactionDetails = useMemo(
     () =>
       types
@@ -98,15 +123,30 @@ export default function OwlReactionBar({
     [reactions, types, userId]
   );
 
+  function togglePicker() {
+    if (pickerOpen) {
+      setPickerOpen(false);
+      return;
+    }
+    const rect = addButtonRef.current?.getBoundingClientRect();
+    if (rect) {
+      // Center the pill on the + button, clamped inside the viewport.
+      const left = Math.min(
+        Math.max(8, rect.left + rect.width / 2 - PICKER_WIDTH / 2),
+        Math.max(8, window.innerWidth - PICKER_WIDTH - 8)
+      );
+      setPickerPos({ left, bottom: window.innerHeight - rect.top + 6 });
+    }
+    setPickerOpen(true);
+  }
+
   async function toggleReaction(code: string) {
     if (!userId || busyCode) return;
 
     setBusyCode(code);
     setReactionError("");
 
-    const existing = reactions.find(
-      (item) => item.user_id === userId
-    );
+    const existing = reactions.find((item) => item.user_id === userId);
 
     try {
       if (existing?.reaction_code === code) {
@@ -149,7 +189,17 @@ export default function OwlReactionBar({
   const hasMine = reactions.some((reaction) => reaction.user_id === userId);
 
   return (
-    <div className="relative flex max-w-[45vw] shrink items-center gap-1">
+    <div
+      onPointerDown={(event) => event.stopPropagation()}
+      onContextMenu={(event) => event.stopPropagation()}
+      className={`relative z-10 flex shrink-0 flex-wrap items-center gap-1 ${
+        align === "mine"
+          ? "-mr-2.5 self-end pb-0.5"
+          : align === "other"
+            ? "-ml-2.5 self-end pb-0.5"
+            : "max-w-[42vw] justify-end"
+      }`}
+    >
       {visibleReactions.map((reaction) => (
         <button
           key={reaction.code}
@@ -157,33 +207,40 @@ export default function OwlReactionBar({
           disabled={!!busyCode}
           onClick={() => void toggleReaction(reaction.code)}
           title={reaction.label}
-          aria-label={`${reaction.label} ${reaction.count}`}
-          className={`inline-flex h-7 items-center gap-1 rounded-full border px-1.5 transition ${
+          aria-label={`${reaction.label} ${reaction.count} ခု${reaction.mine ? "၊ သင် ရွေးထားသည်၊ နှိပ်လျှင် ဖြုတ်မည်" : ""}`}
+          aria-pressed={reaction.mine}
+          className={`py-reaction-chip inline-flex h-6 items-center gap-0.5 rounded-full px-1.5 shadow-md ring-1 transition active:scale-90 ${
             reaction.mine
-              ? "border-[#b99558] bg-[#fff0d0]"
-              : "border-[#eadcc8] bg-[#fffaf5]"
+              ? "bg-[#fff0d0] ring-[#b99558]"
+              : "bg-white ring-black/5"
           } disabled:opacity-60`}
         >
           <img
             src={reaction.sticker_path || ""}
-            alt={reaction.label}
-            className="h-5 w-5 object-contain"
+            alt=""
+            className="h-[18px] w-[18px] object-contain"
           />
-          <span className="text-[10px] font-bold tabular-nums text-[#791e30]">
+          <span className="text-[10px] font-bold leading-none tabular-nums text-[#791e30]">
             {reaction.count}
           </span>
         </button>
       ))}
 
-      {!hasMine && <button
+      <button
+        ref={addButtonRef}
         type="button"
-        onClick={() => setPickerOpen((open) => !open)}
+        onClick={togglePicker}
         aria-expanded={pickerOpen}
-        aria-label="Reaction ရွေးရန်"
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#eadcc8] bg-[#fffaf5] text-base font-bold leading-none text-[#791e30] shadow-sm"
+        aria-label={hasMine ? "Reaction ပြောင်းရန်" : "Reaction ရွေးရန်"}
+        title={hasMine ? "Reaction ပြောင်းရန်" : "Reaction ရွေးရန်"}
+        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[13px] font-bold leading-none shadow-md ring-1 transition active:scale-90 ${
+          pickerOpen
+            ? "bg-[#791e30] text-[#e2c17d] ring-[#791e30]"
+            : "bg-white/90 text-[#791e30] opacity-80 ring-black/5 hover:opacity-100"
+        }`}
       >
         {pickerOpen ? "×" : "+"}
-      </button>}
+      </button>
 
       {reactionError && (
         <span
@@ -194,30 +251,47 @@ export default function OwlReactionBar({
         </span>
       )}
 
-      {pickerOpen && (
-        <div className="absolute bottom-full right-0 z-40 mb-2 grid w-max max-w-[90vw] grid-cols-6 gap-0.5 rounded-full border border-[#eadcc8] bg-white/95 px-1.5 py-1 shadow-lg">
-          {reactionDetails.map((reaction) => (
-            <button
-              key={reaction.code}
-              type="button"
-              disabled={!!busyCode}
-              onClick={() => void toggleReaction(reaction.code)}
-              title={reaction.label}
-              aria-label={reaction.label}
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${
-                reaction.mine
-                  ? "bg-[#fff0d0] ring-1 ring-[#b99558]"
-                  : "hover:bg-[#f7f1e8]"
-              } disabled:opacity-50`}
-            >
-              <img
-                src={reaction.sticker_path || ""}
-                alt={reaction.label}
-                className="h-7 w-7 object-contain"
-              />
-            </button>
-          ))}
-        </div>
+      {pickerOpen && pickerPos && (
+        <>
+          {/* Tap anywhere outside to close — no floating × needed. */}
+          <button
+            type="button"
+            aria-label="Reaction ရွေးချယ်မှု ပိတ်ရန်"
+            onClick={() => setPickerOpen(false)}
+            className="fixed inset-0 z-30 cursor-default bg-transparent"
+          />
+          <div
+            role="menu"
+            aria-label="ဇီးကွက် Reaction များ"
+            style={{ left: pickerPos.left, bottom: pickerPos.bottom, width: PICKER_WIDTH }}
+            className="py-reaction-pop fixed z-40 flex items-center justify-between rounded-full bg-white/95 px-2 py-1.5 shadow-[0_8px_28px_rgba(84,21,34,0.28)] ring-1 ring-[#eadcc8] backdrop-blur"
+          >
+            {reactionDetails.map((reaction, index) => (
+              <button
+                key={reaction.code}
+                type="button"
+                role="menuitem"
+                disabled={!!busyCode}
+                onClick={() => void toggleReaction(reaction.code)}
+                title={reaction.label}
+                aria-label={reaction.label}
+                aria-pressed={reaction.mine}
+                style={{ animationDelay: `${index * 25}ms` }}
+                className={`py-reaction-pop flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition duration-150 hover:-translate-y-0.5 hover:scale-125 active:scale-95 ${
+                  reaction.mine
+                    ? "bg-[#fff0d0] ring-2 ring-[#b99558]"
+                    : "hover:bg-[#f7f1e8]"
+                } disabled:opacity-50`}
+              >
+                <img
+                  src={reaction.sticker_path || ""}
+                  alt=""
+                  className="h-[30px] w-[30px] object-contain"
+                />
+              </button>
+            ))}
+          </div>
+        </>
       )}
     </div>
   );

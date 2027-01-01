@@ -24,6 +24,33 @@ const initialSettings: Settings = {
   transfer_instructions: "",
 };
 
+type AdminCheck = "admin" | "denied" | "error";
+
+// Admin စစ်ဆေးမှုကို is_admin() RPC ဖြင့်သာ လုပ်သည် (Admin Login နှင့် တူညီသည်)။
+// admin_users table ကို တိုက်ရိုက်ဖတ်ခြင်းသည် RLS ကြောင့် Admin ကိုယ်တိုင်ပင်
+// ဖတ်မရနိုင်သောကြောင့် fallback အဖြစ်သာ သုံးသည်။ နှစ်ခုစလုံး server-side
+// စစ်ဆေးမှုများဖြစ်သောကြောင့် တစ်ခုခု အောင်မြင်လျှင် Admin ဖြစ်သည်။
+async function checkAdmin(userId: string): Promise<AdminCheck> {
+  const { data: isAdmin, error: rpcError } =
+    await supabase.rpc("is_admin");
+
+  if (!rpcError && isAdmin === true) return "admin";
+
+  const { data: admin, error: tableError } = await supabase
+    .from("admin_users")
+    .select("user_id")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (!tableError && admin) return "admin";
+
+  // RPC က အဖြေအတိအကျ ပြန်ပေးပြီး Admin မဟုတ်ဟု ဆိုလျှင် ငြင်းပယ်သည်။
+  // နှစ်ခုစလုံး error ဖြစ်မှသာ ထပ်ကြိုးစားရန် ပြောသည်။
+  if (!rpcError) return "denied";
+  if (!tableError) return "denied";
+  return "error";
+}
+
 export default function PaymentSettingsPage() {
   const [settings, setSettings] = useState<Settings>(initialSettings);
   const [loading, setLoading] = useState(true);
@@ -42,19 +69,19 @@ export default function PaymentSettingsPage() {
       const { data: auth } = await supabase.auth.getUser();
 
       if (!auth.user) {
-        setError("Admin အကောင့်ဖြင့် Login ဝင်ပါ။");
+        setError("စီမံခန့်ခွဲသူ အကောင့်ဖြင့် ဝင်ရောက်ပါ။");
         setLoading(false);
         return;
       }
 
-      const { data: admin, error: adminError } = await supabase
-        .from("admin_users")
-        .select("user_id")
-        .eq("user_id", auth.user.id)
-        .maybeSingle();
+      const adminCheck = await checkAdmin(auth.user.id);
 
-      if (adminError || !admin) {
-        setError("ဒီစာမျက်နှာကို Admin သာ အသုံးပြုနိုင်ပါသည်။");
+      if (adminCheck !== "admin") {
+        setError(
+          adminCheck === "error"
+            ? "ခွင့်ပြုချက် စစ်ဆေးမရပါ။ ခဏနေမှ ပြန်ကြိုးစားပါ။"
+            : "ဒီစာမျက်နှာကို စီမံခန့်ခွဲသူသာ အသုံးပြုနိုင်ပါသည်။"
+        );
         setLoading(false);
         return;
       }
@@ -152,17 +179,17 @@ export default function PaymentSettingsPage() {
         await supabase.auth.getUser();
 
       if (authError || !auth.user) {
-        throw new Error("Login ဝင်ထားခြင်း မရှိပါ။");
+        throw new Error("ဝင်ရောက်ထားခြင်း မရှိပါ။");
       }
 
-      const { data: admin, error: adminError } = await supabase
-        .from("admin_users")
-        .select("user_id")
-        .eq("user_id", auth.user.id)
-        .maybeSingle();
+      const adminCheck = await checkAdmin(auth.user.id);
 
-      if (adminError || !admin) {
-        throw new Error("Admin ခွင့်ပြုချက် မရှိပါ။");
+      if (adminCheck !== "admin") {
+        throw new Error(
+          adminCheck === "error"
+            ? "ခွင့်ပြုချက် စစ်ဆေးမရပါ။ ခဏနေမှ ပြန်ကြိုးစားပါ။"
+            : "စီမံခန့်ခွဲသူ ခွင့်ပြုချက် မရှိပါ။"
+        );
       }
 
       let qrUrl = settings.transfer_qr_url;
@@ -184,7 +211,7 @@ export default function PaymentSettingsPage() {
 
         if (uploadError) {
           throw new Error(
-            "QR ပုံ Upload မအောင်မြင်ပါ။ " + uploadError.message
+            "QR ပုံ တင်မရပါ။ " + uploadError.message
           );
         }
 
@@ -241,25 +268,16 @@ export default function PaymentSettingsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#F7F1E8] p-4 text-[#302326]">
-      <div className="mx-auto max-w-3xl space-y-5">
-        <header className="rounded-2xl bg-[#791E30] p-5 text-white">
+    <main className="min-h-screen bg-[#F7F1E8] p-3 text-[#302326] sm:p-4">
+      <div className="mx-auto max-w-3xl space-y-4">
+        <header className="rounded-2xl bg-[#791E30] px-4 py-3 text-white">
           <a href="/admin" className="text-sm text-[#E2C17D]">
-            ← Admin Dashboard
+            ← စီမံခန့်ခွဲမှု ပင်မ
           </a>
 
-          <p className="mt-4 text-xs tracking-widest text-[#E2C17D]">
-            PYINSARA ADMIN
-          </p>
-
-          <h1 className="mt-1 text-2xl font-bold">
+          <h1 className="mt-1 text-xl font-bold">
             ငွေပေးချေမှု ဆက်တင်
           </h1>
-
-          <p className="mt-2 text-sm text-white/75">
-            ဖောက်သည်များအတွက် ငွေပေးချေမှုနည်းလမ်းနှင့်
-            ငွေလွှဲအချက်အလက်များ
-          </p>
         </header>
 
         {error && (
@@ -274,13 +292,13 @@ export default function PaymentSettingsPage() {
           </div>
         )}
 
-        <section className="space-y-4 rounded-2xl border border-[#B99558]/40 bg-white p-5">
-          <h2 className="text-lg font-bold text-[#791E30]">
+        <section className="space-y-3 rounded-2xl border border-[#B99558]/40 bg-white p-4">
+          <h2 className="text-base font-bold text-[#791E30]">
             ငွေပေးချေနည်းလမ်းများ
           </h2>
 
-          <label className="flex items-center justify-between gap-4 rounded-xl border p-4">
-            <div>
+          <label className="flex w-full items-center gap-3 rounded-xl border p-3">
+            <div className="min-w-0 flex-1">
               <p className="font-bold">
                 ပစ္စည်းရောက်မှ ငွေချေ (COD)
               </p>
@@ -295,15 +313,15 @@ export default function PaymentSettingsPage() {
               onChange={(e) =>
                 update("cod_enabled", e.target.checked)
               }
-              className="h-5 w-5 accent-[#791E30]"
+              className="h-6 w-6 shrink-0 accent-[#791E30]"
             />
           </label>
 
-          <label className="flex items-center justify-between gap-4 rounded-xl border p-4">
-            <div>
-              <p className="font-bold">Pyinsara Wallet</p>
+          <label className="flex w-full items-center gap-3 rounded-xl border p-3">
+            <div className="min-w-0 flex-1">
+              <p className="font-bold">ပဉ္စရာ ပိုက်ဆံအိတ်</p>
               <p className="mt-1 text-xs text-gray-500">
-                Wallet ဖြင့် ပေးချေခွင့်ပြုရန်။
+                ပိုက်ဆံအိတ်ဖြင့် ပေးချေခွင့်ပြုရန်။
               </p>
             </div>
 
@@ -313,33 +331,29 @@ export default function PaymentSettingsPage() {
               onChange={(e) =>
                 update("wallet_enabled", e.target.checked)
               }
-              className="h-5 w-5 accent-[#791E30]"
+              className="h-6 w-6 shrink-0 accent-[#791E30]"
             />
           </label>
 
-          <div className="rounded-xl border border-[#B99558]/40 bg-[#FFFaf5] p-4">
+          <div className="rounded-xl border border-[#B99558]/40 bg-[#FFFaf5] p-3">
             <p className="font-bold text-[#791E30]">
               ငွေလွှဲပြေစာတင်ရန်
             </p>
             <p className="mt-1 text-xs text-gray-500">
-              ဤနည်းလမ်းကို Checkout တွင် အမြဲပြသမည်ဖြစ်သည်။
+              ငွေရှင်းသည့်နေရာတွင် အမြဲပြသမည်။
             </p>
           </div>
         </section>
 
-        <section className="space-y-4 rounded-2xl border border-[#B99558]/40 bg-white p-5">
+        <section className="space-y-3 rounded-2xl border border-[#B99558]/40 bg-white p-4">
           <div>
-            <h2 className="text-lg font-bold text-[#791E30]">
+            <h2 className="text-base font-bold text-[#791E30]">
               ငွေလွှဲအကောင့် အချက်အလက်
             </h2>
-            <p className="mt-1 text-xs text-gray-500">
-              ဖောက်သည်များက Checkout တွင် ကြည့်ရှုပြီး
-              Copy ကူးယူနိုင်မည်။
-            </p>
           </div>
 
           <div>
-            <label className="mb-2 block text-sm font-bold">
+            <label className="mb-1 block text-sm font-bold">
               ဘဏ် / ငွေလွှဲအကောင့် အမည်
             </label>
             <input
@@ -348,12 +362,12 @@ export default function PaymentSettingsPage() {
                 update("transfer_account_name", e.target.value)
               }
               placeholder="ဥပမာ - KBZ Pay"
-              className="w-full rounded-xl border p-3 outline-none focus:border-[#791E30]"
+              className="w-full rounded-xl border px-3 py-2.5 outline-none focus:border-[#791E30]"
             />
           </div>
 
           <div>
-            <label className="mb-2 block text-sm font-bold">
+            <label className="mb-1 block text-sm font-bold">
               အကောင့်ပိုင်ရှင်အမည်
             </label>
             <input
@@ -362,12 +376,12 @@ export default function PaymentSettingsPage() {
                 update("transfer_account_holder", e.target.value)
               }
               placeholder="အမည်ထည့်ပါ"
-              className="w-full rounded-xl border p-3 outline-none focus:border-[#791E30]"
+              className="w-full rounded-xl border px-3 py-2.5 outline-none focus:border-[#791E30]"
             />
           </div>
 
           <div>
-            <label className="mb-2 block text-sm font-bold">
+            <label className="mb-1 block text-sm font-bold">
               အကောင့်နံပါတ် / ဖုန်းနံပါတ်
             </label>
             <input
@@ -376,7 +390,7 @@ export default function PaymentSettingsPage() {
                 update("transfer_account_number", e.target.value)
               }
               placeholder="ငွေလွှဲရန် နံပါတ်"
-              className="w-full rounded-xl border p-3 outline-none focus:border-[#791E30]"
+              className="w-full rounded-xl border px-3 py-2.5 outline-none focus:border-[#791E30]"
             />
           </div>
 
@@ -386,7 +400,7 @@ export default function PaymentSettingsPage() {
             </label>
 
             <label className="flex min-h-14 cursor-pointer items-center justify-center rounded-xl border-2 border-dashed border-[#B99558] bg-[#FFFAF5] p-4 text-center font-bold text-[#791E30]">
-              <span>＋ Gallery ထဲမှ QR ပုံရွေးရန်</span>
+              <span>＋ ဓာတ်ပုံများထဲမှ QR ပုံရွေးရန်</span>
               <input
                 type="file"
                 accept="image/*"
@@ -405,13 +419,13 @@ export default function PaymentSettingsPage() {
             {qrPreview && (
               <div className="rounded-xl border bg-[#FFFAF5] p-3">
                 <p className="mb-2 text-xs font-bold text-gray-500">
-                  QR ပုံ Preview
+                  QR ပုံ
                 </p>
 
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={qrPreview}
-                  alt="Payment QR Code Preview"
+                  alt="ငွေလွှဲ QR ပုံ"
                   className="mx-auto max-h-72 max-w-full rounded-lg object-contain"
                 />
 
@@ -433,7 +447,7 @@ export default function PaymentSettingsPage() {
           </div>
 
           <div>
-            <label className="mb-2 block text-sm font-bold">
+            <label className="mb-1 block text-sm font-bold">
               ငွေလွှဲရန် ညွှန်ကြားချက်
             </label>
 
@@ -443,8 +457,8 @@ export default function PaymentSettingsPage() {
               onChange={(e) =>
                 update("transfer_instructions", e.target.value)
               }
-              placeholder="ငွေလွှဲပြီးပါက ပြေစာပုံကို Checkout တွင် တင်ပေးပါ။"
-              className="w-full rounded-xl border p-3 outline-none focus:border-[#791E30]"
+              placeholder="ငွေလွှဲပြီးပါက ပြေစာပုံ တင်ပေးပါ။"
+              className="w-full rounded-xl border px-3 py-2.5 outline-none focus:border-[#791E30]"
             />
           </div>
         </section>
@@ -452,7 +466,7 @@ export default function PaymentSettingsPage() {
         <button
           onClick={save}
           disabled={saving}
-          className="w-full rounded-xl bg-[#791E30] p-4 font-bold text-white shadow-lg disabled:opacity-50"
+          className="w-full rounded-xl bg-[#791E30] p-3.5 font-bold text-white shadow-lg disabled:opacity-50"
         >
           {saving
             ? "သိမ်းဆည်းနေသည်..."

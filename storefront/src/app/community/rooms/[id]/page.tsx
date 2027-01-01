@@ -23,7 +23,12 @@ type Message = {
   media_mime: string | null;
   media_size: number | null;
   created_at: string;
+  is_pinned?: boolean;
+  is_starred?: boolean;
 };
+
+type ForwardRoom = { id: string; room_type: string; title: string | null };
+const EMOJIS = ["😀","😂","🥰","😍","😎","🤔","😢","😭","😡","👍","👎","🙏","👏","🔥","❤️","💯","🎉","🦉","🌙","☀️","🍚","☕","🚗","🏠","📱","💰","✅","❌","⭐","📌"];
 
 type Room = {
   id: string;
@@ -55,6 +60,30 @@ export default function ChatRoomPage() {
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [viewerImage, setViewerImage] = useState("");
+  const [otherLastReadAt, setOtherLastReadAt] = useState<string | null>(null);
+  const [partnerId, setPartnerId] = useState("");
+  const [roomMuted, setRoomMuted] = useState(false);
+  const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
+  const [typingUserIds, setTypingUserIds] = useState<string[]>([]);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [highlightId, setHighlightId] = useState("");
+  const [forwardMessage, setForwardMessage] = useState<Message | null>(null);
+  const [forwardRooms, setForwardRooms] = useState<ForwardRoom[]>([]);
+  const [pinnedMessage, setPinnedMessage] = useState<Message | null>(null);
+  const [forwardLoading, setForwardLoading] = useState(false);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const presenceChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastTypingTrackRef = useRef(0);
+  const lastMarkReadRef = useRef(0);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordChunksRef = useRef<Blob[]>([]);
+  const recordStreamRef = useRef<MediaStream | null>(null);
+  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const recordActionRef = useRef<"send" | "cancel">("cancel");
   const [showScrollButton, setShowScrollButton] = useState(false);
   const scrollRef = useRef<HTMLElement>(null);
   const nearBottomRef = useRef(true);
@@ -123,7 +152,7 @@ export default function ChatRoomPage() {
 
     const { data: membership, error: memberError } = await supabase
       .from("py_community_members")
-      .select("room_id")
+      .select("room_id,is_muted")
       .eq("room_id", roomId)
       .eq("user_id", auth.user.id)
       .maybeSingle();
@@ -148,6 +177,32 @@ export default function ChatRoomPage() {
     }
 
     setRoom(roomData as Room);
+    setRoomMuted(!!(membership as { is_muted?: boolean }).is_muted);
+
+    // Phase 1 columns may not exist in live DB yet: separate tolerant queries.
+    try {
+      const { data: readRows, error: readError } = await supabase
+        .from("py_community_members")
+        .select("user_id,last_read_at")
+        .eq("room_id", roomId);
+      if (!readError && readRows) {
+        const others = readRows
+          .filter((row: any) => row.user_id !== auth.user!.id && row.last_read_at)
+          .map((row: any) => row.last_read_at as string)
+          .sort();
+        setOtherLastReadAt(others.length ? others[others.length - 1] : null);
+      }
+    } catch {}
+    if (Date.now() - lastMarkReadRef.current > 1000) {
+      lastMarkReadRef.current = Date.now();
+      try {
+        await supabase
+          .from("py_community_members")
+          .update({ last_read_at: new Date().toISOString() })
+          .eq("room_id", roomId)
+          .eq("user_id", auth.user.id);
+      } catch {}
+    }
 
     if (roomData.room_type === "direct") {
       const { data: members } = await supabase
@@ -159,6 +214,7 @@ export default function ChatRoomPage() {
         (member) => member.user_id !== auth.user!.id
       )?.user_id;
 
+      setPartnerId(otherId || "");
       if (otherId) {
         const { data: profileData, error: profileError } = await supabase.rpc(
           "py_community_lookup_qr_user",
@@ -230,6 +286,36 @@ export default function ChatRoomPage() {
         );
       });
     }
+
+    try {
+      const { data: flagRows, error: flagError } = await supabase
+        .from("py_community_messages")
+        .select("id,is_pinned,is_starred")
+        .eq("room_id", roomId)
+        .or("is_pinned.eq.true,is_starred.eq.true")
+        .limit(500);
+      if (!flagError && flagRows) {
+        const flags = new Map(flagRows.map((row: any) => [row.id, row]));
+        setMessages((previous) =>
+          previous.map((message) => ({
+            ...message,
+            is_pinned: !!flags.get(message.id)?.is_pinned,
+            is_starred: !!flags.get(message.id)?.is_starred,
+          }))
+        );
+      }
+    } catch {}
+    try {
+      const { data: pinnedRows, error: pinnedError } = await supabase
+        .from("py_community_messages")
+        .select("id,room_id,sender_id,message_type,content,is_deleted,is_edited,reply_to,media_path,media_name,media_mime,media_size,created_at,is_pinned,is_starred")
+        .eq("room_id", roomId)
+        .eq("is_pinned", true)
+        .eq("is_deleted", false)
+        .order("created_at", { ascending: false })
+        .limit(1);
+      if (!pinnedError) setPinnedMessage((pinnedRows?.[0] as Message) || null);
+    } catch {}
 
     setLoading(false);
   }, [roomId]);
@@ -316,6 +402,52 @@ export default function ChatRoomPage() {
       supabase.removeChannel(channel);
     };
   }, [loadRoom, roomId]);
+
+  useEffect(() => {
+    if (!userId) return;
+    const channel = supabase.channel(`py-room-presence-${roomId}`, {
+      config: { presence: { key: userId } },
+    });
+    presenceChannelRef.current = channel;
+    channel
+      .on("presence", { event: "sync" }, () => {
+        const state = channel.presenceState() as Record<string, any[]>;
+        const online: string[] = [];
+        const typing: string[] = [];
+        Object.values(state).flat().forEach((entry: any) => {
+          if (!entry?.user_id || entry.user_id === userId) return;
+          if (!online.includes(entry.user_id)) online.push(entry.user_id);
+          if (entry.typing && !typing.includes(entry.user_id)) typing.push(entry.user_id);
+        });
+        setOnlineUserIds(online);
+        setTypingUserIds(typing);
+      })
+      .subscribe(async (status) => {
+        if (status === "SUBSCRIBED") {
+          await channel.track({ user_id: userId, typing: false, online_at: new Date().toISOString() });
+        }
+      });
+    return () => {
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      presenceChannelRef.current = null;
+      void channel.untrack().catch(() => {});
+      void supabase.removeChannel(channel);
+    };
+  }, [roomId, userId]);
+
+  function notifyTyping() {
+    const channel = presenceChannelRef.current;
+    if (!channel || !userId) return;
+    const now = Date.now();
+    if (now - lastTypingTrackRef.current > 1500) {
+      lastTypingTrackRef.current = now;
+      void channel.track({ user_id: userId, typing: true, online_at: new Date().toISOString() }).catch(() => {});
+    }
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+    typingTimeoutRef.current = setTimeout(() => {
+      void channel.track({ user_id: userId, typing: false, online_at: new Date().toISOString() }).catch(() => {});
+    }, 2500);
+  }
 
   useEffect(() => {
     if (firstLoadRef.current && messages.length) {
@@ -615,6 +747,173 @@ export default function ChatRoomPage() {
     setMenuMessageId("");
   }
 
+  async function toggleRoomMute() {
+    const next = !roomMuted;
+    setRoomMuted(next);
+    const { error } = await supabase
+      .from("py_community_members")
+      .update({ is_muted: next })
+      .eq("room_id", roomId)
+      .eq("user_id", userId);
+    if (error) {
+      setRoomMuted(!next);
+      setError("အသံပိတ်/ဖွင့် မရပါ။ " + error.message);
+    }
+  }
+
+  async function toggleMessageFlag(message: Message, field: "is_pinned" | "is_starred") {
+    const next = !message[field];
+    setMenuMessageId("");
+    setMessages((previous) => previous.map((item) =>
+      item.id === message.id ? { ...item, [field]: next } : item
+    ));
+    if (field === "is_pinned") {
+      setPinnedMessage(next ? { ...message, is_pinned: true } : (pinnedMessage?.id === message.id ? null : pinnedMessage));
+    }
+    try {
+      const { error } = await supabase
+        .from("py_community_messages")
+        .update({ [field]: next })
+        .eq("id", message.id)
+        .eq("room_id", roomId);
+      if (error) throw error;
+    } catch {
+      setMessages((previous) => previous.map((item) =>
+        item.id === message.id ? { ...item, [field]: !next } : item
+      ));
+      if (field === "is_pinned") void loadRoom();
+      setError(field === "is_pinned"
+        ? "Pin လုပ်မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။"
+        : "Star လုပ်မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+    }
+  }
+
+  async function openForward(message: Message) {
+    setMenuMessageId("");
+    setForwardMessage(message);
+    setForwardLoading(true);
+    const { data: memberships } = await supabase
+      .from("py_community_members")
+      .select("room_id")
+      .eq("user_id", userId)
+      .limit(100);
+    const ids = (memberships || []).map((row: any) => row.room_id).filter((id: string) => id !== roomId);
+    if (ids.length) {
+      const { data: roomRows } = await supabase
+        .from("py_community_rooms")
+        .select("id,room_type,title")
+        .in("id", ids)
+        .eq("is_active", true)
+        .limit(100);
+      const rows = (roomRows || []) as ForwardRoom[];
+      try {
+        const { data: targetMembers } = await supabase
+          .from("py_community_members")
+          .select("room_id,user_id")
+          .in("room_id", ids)
+          .neq("user_id", userId)
+          .limit(200);
+        const otherIds = Array.from(new Set((targetMembers || []).map((row: any) => row.user_id)));
+        const { data: targetProfiles } = otherIds.length
+          ? await supabase.from("profiles").select("id,full_name,username").in("id", otherIds)
+          : { data: [] as any[] };
+        const nameById = new Map((targetProfiles || []).map((profile: any) => [
+          profile.id,
+          profile.full_name || profile.username || "",
+        ]));
+        const nameByRoom = new Map<string, string>();
+        (targetMembers || []).forEach((row: any) => {
+          if (!nameByRoom.has(row.room_id) && nameById.get(row.user_id)) {
+            nameByRoom.set(row.room_id, nameById.get(row.user_id)!);
+          }
+        });
+        setForwardRooms(rows.map((row) => ({
+          ...row,
+          title: row.title || nameByRoom.get(row.id) || null,
+        })));
+      } catch {
+        setForwardRooms(rows);
+      }
+    } else {
+      setForwardRooms([]);
+    }
+    setForwardLoading(false);
+  }
+
+  async function forwardTo(targetRoomId: string) {
+    if (!forwardMessage || !userId) return;
+    const { error } = await supabase.from("py_community_messages").insert({
+      room_id: targetRoomId,
+      sender_id: userId,
+      message_type: forwardMessage.message_type,
+      content: forwardMessage.content,
+      media_path: forwardMessage.media_path,
+      media_name: forwardMessage.media_name,
+      media_mime: forwardMessage.media_mime,
+      media_size: forwardMessage.media_size,
+    });
+    if (error) {
+      setError("ထပ်ဆင့်ပို့ မရပါ။ " + error.message);
+    } else {
+      setForwardMessage(null);
+      setError("");
+    }
+  }
+
+  function scrollToMessage(messageId: string) {
+    document.getElementById(`message-${messageId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlightId(messageId);
+    window.setTimeout(() => setHighlightId(""), 2000);
+  }
+
+  async function startRecording() {
+    if (recording) return;
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setError("ဒီ Browser မှာ အသံသွင်းလို့ မရပါ။");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"]
+        .find((type) => MediaRecorder.isTypeSupported(type));
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      recordChunksRef.current = [];
+      recordStreamRef.current = stream;
+      recorderRef.current = recorder;
+      recorder.ondataavailable = (event) => {
+        if (event.data.size) recordChunksRef.current.push(event.data);
+      };
+      recorder.onstop = () => {
+        if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+        recordStreamRef.current?.getTracks().forEach((track) => track.stop());
+        recordStreamRef.current = null;
+        setRecording(false);
+        if (recordActionRef.current !== "send" || !recordChunksRef.current.length) return;
+        const type = recorder.mimeType || "audio/webm";
+        const ext = type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm";
+        const file = new File(
+          [new Blob(recordChunksRef.current, { type })],
+          `voice-${Date.now()}.${ext}`,
+          { type }
+        );
+        void sendFile(file);
+      };
+      recordActionRef.current = "cancel";
+      recorder.start();
+      setRecordSeconds(0);
+      setRecording(true);
+      setError("");
+      recordTimerRef.current = setInterval(() => setRecordSeconds((value) => value + 1), 1000);
+    } catch {
+      setError("မိုက်ခရိုဖုန်း ခွင့်ပြုချက် မရပါ။ Browser Settings မှ ခွင့်ပြုပေးပါ။");
+    }
+  }
+
+  function stopRecording(action: "send" | "cancel") {
+    recordActionRef.current = action;
+    if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+  }
+
   function dateSeparatorLabel(value: string) {
     const date = new Date(value);
     const today = new Date();
@@ -682,9 +981,15 @@ export default function ChatRoomPage() {
               : room.title || "Group Chat"}
           </h1>
           <p className="text-xs text-[#f2dcae]">
-            {room.room_type === "group" ? "Group Chat" : "Private Chat"}
+            {typingUserIds.length
+              ? "စာရိုက်နေသည်…"
+              : room.room_type === "direct" && partnerId && onlineUserIds.includes(partnerId)
+                ? "🟢 Online"
+                : room.room_type === "group" ? "Group Chat" : "Private Chat"}
           </p>
         </div>
+        <button type="button" onClick={() => setSearchOpen((open) => !open)} aria-label="စာရှာရန်" className="rounded-lg border border-white/30 px-3 py-2">🔍</button>
+        <button type="button" onClick={() => void toggleRoomMute()} aria-label={roomMuted ? "အသံပြန်ဖွင့်ရန်" : "အသံပိတ်ရန်"} title={roomMuted ? "အသံပိတ်ထားသည်" : "အသံပိတ်ရန်"} className="rounded-lg border border-white/30 px-3 py-2">{roomMuted ? "🔕" : "🔔"}</button>
         {userId && room.room_type === "direct" && (
           <CallPanel
             roomId={roomId}
@@ -694,6 +999,46 @@ export default function ChatRoomPage() {
           />
         )}
       </header>
+
+      {searchOpen && (
+        <div className="border-b border-[#eadcc8] bg-white px-3 py-2">
+          <div className="mx-auto max-w-2xl">
+            <input
+              autoFocus
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="ဒီ Chat ထဲက စာရှာပါ..."
+              className="w-full rounded-xl border border-[#eadcc8] bg-[#fffaf5] px-3 py-2 text-sm outline-none focus:border-[#b99558]"
+            />
+            {searchQuery.trim() && (() => {
+              const keyword = searchQuery.trim().toLowerCase();
+              const matches = messages.filter((message) =>
+                !message.is_deleted &&
+                `${message.content || ""} ${message.media_name || ""}`.toLowerCase().includes(keyword)
+              );
+              return (
+                <div className="mt-2 max-h-48 overflow-y-auto">
+                  <p className="text-xs font-bold text-[#791e30]">တွေ့ရှိမှု {matches.length} ခု (ဖတ်ပြီးစာများထဲမှ)</p>
+                  {matches.slice(-20).reverse().map((message) => (
+                    <button key={message.id} type="button" onClick={() => scrollToMessage(message.id)} className="mt-1 block w-full truncate rounded-lg bg-[#fffaf5] px-3 py-2 text-left text-sm">
+                      {message.content || message.media_name || "ဖိုင်"}
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      {(() => {
+        const pinned = pinnedMessage || [...messages].reverse().find((message) => message.is_pinned && !message.is_deleted);
+        return pinned ? (
+          <button type="button" onClick={() => scrollToMessage(pinned.id)} className="border-b border-[#eadcc8] bg-[#fff5e8] px-3 py-2 text-left text-xs text-[#791e30]">
+            <span className="mx-auto block max-w-2xl truncate">📌 <b>Pin လုပ်ထားသောစာ:</b> {pinned.content || pinned.media_name || "ဖိုင်"}</span>
+          </button>
+        ) : null;
+      })()}
 
       <section
         ref={scrollRef}
@@ -748,7 +1093,8 @@ export default function ChatRoomPage() {
               </div>
             )}
             <div
-              className={`flex items-center gap-1.5 ${mine ? "justify-end" : "justify-start"}`}
+              id={`message-${message.id}`}
+              className={`flex items-center gap-1.5 rounded-2xl ${highlightId === message.id ? "outline outline-2 outline-[#b99558]" : ""} ${mine ? "justify-end" : "justify-start"}`}
               onPointerDown={() => startMessagePress(message.id)}
               onPointerUp={stopMessagePress}
               onPointerLeave={stopMessagePress}
@@ -909,6 +1255,12 @@ export default function ChatRoomPage() {
                       ? "ပြင်ထားသည် · "
                       : ""}
                     {formatMessageTime(message.created_at)}
+                    {message.is_starred && <span> ⭐</span>}
+                    {mine && !message.is_deleted && (
+                      otherLastReadAt && otherLastReadAt >= message.created_at
+                        ? <span className="ml-1 font-bold text-sky-300">✓✓</span>
+                        : <span className="ml-1">✓</span>
+                    )}
                   </span>
                 </div>
 
@@ -933,6 +1285,15 @@ export default function ChatRoomPage() {
                         ကူးယူရန်
                       </button>
                     )}
+                    <button type="button" onClick={() => void toggleMessageFlag(message, "is_pinned")} className="rounded-lg bg-white px-3 py-2 font-bold">
+                      {message.is_pinned ? "📌 Pin ဖြုတ်ရန်" : "📌 Pin လုပ်ရန်"}
+                    </button>
+                    <button type="button" onClick={() => void toggleMessageFlag(message, "is_starred")} className="rounded-lg bg-white px-3 py-2 font-bold">
+                      {message.is_starred ? "⭐ Star ဖြုတ်ရန်" : "⭐ Star လုပ်ရန်"}
+                    </button>
+                    <button type="button" onClick={() => void openForward(message)} className="rounded-lg bg-white px-3 py-2 font-bold">
+                      ↪ ထပ်ဆင့်ပို့ရန်
+                    </button>
                     {mine && (
                       <>
                         {message.message_type === "text" && (
@@ -991,6 +1352,25 @@ export default function ChatRoomPage() {
         >
           ↓
         </button>
+      )}
+
+      {forwardMessage && (
+        <div className="fixed inset-0 z-[80] flex items-end justify-center bg-black/50 p-3 sm:items-center" onClick={() => setForwardMessage(null)}>
+          <div className="max-h-[80vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-4" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="font-bold text-[#791e30]">ဘယ် Chat သို့ ပို့မလဲ</h2>
+              <button type="button" onClick={() => setForwardMessage(null)} className="px-2 text-stone-500">✕</button>
+            </div>
+            {forwardLoading ? <p className="py-6 text-center text-sm text-stone-500">ယူနေသည်...</p>
+              : forwardRooms.length === 0 ? <p className="py-6 text-center text-sm text-stone-500">အခြား Chat မရှိသေးပါ။</p>
+              : forwardRooms.map((target) => (
+                <button key={target.id} type="button" onClick={() => void forwardTo(target.id)} className="mb-2 flex w-full items-center gap-3 rounded-xl border border-[#eadcc8] px-3 py-3 text-left font-bold text-[#302326]">
+                  <span>{target.room_type === "group" ? "👥" : "🦉"}</span>
+                  <span className="truncate">{target.title || (target.room_type === "group" ? "Group Chat" : "တိုက်ရိုက်စကားပြော")}</span>
+                </button>
+              ))}
+          </div>
+        </div>
       )}
 
       {viewerImage && (
@@ -1088,6 +1468,21 @@ export default function ChatRoomPage() {
             </div>
           )}
 
+          {recording && (
+            <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-bold text-red-700">
+              <span className="animate-pulse">🔴</span>
+              <span className="flex-1">အသံသွင်းနေသည်… {Math.floor(recordSeconds / 60)}:{String(recordSeconds % 60).padStart(2, "0")}</span>
+              <button type="button" onClick={() => stopRecording("cancel")} className="rounded-lg bg-white px-3 py-1 text-stone-600">ပယ်ဖျက်</button>
+              <button type="button" onClick={() => stopRecording("send")} className="rounded-lg bg-[#791e30] px-3 py-1 text-white">ပို့မည်</button>
+            </div>
+          )}
+          {emojiOpen && (
+            <div className="grid grid-cols-8 gap-1 rounded-2xl border border-[#eadcc8] bg-[#fffaf5] p-2">
+              {EMOJIS.map((emoji) => (
+                <button key={emoji} type="button" onClick={() => { setDraft((value) => value + emoji); notifyTyping(); }} className="rounded-lg py-1 text-xl hover:bg-white">{emoji}</button>
+              ))}
+            </div>
+          )}
           <div className="flex items-end gap-2">
           <input
             ref={galleryInputRef}
@@ -1198,9 +1593,11 @@ export default function ChatRoomPage() {
               {attachmentMenuOpen ? "×" : "＋"}
             </button>
           </div>
+          <button type="button" onClick={() => setEmojiOpen((open) => !open)} aria-label="Emoji" className="flex h-12 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#b99558] text-xl">😊</button>
+          <button type="button" onClick={() => void startRecording()} disabled={recording || uploading} aria-label="အသံသွင်းရန်" className="flex h-12 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#b99558] text-xl disabled:opacity-40">🎤</button>
           <textarea
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => { setDraft(e.target.value); notifyTyping(); }}
             placeholder="စာရေးပါ..."
             rows={1}
             maxLength={5000}

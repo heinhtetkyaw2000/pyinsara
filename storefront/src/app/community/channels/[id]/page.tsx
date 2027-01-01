@@ -83,6 +83,10 @@ export default function ChannelDetailPage() {
   const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [commentsEnabled, setCommentsEnabled] = useState<boolean | null>(null);
+  const [channelMuted, setChannelMuted] = useState<boolean | null>(null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const galleryRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLInputElement>(null);
@@ -134,6 +138,29 @@ export default function ChannelDetailPage() {
       .maybeSingle();
 
     setMemberRole(membership?.role || "");
+
+    // Phase 1 columns may not exist in live DB yet: separate tolerant queries.
+    try {
+      const { data: settings, error: settingsError } = await supabase
+        .from("py_community_channels")
+        .select("comments_enabled")
+        .eq("id", channelId)
+        .maybeSingle();
+      setCommentsEnabled(settingsError ? null : (settings?.comments_enabled ?? true));
+    } catch {
+      setCommentsEnabled(null);
+    }
+    try {
+      const { data: muteRow, error: muteError } = await supabase
+        .from("py_community_channel_members")
+        .select("is_muted")
+        .eq("channel_id", channelId)
+        .eq("user_id", currentUserId)
+        .maybeSingle();
+      setChannelMuted(muteError || !muteRow ? null : !!muteRow.is_muted);
+    } catch {
+      setChannelMuted(null);
+    }
 
     const { data: memberRows, error: membersError } = await supabase
       .from("py_community_channel_members")
@@ -759,6 +786,80 @@ export default function ChannelDetailPage() {
     setBusy(false);
   }
 
+  async function uploadChannelAvatar(file: File | null) {
+    if (!file || !channel || avatarUploading) return;
+    if (!file.type.startsWith("image/")) {
+      setError("ဓာတ်ပုံဖိုင်ကိုသာ ရွေးပါ။");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError("ဓာတ်ပုံ အရွယ်အစား 10MB ထက် မကျော်ရပါ။");
+      return;
+    }
+    setAvatarUploading(true);
+    setError("");
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const path = `channels/${channel.id}/avatar-${crypto.randomUUID()}-${safeName}`;
+    const { error: uploadError } = await supabase.storage
+      .from("py-community-media")
+      .upload(path, file, { contentType: file.type, upsert: false });
+    if (uploadError) {
+      setError("Channel ပုံ တင်မရပါ။ " + uploadError.message);
+      setAvatarUploading(false);
+      return;
+    }
+    // Existing UI renders avatar_path directly as an image src, so store a
+    // long-lived signed URL in avatar_path.
+    const { data: signed } = await supabase.storage
+      .from("py-community-media")
+      .createSignedUrl(path, 60 * 60 * 24 * 365);
+    const { error: updateError } = await supabase
+      .from("py_community_channels")
+      .update({ avatar_path: signed?.signedUrl || path, updated_at: new Date().toISOString() })
+      .eq("id", channel.id);
+    if (updateError) {
+      setError("Channel ပုံ သိမ်းမရပါ။ " + updateError.message);
+    } else {
+      await loadChannel();
+    }
+    setAvatarUploading(false);
+  }
+
+  async function toggleChannelMute() {
+    if (!channel || busy) return;
+    const next = !(channelMuted ?? false);
+    const previous = channelMuted;
+    setChannelMuted(next);
+    try {
+      const { error: updateError } = await supabase
+        .from("py_community_channel_members")
+        .update({ is_muted: next })
+        .eq("channel_id", channel.id)
+        .eq("user_id", userId);
+      if (updateError) throw updateError;
+    } catch {
+      setChannelMuted(previous);
+      setError("Channel အသံပိတ်/ဖွင့် မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+    }
+  }
+
+  async function toggleCommentsEnabled() {
+    if (!channel || busy || !canPost) return;
+    const next = !(commentsEnabled ?? true);
+    const previous = commentsEnabled;
+    setCommentsEnabled(next);
+    try {
+      const { error: updateError } = await supabase
+        .from("py_community_channels")
+        .update({ comments_enabled: next })
+        .eq("id", channel.id);
+      if (updateError) throw updateError;
+    } catch {
+      setCommentsEnabled(previous);
+      setError("မှတ်ချက် ဖွင့်/ပိတ် မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+    }
+  }
+
   async function deleteComment(comment: ChannelComment) {
     if (busy || !(comment.user_id === userId || canPost)) return;
     if (!window.confirm("ဒီ Comment ကို ဖျက်မှာ သေချာပါသလား?")) return;
@@ -780,7 +881,7 @@ export default function ChannelDetailPage() {
 
   async function addComment(postId: string) {
     const value = (commentDrafts[postId] || "").trim();
-    if (!value || !userId || busy) return;
+    if (!value || !userId || busy || commentsEnabled === false) return;
 
     setBusy(true);
     setError("");
@@ -1060,6 +1161,34 @@ export default function ChannelDetailPage() {
                     ⚙ Channel Settings
                   </button>
                 </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {canPost && (
+                <>
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(event) => {
+                      void uploadChannelAvatar(event.target.files?.[0] || null);
+                      event.currentTarget.value = "";
+                    }}
+                  />
+                  <button type="button" disabled={avatarUploading} onClick={() => avatarInputRef.current?.click()} className="rounded-xl border border-[#eadcc5] bg-white px-3 py-2 text-xs font-bold text-[#791e30] disabled:opacity-50">
+                    {avatarUploading ? "ပုံတင်နေသည်..." : "🖼 Channel ပုံ ပြောင်းရန်"}
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => void toggleCommentsEnabled()} className="rounded-xl border border-[#eadcc5] bg-white px-3 py-2 text-xs font-bold text-[#791e30] disabled:opacity-50">
+                    {commentsEnabled === false ? "💬 မှတ်ချက် ပြန်ဖွင့်ရန်" : "💬 မှတ်ချက် ပိတ်ရန်"}
+                  </button>
+                </>
+              )}
+              {!!memberRole && (
+                <button type="button" disabled={busy} onClick={() => void toggleChannelMute()} className="rounded-xl border border-[#eadcc5] bg-white px-3 py-2 text-xs font-bold text-[#791e30] disabled:opacity-50">
+                  {channelMuted ? "🔕 အသံပိတ်ထားသည် · ပြန်ဖွင့်ရန်" : "🔔 အသံပိတ်ရန်"}
+                </button>
               )}
             </div>
 
@@ -1524,7 +1653,12 @@ export default function ChannelDetailPage() {
                         )}
                       </div>
                     ))}
-                    {joined && (
+                    {joined && commentsEnabled === false && (
+                      <p className="mt-2 rounded-xl bg-stone-50 px-3 py-2 text-center text-xs text-stone-500">
+                        ဒီ Channel မှာ မှတ်ချက်ရေးခွင့် ပိတ်ထားသည်။
+                      </p>
+                    )}
+                    {joined && commentsEnabled !== false && (
                       <form
                         onSubmit={(event) => {
                           event.preventDefault();

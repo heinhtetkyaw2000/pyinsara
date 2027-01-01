@@ -160,7 +160,7 @@ export default function CallHistoryPage() {
 
         if (active) setEntries(built);
       } catch {
-        if (active) setError("Call မှတ်တမ်း ယူမရပါ။ ခဏနေမှ ထပ်ကြိုးစားပါ။");
+        if (active) setError("မှတ်တမ်း ယူမရပါ။ ခဏနေမှ ထပ်ကြိုးစားပါ။");
       } finally {
         if (active) setLoading(false);
       }
@@ -175,10 +175,9 @@ export default function CallHistoryPage() {
       <OwlBackground />
       <header className="sticky top-0 z-20 border-b border-[#eadcc8] bg-[#791e30] px-4 py-4 text-white shadow-sm">
         <div className="mx-auto flex max-w-2xl items-center gap-3">
-          <Link href="/community" className="rounded-lg border border-white/30 px-3 py-2" aria-label="Community သို့ပြန်ရန်">←</Link>
+          <Link href="/community" className="rounded-lg border border-white/30 px-3 py-2" aria-label="ဆက်သွယ်ရေးသို့ ပြန်ရန်">←</Link>
           <div>
-            <h1 className="text-xl font-bold">📞 Call မှတ်တမ်း</h1>
-            <p className="text-xs text-[#f2dcae]">ဝင်လာ / ထွက်သွား Call များ</p>
+            <h1 className="text-xl font-bold">📞 ဖုန်းခေါ်ဆိုမှု မှတ်တမ်း</h1>
           </div>
         </div>
       </header>
@@ -194,8 +193,7 @@ export default function CallHistoryPage() {
         ) : entries.length === 0 ? (
           <div className="py-16 text-center">
             <div className="text-4xl">🦉</div>
-            <p className="mt-3 font-bold text-[#791e30]">Call မှတ်တမ်း မရှိသေးပါ</p>
-            <p className="mt-1 text-sm text-stone-500">Chat တစ်ခုမှ Voice / Video Call ခေါ်ပြီးလျှင် ဒီမှာ ပေါ်ပါမည်။</p>
+            <p className="mt-3 font-bold text-[#791e30]">မှတ်တမ်း မရှိသေးပါ</p>
           </div>
         ) : (
           <ul className="space-y-2">
@@ -212,7 +210,7 @@ export default function CallHistoryPage() {
                       {missed && <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold text-white">လွတ်သွား</span>}
                     </span>
                     <span className="block text-xs text-stone-500">
-                      {outgoing ? "↗ ထွက်သွား" : "↙ ဝင်လာ"} · {isVideo ? "Video" : "Voice"} · {label}
+                      {outgoing ? "↗ ထွက်သွား" : "↙ ဝင်လာ"} · {isVideo ? "ဗီဒီယို" : "အသံ"} · {label}
                     </span>
                     {when && (
                       <span className="block text-[11px] text-stone-400">

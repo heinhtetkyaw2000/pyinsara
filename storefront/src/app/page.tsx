@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { productImage } from "@/lib/product-image";
 import OwlLoader from "@/components/owl-loader";
 
 type Product = {
@@ -106,7 +107,7 @@ export default function HomePage() {
 
     const active = (data || []).filter((p: any) => p.is_active !== false);
     const prepared = await Promise.all(active.map(async (p: any) => {
-      let image = p.image_url || "";
+      let image = productImage(p.name_my || p.name, p.image_url) || "";
       const path = p.image_path || p.image || null;
 
       if (!image && path) {

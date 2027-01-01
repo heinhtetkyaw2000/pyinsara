@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabase";
 import OwlLoader from "@/components/owl-loader";
 import { useRouter } from "next/navigation";
 import { thitsarparamiBooks } from "@/lib/thitsarparami-books";
+import { thitsarparamiTalks } from "@/lib/thitsarparami-talks";
 
 type Book = {
   id: string;
@@ -106,6 +107,7 @@ export default function DhammaPage() {
   const [shareNotice, setShareNotice] = useState("");
   const [bookAuthor, setBookAuthor] = useState("all");
   const [bookSearch, setBookSearch] = useState("");
+  const [talkAuthor, setTalkAuthor] = useState("all");
 
   const loadLibrary = useCallback(async () => {
     setLoading(true);
@@ -808,37 +810,55 @@ export default function DhammaPage() {
           </div>
 
           <h3 className="mt-4 text-sm font-black leading-6 text-[#f3dfae]">
-            🎧 ဆရာတော်များ အသံတရားတော်များ
+            🎧 အသံတရားတော်များ ({thitsarparamiTalks.length} ပုဒ်)
           </h3>
-          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {[
-              { label: "မိုးကုတ်ဆရာတော်ကြီး", slug: "မိုးကုတ်ဆရာတော်ကြီး-ဦးဝိမလ" },
-              { label: "သစ္စာရွှေစည် ဆရာတော်", slug: "သစ္စာရွှေစည်-ဆရာတော်-အရှင်ဥတ္တမ" },
-              { label: "မဟာစည်ဆရာတော်ကြီး", slug: "မဟာစည်ဆရာတော်ကြီး-ဦးသောဘန" },
-              {
-                label: "မဟာဂန္ဓာရုံဆရာတော်ကြီး",
-                slug: "မဟာဂန္ဓာရုံဆရာတော်ကြီး-အရှင်ဇနကာဘိဝံသ",
-              },
-              { label: "ဒေါက်တာနန္ဒမာလာဘိဝံသ", slug: "ဒေါက်တာနန္ဒမာလာဘိဝံသ" },
-              {
-                label: "မဟာဗောဓိမြိုင်ဆရာတော်ကြီး",
-                slug: "မဟာဗောဓိမြိုင်ဆရာတော်ကြီး-ဝနဝါသီ-အရှင်ဉေယျဓမ္မသာမိမထေရ်",
-              },
-            ].map((item) => (
-              <a
-                key={item.slug}
-                href={`https://thitsarparami.org/dhamma-talk/${encodeURIComponent(item.slug)}`}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-2xl bg-[#fffaf0] px-3 py-3 text-[#541522] transition hover:bg-[#f7ecd4] active:scale-[0.98]"
-              >
-                <span className="block text-lg leading-6">🎧</span>
-                <span className="mt-0.5 block text-xs font-bold leading-5">{item.label}</span>
-                <span className="block text-[11px] leading-4 text-stone-500">
-                  အသံဖိုင်များ နာယူရန် →
-                </span>
-              </a>
-            ))}
+          <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
+            {["all", ...Array.from(new Set(thitsarparamiTalks.map((t) => t.author)))].map(
+              (author) => (
+                <button
+                  key={author}
+                  type="button"
+                  onClick={() => setTalkAuthor(author)}
+                  className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold leading-5 active:scale-[0.98] ${
+                    talkAuthor === author
+                      ? "bg-[#e2c17d] text-[#541522]"
+                      : "bg-white/10 text-[#f3dfae] ring-1 ring-[#e2c17d]/40"
+                  }`}
+                >
+                  {author === "all" ? "အားလုံး" : author}
+                </button>
+              ),
+            )}
+          </div>
+          <div className="mt-2 space-y-2">
+            {thitsarparamiTalks
+              .filter((talk) => talkAuthor === "all" || talk.author === talkAuthor)
+              .map((talk) => (
+                <div
+                  key={talk.mp3}
+                  className="rounded-2xl bg-[#fffaf0] p-3 text-[#541522]"
+                >
+                  <p className="text-xs font-bold leading-5">{talk.title}</p>
+                  <p className="mt-0.5 text-[11px] leading-4 text-stone-500">
+                    {talk.author} · {talk.album}
+                  </p>
+                  <div className="mt-2 flex items-center gap-2">
+                    <audio
+                      controls
+                      preload="none"
+                      src={talk.mp3}
+                      className="h-9 min-w-0 flex-1"
+                    />
+                    <a
+                      href={talk.mp3}
+                      download
+                      className="shrink-0 rounded-full border border-[#541522]/30 px-3 py-1.5 text-[11px] font-bold active:scale-[0.98]"
+                    >
+                      ဒေါင်းလုဒ်
+                    </a>
+                  </div>
+                </div>
+              ))}
           </div>
 
           <div className="mt-2 grid grid-cols-2 gap-2">

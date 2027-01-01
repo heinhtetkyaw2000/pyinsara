@@ -1227,8 +1227,8 @@ export default function ChatRoomPage() {
       ));
       if (field === "is_pinned") void loadRoom();
       setError(field === "is_pinned"
-        ? "Pin လုပ်မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။"
-        : "Star လုပ်မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+        ? "ချိတ်၍ မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။"
+        : "ကြယ်မှတ်၍ မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
     }
   }
 
@@ -1419,12 +1419,12 @@ export default function ChatRoomPage() {
       <header className="sticky top-0 z-20 flex min-h-14 items-center gap-1.5 bg-[#791e30] px-2 py-2 text-white shadow">
         <Link
           href="/community"
-          className="shrink-0 rounded-lg border border-white/30 px-2 py-1.5 text-sm"
+          className="shrink-0 rounded-lg border border-white/30 px-1.5 py-1.5 text-sm"
         >
           ←
         </Link>
 
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#e2c17d] bg-white/15 text-lg text-[#e2c17d]">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#e2c17d] bg-white/15 text-lg text-[#e2c17d]">
           {room.room_type === "direct" && headerAvatar
             ? <img src={headerAvatar} alt={headerName} className="h-full w-full object-cover" />
             : room.room_type === "group" && groupAvatar
@@ -1436,19 +1436,19 @@ export default function ChatRoomPage() {
           <h1 className="truncate text-sm font-bold leading-tight">
             {room.room_type === "direct"
               ? headerName || "တိုက်ရိုက်စကားပြော"
-              : room.title || "Group Chat"}
+              : room.title || "အုပ်စု"}
           </h1>
           <p className="truncate text-xs text-[#f2dcae]">
             {typingUserIds.length
               ? "စာရိုက်နေသည်…"
               : room.room_type === "direct" && partnerId && onlineUserIds.includes(partnerId)
-                ? "🟢 Online"
-                : room.room_type === "group" ? "Group Chat" : "Private Chat"}
+                ? "🟢 လိုင်းပေါ်ရှိသည်"
+                : room.room_type === "group" ? "အုပ်စုစကားပြော" : "သီးသန့်စကားပြော"}
           </p>
         </div>
-        <button type="button" onClick={() => setSearchOpen((open) => !open)} aria-label="စာရှာရန်" className="shrink-0 rounded-lg border border-white/30 px-2 py-1.5 text-sm">🔍</button>
-        <button type="button" onClick={() => void toggleRoomMute()} aria-label={roomMuted ? "အသံပြန်ဖွင့်ရန်" : "အသံပိတ်ရန်"} title={roomMuted ? "အသံပိတ်ထားသည်" : "အသံပိတ်ရန်"} className="shrink-0 rounded-lg border border-white/30 px-2 py-1.5 text-sm">{roomMuted ? "🔕" : "🔔"}</button>
-        <button type="button" onClick={() => setSettingsOpen((open) => !open)} aria-label="Chat ဆက်တင်" className="shrink-0 rounded-lg border border-white/30 px-2 py-1.5 text-sm">⚙️</button>
+        <button type="button" onClick={() => setSearchOpen((open) => !open)} aria-label="စာရှာရန်" className="shrink-0 rounded-lg border border-white/30 px-1.5 py-1.5 text-sm">🔍</button>
+        <button type="button" onClick={() => void toggleRoomMute()} aria-label={roomMuted ? "အသံပြန်ဖွင့်ရန်" : "အသံပိတ်ရန်"} title={roomMuted ? "အသံပိတ်ထားသည်" : "အသံပိတ်ရန်"} className="shrink-0 rounded-lg border border-white/30 px-1.5 py-1.5 text-sm">{roomMuted ? "🔕" : "🔔"}</button>
+        <button type="button" onClick={() => setSettingsOpen((open) => !open)} aria-label="Chat ဆက်တင်" className="shrink-0 rounded-lg border border-white/30 px-1.5 py-1.5 text-sm">⚙️</button>
         {userId && room.room_type === "direct" && (
           <CallPanel
             roomId={roomId}
@@ -1618,7 +1618,7 @@ export default function ChatRoomPage() {
         const pinned = pinnedMessage || [...messages].reverse().find((message) => message.is_pinned && !message.is_deleted);
         return pinned ? (
           <button type="button" onClick={() => scrollToMessage(pinned.id)} className="border-b border-[#eadcc8] bg-[#fff5e8] px-3 py-2 text-left text-xs text-[#791e30]">
-            <span className="mx-auto block max-w-2xl truncate">📌 <b>Pin လုပ်ထားသောစာ:</b> {messageText(pinned)}</span>
+            <span className="mx-auto block max-w-2xl truncate">📌 <b>ချိတ်ထားသောစာ:</b> {messageText(pinned)}</span>
           </button>
         ) : null;
       })()}
@@ -1696,10 +1696,12 @@ export default function ChatRoomPage() {
                 <OwlReactionBar targetId={message.id} targetType="message" userId={userId} align="mine" />
               )}
               <div
-                className={`min-w-0 max-w-[78%] rounded-2xl px-4 py-3 shadow-sm ${
-                  mine
-                    ? "rounded-br-sm bg-[#791e30] text-white"
-                    : "rounded-bl-sm border border-[#eadcc8] bg-white text-[#302326]"
+                className={`min-w-0 rounded-2xl ${
+                  stickerSrcOf(message)
+                    ? "max-w-[78%] bg-transparent px-0 py-0 text-[#302326] shadow-none"
+                    : message.media_path && (message.message_type === "image" || message.message_type === "video")
+                      ? `max-w-[min(78%,272px)] p-1.5 shadow-sm ${mine ? "rounded-br-sm bg-[#791e30] text-white" : "rounded-bl-sm border border-[#eadcc8] bg-white text-[#302326]"}`
+                      : `max-w-[78%] px-3 py-2 shadow-sm ${mine ? "rounded-br-sm bg-[#791e30] text-white" : "rounded-bl-sm border border-[#eadcc8] bg-white text-[#302326]"}`
                 }`}
               >
                 {room.room_type === "group" && !mine && (
@@ -1715,7 +1717,7 @@ export default function ChatRoomPage() {
                 )}
 
                 {!message.is_deleted && message.media_path && mediaUrls[message.id] && (
-                  <div className="mb-3 max-w-full overflow-hidden rounded-xl">
+                  <div className="mb-1 max-w-full overflow-hidden rounded-xl">
                     {message.message_type === "image" && (
                       <button
                         type="button"
@@ -1725,7 +1727,7 @@ export default function ChatRoomPage() {
                         <img
                           src={mediaUrls[message.id]}
                           alt={message.media_name || "ဓာတ်ပုံ"}
-                          className="max-h-80 w-auto max-w-full rounded-xl object-contain"
+                          className="block max-h-[320px] w-auto max-w-[min(260px,70vw)] rounded-xl object-contain"
                         />
                       </button>
                     )}
@@ -1735,7 +1737,7 @@ export default function ChatRoomPage() {
                         src={mediaUrls[message.id]}
                         controls
                         playsInline
-                        className="max-h-80 w-full max-w-full rounded-xl"
+                        className="block max-h-[320px] w-[min(260px,70vw)] max-w-full rounded-xl bg-black object-cover"
                       />
                     )}
 
@@ -1784,7 +1786,7 @@ export default function ChatRoomPage() {
                   <img
                     src={stickerSrcOf(message) as string}
                     alt={`🦉 ${stickerLabel(stickerSrcOf(message))}`}
-                    className="h-32 w-32 max-w-full object-contain"
+                    className="h-28 w-28 max-w-full object-contain"
                     draggable={false}
                   />
                 ) : message.message_type === "text" ? (
@@ -1843,8 +1845,8 @@ export default function ChatRoomPage() {
                 ) : null}
 
                 <div
-                  className={`mt-2 flex justify-end text-[10px] ${
-                    mine ? "text-[#f2dcae]" : "text-stone-400"
+                  className={`mt-1 flex justify-end text-[10px] ${
+                    stickerSrcOf(message) ? "text-stone-400" : mine ? "text-[#f2dcae]" : "text-stone-400"
                   }`}
                 >
                   <span>
@@ -1862,33 +1864,33 @@ export default function ChatRoomPage() {
                 </div>
 
                 {menuMessageId === message.id && !message.is_deleted && (
-                  <div className="mt-2 flex flex-wrap justify-end gap-2 rounded-xl border border-[#b99558]/40 bg-[#fffaf5] p-2 text-xs text-[#791e30]">
+                  <div className="mt-1.5 flex max-w-[260px] flex-wrap justify-end gap-1 rounded-xl border border-[#b99558]/40 bg-[#fffaf5] p-1.5 text-[11px] leading-tight shadow-sm text-[#791e30]">
                     <button
                       type="button"
                       onClick={() => {
                         setReplyTo(message);
                         setMenuMessageId("");
                       }}
-                      className="rounded-lg bg-white px-3 py-2 font-bold"
+                      className="rounded-full bg-white px-2 py-1 font-bold"
                     >
-                      Reply
+                      ↩ ပြန်ဖြေရန်
                     </button>
                     {((message.message_type === "text" && message.content) || message.message_type === "sticker") && (
                       <button
                         type="button"
                         onClick={() => void copyMessage(message)}
-                        className="rounded-lg bg-white px-3 py-2 font-bold"
+                        className="rounded-full bg-white px-2 py-1 font-bold"
                       >
                         ကူးယူရန်
                       </button>
                     )}
-                    <button type="button" onClick={() => void toggleMessageFlag(message, "is_pinned")} className="rounded-lg bg-white px-3 py-2 font-bold">
-                      {message.is_pinned ? "📌 Pin ဖြုတ်ရန်" : "📌 Pin လုပ်ရန်"}
+                    <button type="button" onClick={() => void toggleMessageFlag(message, "is_pinned")} className="rounded-full bg-white px-2 py-1 font-bold">
+                      {message.is_pinned ? "📌 ချိတ်ဖြုတ်ရန်" : "📌 ချိတ်ရန်"}
                     </button>
-                    <button type="button" onClick={() => void toggleMessageFlag(message, "is_starred")} className="rounded-lg bg-white px-3 py-2 font-bold">
-                      {message.is_starred ? "⭐ Star ဖြုတ်ရန်" : "⭐ Star လုပ်ရန်"}
+                    <button type="button" onClick={() => void toggleMessageFlag(message, "is_starred")} className="rounded-full bg-white px-2 py-1 font-bold">
+                      {message.is_starred ? "⭐ ကြယ်ဖြုတ်ရန်" : "⭐ ကြယ်မှတ်ရန်"}
                     </button>
-                    <button type="button" onClick={() => void openForward(message)} className="rounded-lg bg-white px-3 py-2 font-bold">
+                    <button type="button" onClick={() => void openForward(message)} className="rounded-full bg-white px-2 py-1 font-bold">
                       ↪ ထပ်ဆင့်ပို့ရန်
                     </button>
                     {mine && (
@@ -1901,9 +1903,9 @@ export default function ChatRoomPage() {
                             setEditDraft(message.content || "");
                             setMenuMessageId("");
                           }}
-                          className="rounded-lg bg-white px-3 py-2 font-bold"
+                          className="rounded-full bg-white px-2 py-1 font-bold"
                         >
-                          Edit
+                          ပြင်ရန်
                         </button>
                         )}
                         <button
@@ -1912,24 +1914,24 @@ export default function ChatRoomPage() {
                             setMenuMessageId("");
                             void deleteMessage(message.id);
                           }}
-                          className="rounded-lg bg-red-50 px-3 py-2 font-bold text-red-700"
+                          className="rounded-full bg-red-50 px-2 py-1 font-bold text-red-700"
                         >
-                          Delete
+                          ဖျက်ရန်
                         </button>
                       </>
                     )}
-                    <button type="button" onClick={() => void deleteForMe(message)} className="rounded-lg bg-white px-3 py-2 font-bold">
+                    <button type="button" onClick={() => void deleteForMe(message)} className="rounded-full bg-white px-2 py-1 font-bold">
                       🗑 ကိုယ့်အတွက်သာ ဖျက်ရန်
                     </button>
                     {!mine && (
-                      <button type="button" onClick={() => { setMenuMessageId(""); setReportTarget({ userId: message.sender_id, messageId: message.id }); }} className="rounded-lg bg-red-50 px-3 py-2 font-bold text-red-700">
+                      <button type="button" onClick={() => { setMenuMessageId(""); setReportTarget({ userId: message.sender_id, messageId: message.id }); }} className="rounded-full bg-red-50 px-2 py-1 font-bold text-red-700">
                         ⚠️ တိုင်ကြားရန်
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={() => setMenuMessageId("")}
-                      className="rounded-lg bg-stone-100 px-3 py-2"
+                      className="rounded-full bg-stone-100 px-2 py-1"
                     >
                       ✕
                     </button>
@@ -1953,7 +1955,7 @@ export default function ChatRoomPage() {
           type="button"
           onClick={scrollToLatest}
           aria-label="နောက်ဆုံးစာသို့ သွားရန်"
-          className="fixed bottom-28 right-4 z-30 flex h-11 w-11 items-center justify-center rounded-full border border-[#b99558] bg-white text-lg font-bold text-[#791e30] shadow-lg"
+          className="fixed bottom-[calc(env(safe-area-inset-bottom)+92px)] right-3 z-40 flex h-9 w-9 items-center justify-center rounded-full border border-[#b99558] bg-white text-base font-bold text-[#791e30] shadow-lg"
         >
           ↓
         </button>
@@ -2232,13 +2234,13 @@ export default function ChatRoomPage() {
               onClick={() => setAttachmentMenuOpen((open) => !open)}
               aria-label="Attachment menu"
               aria-expanded={attachmentMenuOpen}
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-[#b99558] text-xl font-bold text-[#791e30]"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-[#b99558] text-lg font-bold text-[#791e30]"
             >
               {attachmentMenuOpen ? "×" : "＋"}
             </button>
           </div>
-          <button type="button" onClick={() => setEmojiOpen((open) => !open)} aria-label="Emoji" className="flex h-10 w-9 shrink-0 items-center justify-center rounded-full border border-[#b99558] text-lg">😊</button>
-          <button type="button" onClick={() => void startRecording()} disabled={recording || uploading} aria-label="အသံသွင်းရန်" className="flex h-10 w-9 shrink-0 items-center justify-center rounded-full border border-[#b99558] text-lg disabled:opacity-40">🎤</button>
+          <button type="button" onClick={() => setEmojiOpen((open) => !open)} aria-label="Emoji" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#b99558] text-base">😊</button>
+          <button type="button" onClick={() => void startRecording()} disabled={recording || uploading} aria-label="အသံသွင်းရန်" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#b99558] text-base disabled:opacity-40">🎤</button>
           <textarea
             value={draft}
             onChange={(e) => { setDraft(e.target.value); notifyTyping(); }}
@@ -2251,7 +2253,7 @@ export default function ChatRoomPage() {
           <button
             type="submit"
             disabled={!draft.trim() || sending}
-            className="h-10 shrink-0 rounded-full bg-[#791e30] px-3.5 text-sm font-bold text-[#e2c17d] disabled:opacity-40"
+            className="h-10 shrink-0 rounded-full bg-[#791e30] px-3 text-sm font-bold text-[#e2c17d] disabled:opacity-40"
           >
             {sending ? "..." : "ပို့မည်"}
           </button>

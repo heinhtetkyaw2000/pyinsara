@@ -104,6 +104,8 @@ export default function DhammaPage() {
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [cachedUrls, setCachedUrls] = useState<Record<string, string>>({});
   const [shareNotice, setShareNotice] = useState("");
+  const [bookAuthor, setBookAuthor] = useState("all");
+  const [bookSearch, setBookSearch] = useState("");
 
   const loadLibrary = useCallback(async () => {
     setLoading(true);
@@ -727,21 +729,57 @@ export default function DhammaPage() {
           </div>
 
           <h3 className="mt-4 text-sm font-black leading-6 text-[#f3dfae]">
-            📚 ပိုင်းလော့ဆရာတော် စာအုပ်များ
+            📚 ဓမ္မစာအုပ်များ ({thitsarparamiBooks.length} အုပ်)
           </h3>
+          <input
+            value={bookSearch}
+            onChange={(event) => setBookSearch(event.target.value)}
+            placeholder="စာအုပ်အမည် ရှာရန်..."
+            className="mt-2 min-h-[44px] w-full rounded-full border border-[#e2c17d]/50 bg-white/10 px-4 py-2.5 text-sm text-white outline-none placeholder:text-[#e2c17d]/70 focus:bg-white/15"
+          />
+          <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
+            {["all", ...Array.from(new Set(thitsarparamiBooks.map((b) => b.author)))].map(
+              (author) => (
+                <button
+                  key={author}
+                  type="button"
+                  onClick={() => setBookAuthor(author)}
+                  className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold leading-5 active:scale-[0.98] ${
+                    bookAuthor === author
+                      ? "bg-[#e2c17d] text-[#541522]"
+                      : "bg-white/10 text-[#f3dfae] ring-1 ring-[#e2c17d]/40"
+                  }`}
+                >
+                  {author === "all" ? "အားလုံး" : author}
+                </button>
+              ),
+            )}
+          </div>
           <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {thitsarparamiBooks.map((book) => (
+            {thitsarparamiBooks
+              .filter(
+                (book) =>
+                  (bookAuthor === "all" || book.author === bookAuthor) &&
+                  book.title.includes(bookSearch.trim()),
+              )
+              .map((book) => (
               <div
                 key={book.pdf}
                 className="flex flex-col overflow-hidden rounded-2xl bg-[#fffaf0] text-[#541522]"
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={book.cover}
-                  alt={book.title}
-                  loading="lazy"
-                  className="aspect-[3/4] w-full object-cover"
-                />
+                {book.cover ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={book.cover}
+                    alt={book.title}
+                    loading="lazy"
+                    className="aspect-[3/4] w-full object-cover"
+                  />
+                ) : (
+                  <div className="grid aspect-[3/4] w-full place-items-center bg-[#f7ecd4] text-4xl">
+                    📚
+                  </div>
+                )}
                 <div className="flex flex-1 flex-col p-2">
                   <p className="line-clamp-2 text-xs font-bold leading-5">{book.title}</p>
                   <p className="mt-0.5 line-clamp-1 text-[11px] leading-4 text-stone-500">
@@ -766,6 +804,66 @@ export default function DhammaPage() {
                   </div>
                 </div>
               </div>
+            ))}
+          </div>
+
+          <h3 className="mt-4 text-sm font-black leading-6 text-[#f3dfae]">
+            🎧 ဆရာတော်များ အသံတရားတော်များ
+          </h3>
+          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {[
+              { label: "မိုးကုတ်ဆရာတော်ကြီး", slug: "မိုးကုတ်ဆရာတော်ကြီး-ဦးဝိမလ" },
+              { label: "သစ္စာရွှေစည် ဆရာတော်", slug: "သစ္စာရွှေစည်-ဆရာတော်-အရှင်ဥတ္တမ" },
+              { label: "မဟာစည်ဆရာတော်ကြီး", slug: "မဟာစည်ဆရာတော်ကြီး-ဦးသောဘန" },
+              {
+                label: "မဟာဂန္ဓာရုံဆရာတော်ကြီး",
+                slug: "မဟာဂန္ဓာရုံဆရာတော်ကြီး-အရှင်ဇနကာဘိဝံသ",
+              },
+              { label: "ဒေါက်တာနန္ဒမာလာဘိဝံသ", slug: "ဒေါက်တာနန္ဒမာလာဘိဝံသ" },
+              {
+                label: "မဟာဗောဓိမြိုင်ဆရာတော်ကြီး",
+                slug: "မဟာဗောဓိမြိုင်ဆရာတော်ကြီး-ဝနဝါသီ-အရှင်ဉေယျဓမ္မသာမိမထေရ်",
+              },
+            ].map((item) => (
+              <a
+                key={item.slug}
+                href={`https://thitsarparami.org/dhamma-talk/${encodeURIComponent(item.slug)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-2xl bg-[#fffaf0] px-3 py-3 text-[#541522] transition hover:bg-[#f7ecd4] active:scale-[0.98]"
+              >
+                <span className="block text-lg leading-6">🎧</span>
+                <span className="mt-0.5 block text-xs font-bold leading-5">{item.label}</span>
+                <span className="block text-[11px] leading-4 text-stone-500">
+                  အသံဖိုင်များ နာယူရန် →
+                </span>
+              </a>
+            ))}
+          </div>
+
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {[
+              {
+                href: "https://drsoelwin.laymandhamma.com/dhamma/book/",
+                icon: "📚",
+                label: "ဒေါက်တာစိုးလွင် စာအုပ်များ",
+              },
+              {
+                href: "https://winmetta.org/2021/05/13/daw-khin-hla-tin-abhidhamma-video/amp/",
+                icon: "🎓",
+                label: "ဒေါ်ခင်လှတင် အဘိဓမ္မာ",
+              },
+            ].map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-2xl bg-white/10 px-3 py-3 text-[#f3dfae] ring-1 ring-[#e2c17d]/40 transition hover:bg-white/15 active:scale-[0.98]"
+              >
+                <span className="block text-lg leading-6">{item.icon}</span>
+                <span className="mt-0.5 block text-xs font-bold leading-5">{item.label}</span>
+              </a>
             ))}
           </div>
 

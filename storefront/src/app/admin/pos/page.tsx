@@ -623,9 +623,9 @@ export default function AdminPOSPage() {
     } catch { /* user cancelled */ }
   }
 
-  if (adminState === "checking") return <main className="p-4"><OwlLoader /></main>;
+  if (adminState === "checking") return <main className="w-full max-w-full overflow-x-clip p-4"><OwlLoader /></main>;
   if (adminState === "denied") return (
-    <main className="mx-auto max-w-xl p-6 text-center">
+    <main className="mx-auto w-full max-w-xl overflow-x-clip p-4 text-center sm:p-6">
       <p className="rounded-2xl border border-red-200 bg-red-50 p-6 font-bold text-red-800">
         ဤစာမျက်နှာကို စီမံခန့်ခွဲသူသာ အသုံးပြုနိုင်ပါသည်။
       </p>
@@ -633,103 +633,103 @@ export default function AdminPOSPage() {
   );
 
   const bestSellers = bestSellerIds.map((id) => productById.get(id)).filter(Boolean) as Product[];
-  const inputCls = "w-full rounded-lg border border-[#d9c9b3] bg-white p-2.5 text-sm outline-none focus:border-[#791E30]";
-  const chipCls = (active: boolean) => `shrink-0 rounded-full px-3 py-1.5 text-xs font-bold ${active ? "bg-[#791E30] text-white" : "border border-[#d9c9b3] bg-white text-[#791E30]"}`;
+  const inputCls = "w-full min-w-0 max-w-full rounded-lg border border-[#d9c9b3] bg-white p-2.5 text-sm outline-none focus:border-[#791E30]";
+  const chipCls = (active: boolean) => `max-w-full shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold ${active ? "bg-[#791E30] text-white" : "border border-[#d9c9b3] bg-white text-[#791E30]"}`;
 
   return (
-    <main className="mx-auto max-w-7xl space-y-4 p-3 pb-24 text-[#302326] lg:pb-4">
+    <main className="mx-auto w-full min-w-0 max-w-7xl space-y-4 overflow-x-clip p-3 pb-24 text-[#302326] lg:pb-4">
       <style>{`@media print { body * { visibility: hidden !important; } #pos-print-area, #pos-print-area * { visibility: visible !important; } #pos-print-area { position: absolute; left: 0; top: 0; width: 72mm; padding: 2mm; font-size: 12px; color: #000; background: #fff; } }`}</style>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-1">
           <h1 className="text-xl font-extrabold text-[#791E30]">ဆိုင်အရောင်း</h1>
-          <p className="text-xs text-stone-500">ဆိုင်တွင် တိုက်ရိုက်ရောင်းချခြင်း · လက်ကျန် အလိုအလျောက်လျှော့မည်</p>
+          <p className="break-words text-xs text-stone-500">ဆိုင်တွင် တိုက်ရိုက်ရောင်းချခြင်း · လက်ကျန် အလိုအလျောက်လျှော့မည်</p>
         </div>
-        <a href="/admin" className="rounded-full border border-[#B99558] bg-white px-3 py-1.5 text-xs font-bold">← စီမံခန့်ခွဲမှု</a>
+        <a href="/admin" className="shrink-0 whitespace-nowrap rounded-full border border-[#B99558] bg-white px-3 py-1.5 text-xs font-bold">← စီမံခန့်ခွဲမှု</a>
       </div>
 
-      <section className="flex flex-wrap items-center gap-2 rounded-2xl bg-[#541522] px-3 py-2.5 text-white">
+      <section className="flex min-w-0 flex-wrap items-center gap-2 rounded-2xl bg-[#541522] px-3 py-2.5 text-white">
         <span className="text-xs">ယနေ့အရောင်း</span>
         <span className="font-extrabold text-[#e2c17d]">{money(todayTotal)}</span>
         <span className="text-xs opacity-80">{todayPaid.length} စောင်</span>
-        <span className="ml-auto flex gap-1.5">
-          <button onClick={() => setShowZ(!showZ)} className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold">နေ့ပိတ်စာရင်း</button>
-          <button onClick={exportCSV} className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold">CSV ထုတ်ရန်</button>
-          <button onClick={() => setShowReturn(!showReturn)} className="rounded-full bg-white/10 px-3 py-1 text-xs font-bold">ပြန်အမ်းရန်</button>
+        <span className="flex w-full min-w-0 flex-wrap gap-1.5 sm:ml-auto sm:w-auto">
+          <button onClick={() => setShowZ(!showZ)} className="min-w-0 flex-1 whitespace-nowrap rounded-full bg-white/10 px-2 py-1 text-xs font-bold sm:flex-none sm:px-3">နေ့ပိတ်စာရင်း</button>
+          <button onClick={exportCSV} className="min-w-0 flex-1 whitespace-nowrap rounded-full bg-white/10 px-2 py-1 text-xs font-bold sm:flex-none sm:px-3">CSV ထုတ်ရန်</button>
+          <button onClick={() => setShowReturn(!showReturn)} className="min-w-0 flex-1 whitespace-nowrap rounded-full bg-white/10 px-2 py-1 text-xs font-bold sm:flex-none sm:px-3">ပြန်အမ်းရန်</button>
         </span>
       </section>
 
       {showZ && (
-        <section id="pos-print-area" className="rounded-2xl border border-[#B99558] bg-white p-4">
+        <section id="pos-print-area" className="min-w-0 max-w-full overflow-x-clip rounded-2xl border border-[#B99558] bg-white p-3 sm:p-4">
           <h2 className="font-extrabold text-[#791E30]">နေ့ပိတ်စာရင်း · {new Date().toLocaleDateString("en-GB")}</h2>
           {zByMethod.length === 0 ? <p className="mt-2 text-sm text-stone-500">ယနေ့ အရောင်း မရှိသေးပါ။</p> :
             zByMethod.map(([method, v]) => (
-              <div key={method} className="mt-2 flex justify-between border-b pb-1 text-sm">
-                <span>{PAY_LABEL[method] || method} · {v.count} စောင်</span><b>{money(v.total)}</b>
+              <div key={method} className="mt-2 flex min-w-0 justify-between gap-2 border-b pb-1 text-sm">
+                <span className="min-w-0 break-words">{PAY_LABEL[method] || method} · {v.count} စောင်</span><b className="shrink-0 text-right">{money(v.total)}</b>
               </div>
             ))}
-          <div className="mt-2 flex justify-between font-extrabold"><span>စုစုပေါင်း</span><span>{money(todayTotal)}</span></div>
+          <div className="mt-2 flex min-w-0 justify-between gap-2 font-extrabold"><span className="min-w-0">စုစုပေါင်း</span><span className="shrink-0 text-right">{money(todayTotal)}</span></div>
           <button onClick={() => window.print()} className="mt-3 rounded-full bg-[#791E30] px-4 py-2 text-xs font-bold text-white print:hidden">ပုံနှိပ်ရန်</button>
         </section>
       )}
 
       {showReturn && (
-        <section className="space-y-3 rounded-2xl border border-[#B99558] bg-white p-4">
+        <section className="min-w-0 max-w-full space-y-3 overflow-x-clip rounded-2xl border border-[#B99558] bg-white p-3 sm:p-4">
           <h2 className="font-extrabold text-[#791E30]">ပစ္စည်းပြန် / ငွေပြန်အမ်း</h2>
-          <div className="flex gap-2">
+          <div className="flex min-w-0 gap-2">
             <input value={returnOrderNo} onChange={(e) => setReturnOrderNo(e.target.value)}
-              placeholder="အမှာစာနံပါတ်" className={inputCls} />
+              placeholder="အမှာစာနံပါတ်" className={`${inputCls} min-w-0 flex-1`} />
             <button onClick={() => void searchReturnOrder()} className="shrink-0 rounded-lg bg-[#791E30] px-4 text-sm font-bold text-white">ရှာရန်</button>
           </div>
           {returnItems.map((i) => (
             <div key={i.id} className="flex items-center justify-between gap-2 border-b pb-2 text-sm">
-              <span className="min-w-0 flex-1">{i.product_name_my} · ဝယ်ထား {num(Number(i.quantity))} · {money(Number(i.unit_price_mmk))}</span>
+              <span className="min-w-0 flex-1 break-words">{i.product_name_my} · ဝယ်ထား {num(Number(i.quantity))} · {money(Number(i.unit_price_mmk))}</span>
               <input type="number" min="0" max={Number(i.quantity)} value={returnQty[i.id] || ""}
                 onChange={(e) => setReturnQty({ ...returnQty, [i.id]: e.target.value })}
-                placeholder="ပြန်အရေအတွက်" className="w-28 rounded-lg border p-2 text-sm" />
+                placeholder="ပြန်အရေအတွက်" className="w-24 min-w-0 shrink rounded-lg border p-2 text-sm sm:w-28 sm:shrink-0" />
             </div>
           ))}
           {returnOrder && (
-            <button onClick={() => void submitReturn()} className="rounded-xl bg-[#791E30] px-4 py-2.5 text-sm font-bold text-white">
+            <button onClick={() => void submitReturn()} className="max-w-full whitespace-normal rounded-xl bg-[#791E30] px-4 py-2.5 text-sm font-bold text-white">
               ပြန်အမ်းမှု မှတ်တမ်းတင်ရန်
             </button>
           )}
         </section>
       )}
 
-      {message && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{message}</div>}
-      {notice && <div className="rounded-xl border border-green-300 bg-green-50 p-3 text-sm text-green-800">{notice}</div>}
+      {message && <div className="min-w-0 break-words rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{message}</div>}
+      {notice && <div className="min-w-0 break-words rounded-xl border border-green-300 bg-green-50 p-3 text-sm text-green-800">{notice}</div>}
       {queue.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          <span>စောင့်ဆိုင်းအရောင်း {queue.length} ခု ရှိသည်။ လက်ကျန်ကို sync ဖြစ်မှ လျှော့ပါမည်။</span>
+          <span className="min-w-0 break-words">စောင့်ဆိုင်းအရောင်း {queue.length} ခု ရှိသည်။ လက်ကျန်ကို sync ဖြစ်မှ လျှော့ပါမည်။</span>
           <button onClick={() => void retryQueue()} className="rounded-full bg-amber-600 px-3 py-1 text-xs font-bold text-white">ယခု ပြန်သိမ်းရန်</button>
         </div>
       )}
 
       {receipt && (
-        <section className="space-y-3 rounded-2xl border border-green-300 bg-white p-4">
-          <div id="pos-print-area" className="mx-auto max-w-sm space-y-1 text-sm">
+        <section className="min-w-0 max-w-full space-y-3 overflow-x-clip rounded-2xl border border-green-300 bg-white p-3 sm:p-4">
+          <div id="pos-print-area" className="mx-auto w-full min-w-0 max-w-sm space-y-1 break-words text-sm">
             <p className="text-center text-base font-extrabold text-[#791E30]">ပဉ္စရာ ဆိုင်ပြေစာ</p>
             <p>အမှာစာ: {receipt.orderNumber}</p>
             <p>ရက်စွဲ: {receipt.date}</p>
             <p>ဝယ်သူ: {receipt.customer} ({receipt.phone})</p>
             <div className="border-t border-dashed pt-1">
               {receipt.items.map((i, idx) => (
-                <div key={idx} className="flex justify-between gap-2">
-                  <span>{i.name}{i.variant ? ` (${i.variant})` : ""} x {num(i.quantity)} {i.unit}</span>
-                  <span>{money(i.lineTotal)}</span>
+                <div key={idx} className="flex min-w-0 justify-between gap-2">
+                  <span className="min-w-0 break-words">{i.name}{i.variant ? ` (${i.variant})` : ""} x {num(i.quantity)} {i.unit}</span>
+                  <span className="shrink-0 text-right">{money(i.lineTotal)}</span>
                 </div>
               ))}
             </div>
             <div className="border-t border-dashed pt-1">
-              <div className="flex justify-between"><span>စုစုပေါင်း</span><span>{money(receipt.subtotal)}</span></div>
-              {receipt.discount > 0 && <div className="flex justify-between"><span>လျှော့ဈေး</span><span>-{money(receipt.discount)}</span></div>}
-              <div className="flex justify-between font-extrabold"><span>ကျသင့်ငွေ</span><span>{money(receipt.total)}</span></div>
-              <div className="flex justify-between"><span>ပေးချေမှု</span><span>{receipt.paymentLabel}</span></div>
-              {receipt.reference && <div className="flex justify-between"><span>ပြေစာနံပါတ်</span><span>{receipt.reference}</span></div>}
-              <div className="flex justify-between"><span>လက်ခံငွေ</span><span>{money(receipt.tendered)}</span></div>
-              {receipt.change > 0 && <div className="flex justify-between"><span>ပြန်အမ်းငွေ</span><span>{money(receipt.change)}</span></div>}
-              {receipt.due > 0 && <div className="flex justify-between font-bold text-red-700"><span>အကြွေးကျန်</span><span>{money(receipt.due)}</span></div>}
+              <div className="flex min-w-0 justify-between gap-2"><span>စုစုပေါင်း</span><span className="min-w-0 break-all text-right">{money(receipt.subtotal)}</span></div>
+              {receipt.discount > 0 && <div className="flex min-w-0 justify-between gap-2"><span>လျှော့ဈေး</span><span className="min-w-0 break-all text-right">-{money(receipt.discount)}</span></div>}
+              <div className="flex min-w-0 justify-between gap-2 font-extrabold"><span>ကျသင့်ငွေ</span><span className="min-w-0 break-all text-right">{money(receipt.total)}</span></div>
+              <div className="flex min-w-0 justify-between gap-2"><span>ပေးချေမှု</span><span className="min-w-0 break-all text-right">{receipt.paymentLabel}</span></div>
+              {receipt.reference && <div className="flex min-w-0 justify-between gap-2"><span>ပြေစာနံပါတ်</span><span className="min-w-0 break-all text-right">{receipt.reference}</span></div>}
+              <div className="flex min-w-0 justify-between gap-2"><span>လက်ခံငွေ</span><span className="min-w-0 break-all text-right">{money(receipt.tendered)}</span></div>
+              {receipt.change > 0 && <div className="flex min-w-0 justify-between gap-2"><span>ပြန်အမ်းငွေ</span><span className="min-w-0 break-all text-right">{money(receipt.change)}</span></div>}
+              {receipt.due > 0 && <div className="flex min-w-0 justify-between gap-2 font-bold text-red-700"><span>အကြွေးကျန်</span><span className="min-w-0 break-all text-right">{money(receipt.due)}</span></div>}
             </div>
             <p className="pt-1 text-center">ကျေးဇူးတင်ပါသည်။</p>
           </div>
@@ -742,9 +742,9 @@ export default function AdminPOSPage() {
         </section>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[1.5fr_1fr]">
-        <section className="space-y-3">
-          <div className="flex gap-1.5">
+      <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <section className="min-w-0 max-w-full space-y-3">
+          <div className="flex min-w-0 gap-1.5">
             <input value={search} onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") onSearchEnter(); }}
               placeholder="အမည် / SKU / Barcode ရှာရန် (Enter = တန်းထည့်)"
@@ -758,20 +758,20 @@ export default function AdminPOSPage() {
           </div>
 
           {scanning && (
-            <div className="relative overflow-hidden rounded-2xl bg-black">
+            <div className="relative max-w-full overflow-hidden rounded-2xl bg-black">
               <video ref={videoRef} playsInline muted className="h-56 w-full object-cover" />
               <button onClick={stopScan} className="absolute right-2 top-2 rounded-full bg-white px-3 py-1 text-xs font-bold">ပိတ်ရန်</button>
               <p className="absolute inset-x-0 bottom-2 text-center text-xs text-white">Barcode ကို ကင်မရာရှေ့ ပြပါ</p>
             </div>
           )}
           {voiceText && (
-            <div className="space-y-2 rounded-2xl border border-[#B99558] bg-[#F7F1E8] p-3 text-sm">
-              <p>🎙️ {voiceText}</p>
+            <div className="min-w-0 max-w-full space-y-2 overflow-x-clip rounded-2xl border border-[#B99558] bg-[#F7F1E8] p-3 text-sm">
+              <p className="break-words">🎙️ {voiceText}</p>
               {voiceProposal.map((v, i) => (
-                <p key={i} className="font-bold text-[#791E30]">{v.product.name_my} x {num(v.quantity)} · {money(Number(v.product.price_mmk) * v.quantity)}</p>
+                <p key={i} className="break-words font-bold text-[#791E30]">{v.product.name_my} x {num(v.quantity)} · {money(Number(v.product.price_mmk) * v.quantity)}</p>
               ))}
               {voiceProposal.length > 0 && (
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button onClick={confirmVoice} className="rounded-full bg-[#791E30] px-4 py-1.5 text-xs font-bold text-white">စာရင်းထဲ ထည့်ရန်</button>
                   <button onClick={() => { setVoiceProposal([]); setVoiceText(""); }} className="rounded-full border px-4 py-1.5 text-xs font-bold">မထည့်တော့ပါ</button>
                 </div>
@@ -779,14 +779,14 @@ export default function AdminPOSPage() {
             </div>
           )}
           {priceCheck && (
-            <div className="rounded-2xl border border-[#e2c17d] bg-[#F7F1E8] p-3 text-sm">
+            <div className="min-w-0 break-words rounded-2xl border border-[#e2c17d] bg-[#F7F1E8] p-3 text-sm">
               <b className="text-[#791E30]">{priceCheck.name_my}</b> · ဈေး {money(Number(priceCheck.price_mmk))}
               · လက်ကျန် {num(Number(priceCheck.stock_qty))} {priceCheck.base_unit_label}
             </div>
           )}
 
           {categories.length > 0 && (
-            <div className="flex gap-1.5 overflow-x-auto pb-1">
+            <div className="flex max-w-full gap-1.5 overflow-x-auto overscroll-x-contain pb-1 [-webkit-overflow-scrolling:touch]">
               <button onClick={() => setCategoryId("")} className={chipCls(!categoryId)}>အားလုံး</button>
               {categories.map((c) => (
                 <button key={c.id} onClick={() => setCategoryId(c.id)} className={chipCls(categoryId === c.id)}>{c.name_my}</button>
@@ -796,9 +796,9 @@ export default function AdminPOSPage() {
           {bestSellers.length > 0 && !search && (
             <div>
               <p className="mb-1.5 text-xs font-bold text-stone-500">အရောင်းရဆုံး · နှိပ်လျှင် တန်းထည့်</p>
-              <div className="flex gap-1.5 overflow-x-auto pb-1">
+              <div className="flex max-w-full gap-1.5 overflow-x-auto overscroll-x-contain pb-1 [-webkit-overflow-scrolling:touch]">
                 {bestSellers.map((p) => (
-                  <button key={p.id} onClick={() => quickAdd(p)} className="shrink-0 rounded-full bg-[#e2c17d] px-3 py-1.5 text-xs font-bold text-[#541522]">
+                  <button key={p.id} onClick={() => quickAdd(p)} className="max-w-[85vw] shrink-0 truncate whitespace-nowrap rounded-full bg-[#e2c17d] px-3 py-1.5 text-xs font-bold text-[#541522]">
                     {p.name_my} · {money(Number(p.price_mmk))}
                   </button>
                 ))}
@@ -810,23 +810,23 @@ export default function AdminPOSPage() {
             filteredProducts.length === 0 ? (
               <p className="rounded-xl bg-white p-8 text-center text-stone-500">ကုန်ပစ္စည်း မတွေ့ပါ။</p>
             ) : (
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:grid-cols-3">
                 {filteredProducts.map((product) => {
                   const pvs = variants.filter((v) => v.product_id === product.id);
                   const selected = pvs.find((v) => v.id === selectedVariants[product.id]);
                   const price = selected?.price_mmk ?? product.price_mmk;
                   const stock = availableStock(product.id);
                   return (
-                    <article key={product.id} className="overflow-hidden rounded-2xl border border-[#e5d7c3] bg-white shadow-sm">
+                    <article key={product.id} className="min-w-0 max-w-full overflow-hidden rounded-2xl border border-[#e5d7c3] bg-white shadow-sm">
                       <button onClick={() => quickAdd(product)} className="block w-full text-left" aria-label={`${product.name_my} ထည့်ရန်`}>
                         {product.image_url
                           ? <img src={product.image_url} alt={product.name_my} className="h-24 w-full bg-[#F7F1E8] object-cover" />
                           : <div className="flex h-24 items-center justify-center bg-[#F7F1E8] text-3xl">📦</div>}
                       </button>
-                      <div className="space-y-1.5 p-2.5">
-                        <h3 className="line-clamp-2 min-h-9 text-[13px] font-bold leading-tight text-[#791E30]">{product.name_my}</h3>
-                        <p className="text-sm font-extrabold">{money(Number(price))}</p>
-                        <p className="flex items-center gap-1 text-[11px] text-stone-500">
+                      <div className="min-w-0 space-y-1.5 p-2.5">
+                        <h3 className="line-clamp-2 min-h-9 break-words text-[13px] font-bold leading-tight text-[#791E30]">{product.name_my}</h3>
+                        <p className="break-words text-sm font-extrabold">{money(Number(price))}</p>
+                        <p className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-stone-500">
                           လက်ကျန် {num(stock)} {product.base_unit_label}
                           {stock > 0 && stock <= LOW_STOCK && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 font-bold text-amber-800">နည်းနေပြီ</span>}
                           {stock <= 0 && <span className="rounded-full bg-red-100 px-1.5 py-0.5 font-bold text-red-700">ကုန်ပြီ</span>}
@@ -834,20 +834,20 @@ export default function AdminPOSPage() {
                         {pvs.length > 0 && (
                           <select value={selectedVariants[product.id] || ""}
                             onChange={(e) => setSelectedVariants({ ...selectedVariants, [product.id]: e.target.value })}
-                            className="w-full rounded-lg border p-1.5 text-xs">
+                            className="w-full min-w-0 max-w-full truncate rounded-lg border p-1.5 text-xs">
                             <option value="">အမျိုးအစား ရွေးပါ</option>
                             {pvs.map((v) => <option key={v.id} value={v.id}>{v.name_my} · {money(Number(v.price_mmk))}</option>)}
                           </select>
                         )}
-                        <div className="flex gap-1.5">
+                        <div className="flex min-w-0 gap-1.5">
                           <input type="number"
                             min={selected?.is_custom ? product.custom_min_qty : 1}
                             step={selected?.is_custom ? product.custom_step_qty : 1}
                             value={quantities[product.id] || "1"}
                             onChange={(e) => setQuantities({ ...quantities, [product.id]: e.target.value })}
-                            className="w-16 rounded-lg border p-1.5 text-sm" aria-label="အရေအတွက်" />
+                            className="w-14 min-w-0 shrink rounded-lg border p-1.5 text-sm sm:w-16" aria-label="အရေအတွက်" />
                           <button onClick={() => addToCart(product)} disabled={stock <= 0}
-                            className="flex-1 rounded-lg bg-[#791E30] px-2 py-1.5 text-sm font-bold text-white disabled:opacity-40">
+                            className="min-w-0 flex-1 whitespace-nowrap rounded-lg bg-[#791E30] px-1 py-1.5 text-[13px] font-bold text-white disabled:opacity-40 sm:px-2 sm:text-sm">
                             {priceCheckMode ? "ဈေးကြည့်" : "ထည့်မည် +"}
                           </button>
                         </div>
@@ -859,13 +859,13 @@ export default function AdminPOSPage() {
             )}
         </section>
 
-        <section ref={cartRef} className="h-fit space-y-3 rounded-2xl border border-[#B99558] bg-white p-3.5 shadow-sm lg:sticky lg:top-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-extrabold text-[#791E30]">အရောင်းစာရင်း</h2>
-            <span className="flex gap-1.5">
-              <button onClick={holdBill} disabled={!cart.length} className="rounded-full border border-[#B99558] px-2.5 py-1 text-[11px] font-bold text-[#791E30] disabled:opacity-40">ဆိုင်းထားရန်</button>
-              <button onClick={() => setShowHolds(!showHolds)} className="rounded-full bg-[#F7F1E8] px-2.5 py-1 text-[11px] font-bold">ဆိုင်းထား {holds.length}</button>
-              <span className="rounded-full bg-[#F7F1E8] px-2.5 py-1 text-[11px] font-bold">{cart.length} မျိုး</span>
+        <section ref={cartRef} className="h-fit min-w-0 max-w-full space-y-3 overflow-x-clip rounded-2xl border border-[#B99558] bg-white p-3.5 shadow-sm lg:sticky lg:top-4">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <h2 className="shrink-0 font-extrabold text-[#791E30]">အရောင်းစာရင်း</h2>
+            <span className="flex min-w-0 flex-wrap gap-1.5">
+              <button onClick={holdBill} disabled={!cart.length} className="whitespace-nowrap rounded-full border border-[#B99558] px-2.5 py-1 text-[11px] font-bold text-[#791E30] disabled:opacity-40">ဆိုင်းထားရန်</button>
+              <button onClick={() => setShowHolds(!showHolds)} className="whitespace-nowrap rounded-full bg-[#F7F1E8] px-2.5 py-1 text-[11px] font-bold">ဆိုင်းထား {holds.length}</button>
+              <span className="whitespace-nowrap rounded-full bg-[#F7F1E8] px-2.5 py-1 text-[11px] font-bold">{cart.length} မျိုး</span>
             </span>
           </div>
           {showHolds && (
@@ -874,8 +874,8 @@ export default function AdminPOSPage() {
                 holds.map((h) => (
                   <div key={h.id} className="flex items-center justify-between gap-2">
                     <span className="min-w-0 flex-1 truncate">{h.name} · {h.cart.length} မျိုး · {h.at}</span>
-                    <button onClick={() => recallHold(h)} className="rounded-full bg-[#791E30] px-3 py-1 text-[11px] font-bold text-white">ပြန်ဖွင့်</button>
-                    <button onClick={() => deleteHold(h.id)} className="text-xs font-bold text-red-600">ဖျက်</button>
+                    <button onClick={() => recallHold(h)} className="shrink-0 whitespace-nowrap rounded-full bg-[#791E30] px-3 py-1 text-[11px] font-bold text-white">ပြန်ဖွင့်</button>
+                    <button onClick={() => deleteHold(h.id)} className="shrink-0 whitespace-nowrap text-xs font-bold text-red-600">ဖျက်</button>
                   </div>
                 ))}
             </div>
@@ -884,29 +884,29 @@ export default function AdminPOSPage() {
           {cart.length === 0 ? (
             <p className="rounded-xl bg-[#F7F1E8] p-5 text-center text-sm text-stone-500">ရောင်းချမည့် ပစ္စည်း မထည့်ရသေးပါ။ ပုံကို နှိပ်လျှင် တန်းထည့်ပါမည်။</p>
           ) : (
-            <div className="max-h-[340px] space-y-2.5 overflow-y-auto">
+            <div className="max-h-[340px] min-w-0 space-y-2.5 overflow-x-clip overflow-y-auto">
               {cart.map((line) => {
                 const p = productById.get(line.productId);
                 const v = line.variantId ? variantById.get(line.variantId) : null;
                 if (!p) return null;
                 return (
-                  <div key={line.key} className="border-b pb-2">
-                    <div className="flex justify-between gap-2">
-                      <div className="min-w-0">
+                  <div key={line.key} className="min-w-0 border-b pb-2">
+                    <div className="flex min-w-0 justify-between gap-2">
+                      <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-bold">{p.name_my}</p>
-                        {v && <p className="text-xs text-stone-500">{v.name_my}</p>}
+                        {v && <p className="truncate text-xs text-stone-500">{v.name_my}</p>}
                       </div>
-                      <button onClick={() => setCart(cart.filter((l) => l.key !== line.key))} className="h-fit text-xs font-bold text-red-600">ဖယ်</button>
+                      <button onClick={() => setCart(cart.filter((l) => l.key !== line.key))} className="h-fit shrink-0 whitespace-nowrap text-xs font-bold text-red-600">ဖယ်</button>
                     </div>
-                    <div className="mt-1.5 flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1">
-                        <button onClick={() => stepLine(line, -1)} className="h-8 w-8 rounded-full border font-bold" aria-label="လျှော့ရန်">−</button>
+                    <div className="mt-1.5 flex min-w-0 flex-wrap items-center justify-between gap-2">
+                      <span className="flex min-w-0 items-center gap-1">
+                        <button onClick={() => stepLine(line, -1)} className="h-8 w-8 shrink-0 rounded-full border font-bold" aria-label="လျှော့ရန်">−</button>
                         <input type="number" value={line.quantity}
                           onChange={(e) => setLineQty(line, e.target.value)}
-                          className="w-16 rounded-lg border p-1.5 text-center text-sm" aria-label="အရေအတွက်" />
-                        <button onClick={() => stepLine(line, 1)} className="h-8 w-8 rounded-full border font-bold" aria-label="တိုးရန်">+</button>
+                          className="w-14 min-w-0 shrink rounded-lg border p-1.5 text-center text-sm sm:w-16" aria-label="အရေအတွက်" />
+                        <button onClick={() => stepLine(line, 1)} className="h-8 w-8 shrink-0 rounded-full border font-bold" aria-label="တိုးရန်">+</button>
                       </span>
-                      <p className="text-sm font-bold">{money(linePrice(line) * line.quantity)}</p>
+                      <p className="min-w-0 break-words text-right text-sm font-bold">{money(linePrice(line) * line.quantity)}</p>
                     </div>
                   </div>
                 );
@@ -914,23 +914,23 @@ export default function AdminPOSPage() {
             </div>
           )}
 
-          <div className="space-y-2 border-t pt-3">
-            <div className="flex gap-1.5">
+          <div className="min-w-0 space-y-2 border-t pt-3">
+            <div className="flex min-w-0 gap-1.5">
               <input value={lookup} onChange={(e) => setLookup(e.target.value)}
                 placeholder="ဝယ်သူကုဒ် / ဖုန်း ရှာရန်" className={`${inputCls} min-w-0 flex-1`} />
               <button onClick={() => void lookupCustomer()} className="shrink-0 rounded-lg border border-[#B99558] px-3 text-xs font-bold text-[#791E30]">ရှာရန်</button>
             </div>
-            {customerInfo && <p className="text-xs text-stone-600">{customerInfo}</p>}
-            <div className="grid grid-cols-2 gap-2">
-              <label className="space-y-1 text-xs"><span>ဝယ်သူအမည်</span>
+            {customerInfo && <p className="break-words text-xs text-stone-600">{customerInfo}</p>}
+            <div className="grid min-w-0 grid-cols-2 gap-2">
+              <label className="min-w-0 space-y-1 text-xs"><span>ဝယ်သူအမည်</span>
                 <input value={customerName} onChange={(e) => setCustomerName(e.target.value)} className={inputCls} /></label>
-              <label className="space-y-1 text-xs"><span>ဖုန်းနံပါတ်</span>
+              <label className="min-w-0 space-y-1 text-xs"><span>ဖုန်းနံပါတ်</span>
                 <input value={phone} onChange={(e) => setPhone(e.target.value)} className={inputCls} /></label>
             </div>
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid min-w-0 grid-cols-4 gap-1.5">
               {["cash", "bank_transfer", "split", "credit"].map((m) => (
                 <button key={m} onClick={() => setPaymentMethod(m)}
-                  className={`rounded-full py-2 text-xs font-bold ${paymentMethod === m ? "bg-[#791E30] text-white" : "border border-[#d9c9b3] text-[#791E30]"}`}>
+                  className={`min-w-0 truncate whitespace-nowrap rounded-full px-0.5 py-2 text-[11px] font-bold sm:text-xs ${paymentMethod === m ? "bg-[#791E30] text-white" : "border border-[#d9c9b3] text-[#791E30]"}`}>
                   {PAY_LABEL[m]}
                 </button>
               ))}
@@ -954,7 +954,7 @@ export default function AdminPOSPage() {
             )}
             {paymentMethod === "split" && (
               <div className="space-y-2">
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid min-w-0 grid-cols-2 gap-2">
                   <input type="number" value={splitCash} onChange={(e) => setSplitCash(e.target.value)} placeholder="ငွေသား" className={inputCls} />
                   <input type="number" value={splitTransfer} onChange={(e) => setSplitTransfer(e.target.value)} placeholder="ငွေလွှဲ" className={inputCls} />
                 </div>
@@ -971,9 +971,9 @@ export default function AdminPOSPage() {
                 <p className="text-sm font-bold text-red-700">အကြွေးကျန် {money(due)}</p>
               </div>
             )}
-            <div className="flex gap-1.5">
+            <div className="flex min-w-0 gap-1.5">
               <select value={discountType} onChange={(e) => setDiscountType(e.target.value as "amount" | "percent")}
-                className="rounded-lg border border-[#d9c9b3] p-2.5 text-sm" aria-label="လျှော့ဈေး အမျိုးအစား">
+                className="w-auto min-w-0 max-w-[55%] shrink rounded-lg border border-[#d9c9b3] p-2.5 text-sm" aria-label="လျှော့ဈေး အမျိုးအစား">
                 <option value="amount">လျှော့ဈေး ကျပ်</option>
                 <option value="percent">လျှော့ဈေး %</option>
               </select>
@@ -982,21 +982,21 @@ export default function AdminPOSPage() {
             </div>
           </div>
 
-          <div className="space-y-1 border-t pt-3 text-sm">
-            <div className="flex justify-between"><span>စုစုပေါင်း</span><span>{money(subtotal)}</span></div>
-            {discount > 0 && <div className="flex justify-between text-green-700"><span>လျှော့ဈေး</span><span>-{money(discount)}</span></div>}
-            <div className="flex justify-between text-base font-extrabold text-[#791E30]">
-              <span>ကျသင့်ငွေ</span><span>{money(grand)}</span>
+          <div className="min-w-0 space-y-1 border-t pt-3 text-sm">
+            <div className="flex min-w-0 justify-between gap-2"><span>စုစုပေါင်း</span><span>{money(subtotal)}</span></div>
+            {discount > 0 && <div className="flex min-w-0 justify-between gap-2 text-green-700"><span>လျှော့ဈေး</span><span>-{money(discount)}</span></div>}
+            <div className="flex min-w-0 justify-between gap-2 text-base font-extrabold text-[#791E30]">
+              <span className="min-w-0">ကျသင့်ငွေ</span><span className="shrink-0 text-right">{money(grand)}</span>
             </div>
           </div>
 
           <button onClick={() => void completeSale()} disabled={saving || cart.length === 0}
-            className="w-full rounded-xl bg-[#791E30] px-4 py-3.5 font-extrabold text-white disabled:opacity-40">
+            className="w-full max-w-full whitespace-normal rounded-xl bg-[#791E30] px-4 py-3.5 font-extrabold text-white disabled:opacity-40">
             {saving ? "သိမ်းဆည်းနေသည်..." : "အရောင်းအတည်ပြုမည်"}
           </button>
           <button onClick={() => { if (cart.length && !confirm("အရောင်းစာရင်းကို ရှင်းမှာ သေချာပါသလား။")) return; setCart([]); setMessage(""); }}
             disabled={saving || cart.length === 0}
-            className="w-full rounded-xl border border-stone-300 px-4 py-2 text-sm disabled:opacity-40">
+            className="w-full max-w-full whitespace-normal rounded-xl border border-stone-300 px-4 py-2 text-sm disabled:opacity-40">
             စာရင်းရှင်းမည်
           </button>
         </section>
@@ -1004,9 +1004,9 @@ export default function AdminPOSPage() {
 
       {cart.length > 0 && (
         <button onClick={() => cartRef.current?.scrollIntoView({ behavior: "smooth" })}
-          className="fixed inset-x-3 bottom-3 z-40 flex items-center justify-between rounded-full bg-[#541522] px-5 py-3.5 font-bold text-white shadow-xl lg:hidden">
-          <span>စာရင်း {num(cartCount)} ခု</span>
-          <span className="text-[#e2c17d]">{money(grand)} · ကြည့်ရန် ↑</span>
+          className="fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-40 flex max-w-[calc(100vw-24px)] items-center justify-between gap-2 overflow-hidden rounded-full bg-[#541522] px-4 py-3.5 font-bold text-white shadow-xl lg:hidden">
+          <span className="min-w-0 truncate">စာရင်း {num(cartCount)} ခု</span>
+          <span className="min-w-0 truncate text-right text-[#e2c17d]">{money(grand)} · ကြည့်ရန် ↑</span>
         </button>
       )}
     </main>

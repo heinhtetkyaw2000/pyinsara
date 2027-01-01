@@ -151,6 +151,8 @@ export default function AdminProductsPage() {
   const [manualText, setManualText] = useState("");
   const [proposals, setProposals] = useState<RestockProposal[]>([]);
   const [restocking, setRestocking] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showVariants, setShowVariants] = useState(false);
   const restockPanelRef = useRef<HTMLElement | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
@@ -270,12 +272,12 @@ export default function AdminProductsPage() {
           Number(form.custom_max_qty) < Number(form.custom_min_qty) ||
           Number(form.custom_step_qty) <= 0))
     ) {
-      setMessage("ဈေးနှုန်း၊ Stock နှင့် စိတ်ကြိုက်ပမာဏ တန်ဖိုးများ စစ်ဆေးပါ။");
+      setMessage("ဈေးနှုန်း၊ လက်ကျန်နှင့် စိတ်ကြိုက်ပမာဏ တန်ဖိုးများ စစ်ဆေးပါ။");
       return;
     }
 
     if (!form.base_unit_label.trim()) {
-      setMessage("Stock အခြေခံယူနစ် ဖြည့်ပါ။");
+      setMessage("အခြေခံယူနစ် ဖြည့်ပါ။");
       return;
     }
 
@@ -343,7 +345,7 @@ export default function AdminProductsPage() {
       setMessage(
         editing
           ? "ကုန်ပစ္စည်း ပြင်ဆင်ပြီးပါပြီ။"
-          : "ကုန်ပစ္စည်းအသစ် ထည့်ပြီးပါပြီ။ Variant များ ဆက်ထည့်နိုင်ပါပြီ။"
+          : "ကုန်ပစ္စည်းအသစ် ထည့်ပြီးပါပြီ။ အမျိုးအစားများ ဆက်ထည့်နိုင်ပါပြီ။"
       );
       resetForm();
       await loadProducts();
@@ -354,6 +356,7 @@ export default function AdminProductsPage() {
 
   function editVariant(v: ProductVariant) {
     setSelectedProduct(v.product_id);
+    setShowVariants(true);
     setEditingVariant(v.id);
     setVariantForm({
       name_my: v.name_my || "",
@@ -388,7 +391,7 @@ export default function AdminProductsPage() {
       !Number.isFinite(cost) ||
       cost < 0
     ) {
-      setMessage("Variant အမည်၊ ပမာဏနှင့် ဈေးနှုန်းများ မှန်ကန်စွာ ဖြည့်ပါ။");
+      setMessage("အမျိုးအစား အမည်၊ ပမာဏနှင့် ဈေးနှုန်းများ မှန်ကန်စွာ ဖြည့်ပါ။");
       return;
     }
 
@@ -418,8 +421,8 @@ export default function AdminProductsPage() {
     } else {
       setMessage(
         editingVariant
-          ? "Variant ပြင်ဆင်ပြီးပါပြီ။"
-          : "Variant အသစ် ထည့်ပြီးပါပြီ။"
+          ? "အမျိုးအစား ပြင်ဆင်ပြီးပါပြီ။"
+          : "အမျိုးအစား အသစ် ထည့်ပြီးပါပြီ။"
       );
       resetVariantForm();
       await loadProducts();
@@ -442,7 +445,7 @@ export default function AdminProductsPage() {
           item.id === v.id ? { ...item, is_active: !v.is_active } : item
         )
       );
-      setMessage(v.is_active ? "Variant ပိတ်ပြီးပါပြီ။" : "Variant ဖွင့်ပြီးပါပြီ။");
+      setMessage(v.is_active ? "အမျိုးအစား ပိတ်ပြီးပါပြီ။" : "အမျိုးအစား ဖွင့်ပြီးပါပြီ။");
     }
   }
 
@@ -706,88 +709,49 @@ export default function AdminProductsPage() {
     (v) => v.product_id === selectedProduct
   );
 
+  const inputCls = "h-10 w-full min-w-0 rounded-lg border px-2.5 text-sm";
+  const labelCls = "space-y-1 text-xs font-semibold text-gray-600";
+  const btnCls = "rounded-lg px-3 py-1.5 text-xs font-semibold";
+
   return (
-    <main className="mx-auto max-w-6xl space-y-6 p-4 text-[#302326]">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-[#791E30]">
-            ကုန်ပစ္စည်း စီမံခန့်ခွဲမှု
-          </h1>
-          <p className="mt-1 text-sm text-gray-500">
-            အလေးချိန်နှင့် အရေအတွက် Stock နှစ်မျိုးလုံး စီမံနိုင်သည်။
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={startVoiceRestock}
-            className={`rounded-full px-4 py-2 text-sm font-bold text-white shadow-sm ${listening ? "animate-pulse bg-red-600" : "bg-[#791E30]"}`}
-          >
+    <main className="mx-auto w-full max-w-4xl space-y-3 overflow-x-clip p-3 text-[#302326]">
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="truncate text-lg font-bold text-[#791E30]">ကုန်ပစ္စည်းများ</h1>
+        <div className="flex shrink-0 gap-1.5">
+          <button type="button" onClick={startVoiceRestock}
+            className={`rounded-full px-3 py-1.5 text-xs font-bold text-white ${listening ? "animate-pulse bg-red-600" : "bg-[#791E30]"}`}>
             🎙️ အသံနဲ့ ပြန်ဖြည့်ရန်
           </button>
-          <a href="/admin" className="rounded-lg border border-[#B99558] px-4 py-2 text-sm">
-            Admin Dashboard
-          </a>
+          <a href="/admin" className="rounded-full border border-[#B99558] px-3 py-1.5 text-xs">စီမံခန့်ခွဲမှု</a>
         </div>
       </div>
 
       {message && (
-        <div className="rounded-lg border border-[#B99558] bg-[#F7F1E8] p-3 text-sm">
-          {message}
-        </div>
+        <div className="rounded-lg border border-[#B99558] bg-[#F7F1E8] px-3 py-2 text-xs">{message}</div>
       )}
 
       {restockOpen && (
-        <section
-          ref={restockPanelRef}
-          className="space-y-3 rounded-xl border border-[#B99558] bg-[#541522] p-4 text-white shadow-sm"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-bold text-[#E2C17D]">🎙️ အသံနဲ့ ပစ္စည်းပြန်ဖြည့်ရန်</h2>
-            <button
-              type="button"
-              onClick={() => { recognitionRef.current?.stop(); setListening(false); setRestockOpen(false); }}
-              className="rounded-full border border-white/40 px-3 py-1 text-xs"
-            >
-              ပိတ်ရန်
-            </button>
+        <section ref={restockPanelRef} className="space-y-2 rounded-xl border border-[#B99558] bg-[#541522] p-3 text-white">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-[#E2C17D]">🎙️ အသံနဲ့ ပြန်ဖြည့်ရန်</h2>
+            <button type="button" onClick={() => { recognitionRef.current?.stop(); setListening(false); setRestockOpen(false); }}
+              className="rounded-full border border-white/40 px-2.5 py-1 text-xs">ပိတ်ရန်</button>
           </div>
-          <p className="text-xs text-white/80">
-            ဥပမာ - “ဆန် ၂ ပြည်၊ ဆီ ၁ ပိဿာ” လို့ ပြောပါ။ အတည်ပြုပြီးမှသာ Stock ပြောင်းမည်။
-          </p>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={startVoiceRestock}
-              className={`rounded-full px-4 py-2 text-sm font-bold ${listening ? "animate-pulse bg-red-600 text-white" : "bg-[#E2C17D] text-[#541522]"}`}
-            >
+            <button type="button" onClick={startVoiceRestock}
+              className={`rounded-full px-3 py-1.5 text-xs font-bold ${listening ? "animate-pulse bg-red-600 text-white" : "bg-[#E2C17D] text-[#541522]"}`}>
               {listening ? "⏹ ရပ်ရန်" : "🎙️ ပြောရန်"}
             </button>
-            {voiceText && <p className="min-w-0 flex-1 text-sm">🎙️ {voiceText}</p>}
+            {voiceText && <p className="min-w-0 flex-1 text-xs">🎙️ {voiceText}</p>}
           </div>
           <div className="flex gap-2">
-            <input
-              value={manualText}
-              onChange={(e) => setManualText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  addProposals(parseRestockText(manualText));
-                  setManualText("");
-                }
-              }}
-              placeholder="သို့မဟုတ် စာရိုက်ပါ - ဆန် ၂ ပြည်"
-              className="min-w-0 flex-1 rounded-full border border-white/30 bg-white px-4 py-2 text-sm text-[#302326]"
-            />
-            <button
-              type="button"
-              onClick={() => { addProposals(parseRestockText(manualText)); setManualText(""); }}
-              className="shrink-0 rounded-full bg-[#E2C17D] px-4 py-2 text-sm font-bold text-[#541522]"
-            >
-              ထည့်ရန်
-            </button>
+            <input value={manualText} onChange={(e) => setManualText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addProposals(parseRestockText(manualText)); setManualText(""); } }}
+              placeholder="စာရိုက်ပါ - ဆန် ၂ ပြည်"
+              className="h-10 min-w-0 flex-1 rounded-full border border-white/30 bg-white px-3 text-sm text-[#302326]" />
+            <button type="button" onClick={() => { addProposals(parseRestockText(manualText)); setManualText(""); }}
+              className="shrink-0 rounded-full bg-[#E2C17D] px-3 text-xs font-bold text-[#541522]">ထည့်ရန်</button>
           </div>
-
           {proposals.map((proposal) => {
             const product = products.find((p) => p.id === proposal.productId);
             if (!product) return null;
@@ -796,545 +760,270 @@ export default function AdminProductsPage() {
             const baseUnit = product.base_unit_label || product.unit_label;
             const baseQty = proposalBaseQty(proposal);
             const validQty = Number.isFinite(baseQty) && baseQty >= 0;
-            const newStock = validQty
-              ? proposal.mode === "add" ? Number(product.stock_qty || 0) + baseQty : baseQty
-              : NaN;
+            const newStock = validQty ? proposal.mode === "add" ? Number(product.stock_qty || 0) + baseQty : baseQty : NaN;
             const update = (patch: Partial<RestockProposal>) =>
               setProposals((old) => old.map((f) => f.key === proposal.key ? { ...f, ...patch } : f));
             return (
-              <article key={proposal.key} className="space-y-2 rounded-xl bg-white p-3 text-[#302326]">
+              <article key={proposal.key} className="space-y-1.5 rounded-xl bg-white p-2.5 text-[#302326]">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <h3 className="truncate font-bold text-[#791E30]">{product.name_my}</h3>
-                    <p className="text-xs text-gray-600">
-                      လက်ကျန် {quantity(product.stock_qty)} {baseUnit}
-                      {proposal.unitNote ? ` · ပြောသောယူနစ် - ${proposal.unitNote}` : ""}
-                    </p>
+                    <h3 className="truncate text-sm font-bold text-[#791E30]">{product.name_my}</h3>
+                    <p className="text-[11px] text-gray-600">လက်ကျန် {quantity(product.stock_qty)} {baseUnit}{proposal.unitNote ? ` · ${proposal.unitNote}` : ""}</p>
                   </div>
-                  <button
-                    type="button"
-                    aria-label="ဖယ်ရန်"
-                    onClick={() => setProposals((old) => old.filter((f) => f.key !== proposal.key))}
-                    className="shrink-0 rounded-full border px-2 py-0.5 text-xs"
-                  >
-                    ✕
-                  </button>
+                  <button type="button" aria-label="ဖယ်ရန်" onClick={() => setProposals((old) => old.filter((f) => f.key !== proposal.key))}
+                    className="shrink-0 rounded-full border px-2 py-0.5 text-xs">✕</button>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    inputMode="decimal"
-                    value={proposal.qty}
-                    onChange={(e) => update({ qty: e.target.value })}
-                    placeholder="ပမာဏ"
-                    className="w-24 rounded-lg border p-2 text-sm"
-                  />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input type="number" min="0" step="any" inputMode="decimal" value={proposal.qty}
+                    onChange={(e) => update({ qty: e.target.value })} placeholder="ပမာဏ"
+                    className="h-9 w-20 rounded-lg border px-2 text-sm" />
                   {productVariants.length > 0 ? (
-                    <select
-                      value={proposal.variantId}
-                      onChange={(e) => update({ variantId: e.target.value })}
-                      className="min-w-0 flex-1 rounded-lg border p-2 text-sm"
-                      aria-label="Variant ရွေးရန်"
-                    >
-                      <option value="">{baseUnit} (အခြေခံယူနစ်)</option>
+                    <select value={proposal.variantId} onChange={(e) => update({ variantId: e.target.value })}
+                      className="h-9 min-w-0 flex-1 rounded-lg border px-2 text-xs" aria-label="အမျိုးအစား ရွေးရန်">
+                      <option value="">{baseUnit} (အခြေခံ)</option>
                       {productVariants.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.name_my} ({v.unit_label} = {quantity(v.conversion_qty)} {baseUnit})
-                        </option>
+                        <option key={v.id} value={v.id}>{v.name_my} ({v.unit_label} = {quantity(v.conversion_qty)} {baseUnit})</option>
                       ))}
                     </select>
-                  ) : (
-                    <span className="text-sm text-gray-600">{baseUnit}</span>
-                  )}
-                  <div className="flex overflow-hidden rounded-full border text-xs font-bold">
-                    <button
-                      type="button"
-                      onClick={() => update({ mode: "add" })}
-                      className={`px-3 py-2 ${proposal.mode === "add" ? "bg-[#791E30] text-white" : "bg-white"}`}
-                    >
-                      ထပ်ဖြည့်
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => update({ mode: "set" })}
-                      className={`px-3 py-2 ${proposal.mode === "set" ? "bg-[#791E30] text-white" : "bg-white"}`}
-                    >
-                      စုစုပေါင်းထား
-                    </button>
+                  ) : <span className="text-xs text-gray-600">{baseUnit}</span>}
+                  <div className="flex overflow-hidden rounded-full border text-[11px] font-bold">
+                    <button type="button" onClick={() => update({ mode: "add" })}
+                      className={`px-2.5 py-1.5 ${proposal.mode === "add" ? "bg-[#791E30] text-white" : "bg-white"}`}>ထပ်ဖြည့်</button>
+                    <button type="button" onClick={() => update({ mode: "set" })}
+                      className={`px-2.5 py-1.5 ${proposal.mode === "set" ? "bg-[#791E30] text-white" : "bg-white"}`}>စုစုပေါင်းထား</button>
                   </div>
                 </div>
-                <p className="text-sm font-semibold">
-                  {validQty ? (
-                    <>
-                      {proposal.mode === "add"
-                        ? `+${quantity(baseQty)} ${baseUnit} ဖြည့်မည်`
-                        : `စုစုပေါင်း ${quantity(baseQty)} ${baseUnit} ထားမည်`}
-                      {variant && Number(proposal.qty) > 0
-                        ? ` (${quantity(Number(proposal.qty))} ${variant.unit_label} × ${quantity(variant.conversion_qty)})`
-                        : ""}
-                      {" → လက်ကျန်အသစ် "}
-                      <span className="text-[#791E30]">{quantity(newStock)} {baseUnit}</span>
-                    </>
-                  ) : "ပမာဏ ဖြည့်ပါ"}
+                <p className="text-xs font-semibold">
+                  {validQty ? <>{proposal.mode === "add" ? `+${quantity(baseQty)} ${baseUnit}` : `စုစုပေါင်း ${quantity(baseQty)} ${baseUnit}`}
+                    {variant && Number(proposal.qty) > 0 ? ` (${quantity(Number(proposal.qty))} ${variant.unit_label} × ${quantity(variant.conversion_qty)})` : ""}
+                    {" → လက်ကျန် "}<span className="text-[#791E30]">{quantity(newStock)} {baseUnit}</span></> : "ပမာဏ ဖြည့်ပါ"}
                 </p>
               </article>
             );
           })}
-
           {proposals.length > 0 && (
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={restocking}
-                onClick={() => void confirmRestock()}
-                className="rounded-full bg-[#E2C17D] px-5 py-2.5 text-sm font-bold text-[#541522] disabled:opacity-50"
-              >
+              <button type="button" disabled={restocking} onClick={() => void confirmRestock()}
+                className="rounded-full bg-[#E2C17D] px-4 py-2 text-xs font-bold text-[#541522] disabled:opacity-50">
                 {restocking ? "ပြန်ဖြည့်နေသည်..." : `✅ အတည်ပြု ပြန်ဖြည့်မည် (${proposals.length} မျိုး)`}
               </button>
-              <button
-                type="button"
-                onClick={() => setProposals([])}
-                className="rounded-full border border-white/40 px-4 py-2.5 text-sm"
-              >
-                အားလုံး ရှင်းရန်
-              </button>
+              <button type="button" onClick={() => setProposals([])} className="rounded-full border border-white/40 px-3 py-2 text-xs">ရှင်းရန်</button>
             </div>
           )}
         </section>
       )}
 
-      <section className="rounded-xl border bg-white p-4 shadow-sm">
-        <h2 className="mb-4 text-lg font-bold text-[#791E30]">
-          {editing ? "ကုန်ပစ္စည်း ပြင်ဆင်ရန်" : "ကုန်ပစ္စည်းအသစ် ထည့်ရန်"}
-        </h2>
-
-        <form onSubmit={saveProduct} className="grid gap-4 sm:grid-cols-2">
-          <label className="space-y-1 text-sm">
-            <span>ကုန်ပစ္စည်းအမည် *</span>
-            <input required value={form.name_my}
-              onChange={(e) => setForm({ ...form, name_my: e.target.value })}
-              className="w-full rounded-lg border p-3" />
-          </label>
-
-          <label className="space-y-1 text-sm">
-            <span>SKU / ကုဒ်</span>
-            <input value={form.sku}
-              onChange={(e) => setForm({ ...form, sku: e.target.value })}
-              className="w-full rounded-lg border p-3" />
-          </label>
-
-          <label className="space-y-1 text-sm sm:col-span-2">
-            <span>ဖော်ပြချက်</span>
-            <textarea value={form.description_my}
-              onChange={(e) => setForm({ ...form, description_my: e.target.value })}
-              className="w-full rounded-lg border p-3" rows={2} />
-          </label>
-
-          <label className="space-y-1 text-sm">
-            <span>Stock အခြေခံယူနစ် *</span>
-            <input required value={form.base_unit_label}
-              onChange={(e) => setForm({ ...form, base_unit_label: e.target.value })}
-              className="w-full rounded-lg border p-3"
-              placeholder="ပိဿာ / ကျပ်သား / ဘူး / ပုလင်း / ထုပ် / ခု" />
-          </label>
-
-          <label className="space-y-1 text-sm">
-            <span>ပြသမည့် ယူနစ်</span>
-            <input value={form.unit_label}
-              onChange={(e) => setForm({ ...form, unit_label: e.target.value })}
-              className="w-full rounded-lg border p-3" />
-          </label>
-
-          <label className="space-y-1 text-sm">
-            <span>အခြေခံရောင်းဈေး (ကျပ်)</span>
-            <input type="number" min="0" step="any" value={form.price_mmk}
-              onChange={(e) => setForm({ ...form, price_mmk: e.target.value })}
-              className="w-full rounded-lg border p-3" />
-          </label>
-
-          <label className="space-y-1 text-sm">
-            <span>အခြေခံအရင်းဈေး (ကျပ်)</span>
-            <input type="number" min="0" step="any" value={form.cost_price_mmk}
-              onChange={(e) => setForm({ ...form, cost_price_mmk: e.target.value })}
-              className="w-full rounded-lg border p-3" />
-          </label>
-
-          <label className="space-y-1 text-sm">
-            <span>လက်ကျန် Stock ({form.base_unit_label || "ယူနစ်"})</span>
-            <input type="number" min="0" step="any" value={form.stock_qty}
-              onChange={(e) => setForm({ ...form, stock_qty: e.target.value })}
-              className="w-full rounded-lg border p-3" />
-          </label>
-
-          <div className="space-y-3 rounded-lg border border-[#B99558] p-3 sm:col-span-2">
-            <label className="block space-y-2 text-sm">
-              <span className="font-semibold">ကုန်ပစ္စည်းပုံ ရွေးချယ်ရန်</span>
-              <input
-                type="file"
-                accept="image/*"
-                onChange={(e) => handleImageChange(e.target.files?.[0] || null)}
-                className="block w-full rounded-lg border bg-white p-3"
-              />
-              <span className="text-xs text-gray-500">
-                ဖုန်း Gallery ထဲမှ ပုံရွေးနိုင်သည်။ အများဆုံး 5MB။
-              </span>
-            </label>
-
-            {imagePreview && (
-              <div className="space-y-2">
-                <p className="text-sm font-semibold text-[#791E30]">
-                  ပုံအကြိုကြည့်ရန်
-                </p>
-                <img
-                  src={imagePreview}
-                  alt="ကုန်ပစ္စည်းပုံ အကြိုကြည့်ရန်"
-                  className="h-40 w-40 rounded-xl border object-cover"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setImageFile(null);
-                    setImagePreview("");
-                    setForm({ ...form, image_url: "" });
-                  }}
-                  className="rounded-lg border px-3 py-2 text-xs"
-                >
-                  ပုံဖယ်ရှားရန်
-                </button>
-              </div>
-            )}
-
-            <label className="block space-y-1 text-sm">
-              <span>သို့မဟုတ် ပုံ URL ထည့်ရန်</span>
-              <input
-                value={form.image_url}
-                onChange={(e) => {
-                  setForm({ ...form, image_url: e.target.value });
-                  if (!imageFile) setImagePreview(e.target.value);
-                }}
-                className="w-full rounded-lg border p-3"
-                placeholder="https://..."
-              />
-            </label>
-          </div>
-
-          <div className="rounded-lg bg-[#F7F1E8] p-3 sm:col-span-2">
-            <label className="flex items-center gap-2 text-sm font-semibold">
-              <input type="checkbox" checked={form.allow_custom_quantity}
-                onChange={(e) => setForm({
-                  ...form, allow_custom_quantity: e.target.checked,
-                })} />
-              စိတ်ကြိုက် အလေးချိန် / ပမာဏ ဝယ်ယူခွင့်ပြုမည်
-            </label>
-
-            {form.allow_custom_quantity && (
-              <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                <label className="space-y-1 text-sm">
-                  <span>အနည်းဆုံး</span>
-                  <input type="number" min="0.001" step="any"
-                    value={form.custom_min_qty}
-                    onChange={(e) => setForm({ ...form, custom_min_qty: e.target.value })}
-                    className="w-full rounded-lg border p-2" />
-                </label>
-                <label className="space-y-1 text-sm">
-                  <span>အများဆုံး</span>
-                  <input type="number" min="0.001" step="any"
-                    value={form.custom_max_qty}
-                    onChange={(e) => setForm({ ...form, custom_max_qty: e.target.value })}
-                    className="w-full rounded-lg border p-2" />
-                </label>
-                <label className="space-y-1 text-sm">
-                  <span>တိုးမည့် အဆင့်</span>
-                  <input type="number" min="0.001" step="any"
-                    value={form.custom_step_qty}
-                    onChange={(e) => setForm({ ...form, custom_step_qty: e.target.value })}
-                    className="w-full rounded-lg border p-2" />
-                </label>
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-wrap gap-2 sm:col-span-2">
-            <button type="submit" disabled={saving}
-              className="rounded-lg bg-[#791E30] px-5 py-3 font-semibold text-white disabled:opacity-50">
-              {saving ? "သိမ်းဆည်းနေသည်..." : editing ? "ပြင်ဆင်သိမ်းမည်" : "ကုန်ပစ္စည်းထည့်မည်"}
-            </button>
-            {editing && (
-              <button type="button" onClick={resetForm}
-                className="rounded-lg border px-5 py-3">မလုပ်တော့ပါ</button>
-            )}
-          </div>
-        </form>
-      </section>
-
-      {selected && (
-        <section className="space-y-4 rounded-xl border border-[#B99558] bg-white p-4 shadow-sm">
-          <div>
-            <h2 className="text-lg font-bold text-[#791E30]">
-              {selected.name_my} — Variant စီမံရန်
-            </h2>
-            <p className="mt-1 text-sm text-gray-600">
-              Stock အခြေခံယူနစ်မှာ {selected.base_unit_label || selected.unit_label} ဖြစ်သည်။
-              Variant တစ်ခုရောင်းတိုင်း အဲဒီယူနစ်အလိုက် Stock လျှော့မည်။
-            </p>
-          </div>
-
-          <form onSubmit={saveVariant} className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1 text-sm">
-              <span>Variant အမည် *</span>
-              <input required value={variantForm.name_my}
-                onChange={(e) => setVariantForm({ ...variantForm, name_my: e.target.value })}
-                className="w-full rounded-lg border p-3" placeholder="ဥပမာ - ၅ ကျပ်သား / ၁ ဘူး" />
-            </label>
-
-            <label className="space-y-1 text-sm">
-              <span>ရောင်းမည့် ယူနစ် *</span>
-              <input required value={variantForm.unit_label}
-                onChange={(e) => setVariantForm({ ...variantForm, unit_label: e.target.value })}
-                className="w-full rounded-lg border p-3" placeholder="ကျပ်သား / ဘူး / ပုလင်း" />
-            </label>
-
-            <label className="space-y-1 text-sm">
-              <span>တစ်ခုရောင်းလျှင် Stock လျှော့မည့် ပမာဏ ({selected.base_unit_label || selected.unit_label})</span>
-              <input required type="number" min="0.000001" step="any"
-                value={variantForm.conversion_qty}
-                onChange={(e) => setVariantForm({ ...variantForm, conversion_qty: e.target.value })}
-                className="w-full rounded-lg border p-3" placeholder="ဥပမာ - 0.3125" />
-            </label>
-
-            <div className="rounded-lg bg-[#F7F1E8] p-3 text-xs text-gray-700">
-              ဥပမာ - Stock အခြေခံယူနစ် ပိဿာဖြစ်ပြီး ၅ ကျပ်သား Variant ဆိုလျှင်
-              0.3125 ပိဿာ ထည့်ပါ။ ဘူး၊ ပုလင်း၊ ထုပ်တို့အတွက်လည်း
-              တစ်ခုလျှင် လျှော့မည့် အခြေခံယူနစ်ပမာဏကို ထည့်ပါ။
-            </div>
-
-            <label className="space-y-1 text-sm">
-              <span>Variant ရောင်းဈေး (ကျပ်)</span>
-              <input type="number" min="0" step="any" value={variantForm.price_mmk}
-                onChange={(e) => setVariantForm({ ...variantForm, price_mmk: e.target.value })}
-                className="w-full rounded-lg border p-3" />
-            </label>
-
-            <label className="space-y-1 text-sm">
-              <span>Variant အရင်းဈေး (ကျပ်)</span>
-              <input type="number" min="0" step="any" value={variantForm.cost_price_mmk}
-                onChange={(e) => setVariantForm({ ...variantForm, cost_price_mmk: e.target.value })}
-                className="w-full rounded-lg border p-3" />
-            </label>
-
-            <div className="flex flex-wrap gap-5 text-sm sm:col-span-2">
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={variantForm.is_custom}
-                  onChange={(e) => setVariantForm({ ...variantForm, is_custom: e.target.checked })} />
-                စိတ်ကြိုက်ပမာဏ Variant
-              </label>
-              <label className="flex items-center gap-2">
-                <input type="checkbox" checked={variantForm.is_active}
-                  onChange={(e) => setVariantForm({ ...variantForm, is_active: e.target.checked })} />
-                ရောင်းချမည်
-              </label>
-            </div>
-
-            <div className="flex flex-wrap gap-2 sm:col-span-2">
-              <button type="submit" disabled={savingVariant}
-                className="rounded-lg bg-[#791E30] px-5 py-3 font-semibold text-white disabled:opacity-50">
-                {savingVariant ? "သိမ်းဆည်းနေသည်..." : editingVariant ? "Variant ပြင်ဆင်သိမ်းမည်" : "Variant ထည့်မည်"}
-              </button>
-              {editingVariant && (
-                <button type="button" onClick={resetVariantForm}
-                  className="rounded-lg border px-5 py-3">မလုပ်တော့ပါ</button>
-              )}
-            </div>
-          </form>
-        </section>
-      )}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-bold text-[#791E30]">
-            ကုန်ပစ္စည်းစာရင်း ({products.length})
+      {/* တစ်ခုတည်းသော form box — အသစ်ထည့် / ပြင်ဆင် */}
+      <section className="rounded-xl border bg-white p-3 shadow-sm">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h2 className="truncate text-sm font-bold text-[#791E30]">
+            {editing ? `ပြင်ဆင်ရန် — ${form.name_my || ""}` : "ကုန်ပစ္စည်းအသစ် ထည့်ရန်"}
           </h2>
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="ကုန်ပစ္စည်း ရှာရန်..."
-            className="w-full rounded-lg border bg-white p-3 sm:w-72"
-          />
+          {editing && (
+            <button type="button" onClick={resetForm} className={`${btnCls} border`}>မလုပ်တော့ပါ</button>
+          )}
         </div>
 
-        {loading ? (
-          <OwlLoader className="!min-h-[150px]" />
-        ) : filtered.length === 0 ? (
-          <p className="rounded-lg bg-white p-6 text-center text-gray-500">
-            ကုန်ပစ္စည်း မတွေ့ပါ။
-          </p>
-        ) : (
-          <div className="grid gap-3">
-            {filtered.map((p) => {
-              const count = variants.filter(
-                (v) => v.product_id === p.id
-              ).length;
+        <form onSubmit={saveProduct} className="grid grid-cols-2 gap-2">
+          <label className={`${labelCls} col-span-2`}><span>အမည် *</span>
+            <input required value={form.name_my} onChange={(e) => setForm({ ...form, name_my: e.target.value })} className={inputCls} />
+          </label>
+          <label className={labelCls}><span>SKU / ကုဒ်</span>
+            <input value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} className={inputCls} />
+          </label>
+          <label className={labelCls}><span>Barcode</span>
+            <input value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} className={inputCls} />
+          </label>
+          <label className={labelCls}><span>ရောင်းဈေး (ကျပ်)</span>
+            <input type="number" min="0" step="any" value={form.price_mmk} onChange={(e) => setForm({ ...form, price_mmk: e.target.value })} className={inputCls} />
+          </label>
+          <label className={labelCls}><span>အရင်းဈေး (ကျပ်)</span>
+            <input type="number" min="0" step="any" value={form.cost_price_mmk} onChange={(e) => setForm({ ...form, cost_price_mmk: e.target.value })} className={inputCls} />
+          </label>
+          <label className={labelCls}><span>လက်ကျန် ({form.base_unit_label || "ယူနစ်"})</span>
+            <input type="number" min="0" step="any" value={form.stock_qty} onChange={(e) => setForm({ ...form, stock_qty: e.target.value })} className={inputCls} />
+          </label>
+          <label className={labelCls}><span>အခြေခံယူနစ် *</span>
+            <input required value={form.base_unit_label} onChange={(e) => setForm({ ...form, base_unit_label: e.target.value })}
+              className={inputCls} placeholder="ပိဿာ / ဘူး / ထုပ် / ခု" />
+          </label>
+          <label className={labelCls}><span>ပြသမည့် ယူနစ်</span>
+            <input value={form.unit_label} onChange={(e) => setForm({ ...form, unit_label: e.target.value })} className={inputCls} />
+          </label>
+          <label className={labelCls}><span>ဖော်ပြချက်</span>
+            <input value={form.description_my} onChange={(e) => setForm({ ...form, description_my: e.target.value })} className={inputCls} />
+          </label>
 
-              return (
-                <article
-                  key={p.id}
-                  className="rounded-xl border bg-white p-4 shadow-sm"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h3 className="font-bold text-[#791E30]">
-                        {p.name_my}
-                      </h3>
-                      {p.sku && (
-                        <p className="text-xs text-gray-500">
-                          SKU: {p.sku}
-                        </p>
-                      )}
-                      <p className="mt-2 text-sm">
-                        ရောင်းဈေး - {money(p.price_mmk)}
-                      </p>
-                      <p className="text-sm">
-                        အရင်းဈေး - {money(p.cost_price_mmk)}
-                      </p>
-                      <p className="mt-1 text-sm font-semibold">
-                        လက်ကျန် Stock - {quantity(p.stock_qty)}{" "}
-                        {p.base_unit_label || p.unit_label}
-                        {Number(p.stock_qty) <= LOW_STOCK && (
-                          <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-700">
-                            ⚠️ နည်းနေပြီ
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-xs text-gray-500">
-                        Variant {count} မျိုး
-                      </p>
-                    </div>
+          <div className="col-span-2 flex items-center gap-2">
+            {imagePreview ? (
+              <img src={imagePreview} alt="ပုံ" className="h-12 w-12 shrink-0 rounded-lg border object-cover" />
+            ) : (
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border bg-[#F7F1E8] text-lg">🖼️</div>
+            )}
+            <input type="file" accept="image/*" aria-label="ပုံရွေးရန်"
+              onChange={(e) => handleImageChange(e.target.files?.[0] || null)}
+              className="h-10 min-w-0 flex-1 rounded-lg border px-2 py-2 text-xs" />
+            {imagePreview && (
+              <button type="button" onClick={() => { setImageFile(null); setImagePreview(""); setForm({ ...form, image_url: "" }); }}
+                className={`${btnCls} shrink-0 border`}>ပုံဖယ်</button>
+            )}
+          </div>
+          <label className={`${labelCls} col-span-2`}><span>ပုံ URL (ရှိလျှင်)</span>
+            <input value={form.image_url}
+              onChange={(e) => { setForm({ ...form, image_url: e.target.value }); if (!imageFile) setImagePreview(e.target.value); }}
+              className={inputCls} placeholder="https://..." />
+          </label>
 
-                    <span
-                      className={`rounded-full px-3 py-1 text-xs ${
-                        p.is_active
-                          ? "bg-green-100 text-green-700"
-                          : "bg-gray-100 text-gray-600"
-                      }`}
-                    >
-                      {p.is_active ? "ရောင်းချနေသည်" : "ပိတ်ထားသည်"}
-                    </span>
+          <div className="col-span-2 rounded-lg bg-[#F7F1E8]">
+            <button type="button" onClick={() => setShowAdvanced(!showAdvanced)}
+              className="flex w-full items-center justify-between px-3 py-2 text-xs font-bold text-[#791E30]">
+              <span>စိတ်ကြိုက်ပမာဏ ဆက်တင်</span><span>{showAdvanced ? "▲" : "▼"}</span>
+            </button>
+            {showAdvanced && (
+              <div className="space-y-2 px-3 pb-3">
+                <label className="flex items-center gap-2 text-xs font-semibold">
+                  <input type="checkbox" checked={form.allow_custom_quantity}
+                    onChange={(e) => setForm({ ...form, allow_custom_quantity: e.target.checked })} />
+                  စိတ်ကြိုက် ပမာဏ ဝယ်ခွင့်ပြုမည်
+                </label>
+                {form.allow_custom_quantity && (
+                  <div className="grid grid-cols-3 gap-2">
+                    <label className={labelCls}><span>အနည်းဆုံး</span>
+                      <input type="number" min="0.001" step="any" value={form.custom_min_qty}
+                        onChange={(e) => setForm({ ...form, custom_min_qty: e.target.value })} className={inputCls} /></label>
+                    <label className={labelCls}><span>အများဆုံး</span>
+                      <input type="number" min="0.001" step="any" value={form.custom_max_qty}
+                        onChange={(e) => setForm({ ...form, custom_max_qty: e.target.value })} className={inputCls} /></label>
+                    <label className={labelCls}><span>အဆင့်</span>
+                      <input type="number" min="0.001" step="any" value={form.custom_step_qty}
+                        onChange={(e) => setForm({ ...form, custom_step_qty: e.target.value })} className={inputCls} /></label>
                   </div>
+                )}
+              </div>
+            )}
+          </div>
 
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {Number(p.stock_qty) <= LOW_STOCK && (
-                      <button
-                        type="button"
-                        onClick={() => openRestock(p)}
-                        className="rounded-lg bg-[#E2C17D] px-3 py-2 text-sm font-bold text-[#541522]"
-                      >
-                        🎙️ ပြန်ဖြည့်ရန်
-                      </button>
+          <button type="submit" disabled={saving}
+            className="col-span-2 h-10 rounded-lg bg-[#791E30] text-sm font-bold text-white disabled:opacity-50">
+            {saving ? "သိမ်းနေသည်..." : editing ? "ပြင်ဆင်သိမ်းမည်" : "ထည့်မည်"}
+          </button>
+        </form>
+
+        {/* အမျိုးအစားများ — တူညီသော box အတွင်း */}
+        {selected && (
+          <div className="mt-3 rounded-lg border border-[#B99558]">
+            <button type="button" onClick={() => setShowVariants(!showVariants)}
+              className="flex w-full items-center justify-between px-3 py-2 text-xs font-bold text-[#791E30]">
+              <span className="truncate">{selected.name_my} — အမျိုးအစားများ ({selectedVariants.length})</span>
+              <span>{showVariants ? "▲" : "▼"}</span>
+            </button>
+            {showVariants && (
+              <div className="space-y-2 px-3 pb-3">
+                <form onSubmit={saveVariant} className="grid grid-cols-2 gap-2">
+                  <label className={labelCls}><span>အမျိုးအစား အမည် *</span>
+                    <input required value={variantForm.name_my} onChange={(e) => setVariantForm({ ...variantForm, name_my: e.target.value })}
+                      className={inputCls} placeholder="၅ ကျပ်သား / ၁ ဘူး" /></label>
+                  <label className={labelCls}><span>ရောင်းယူနစ် *</span>
+                    <input required value={variantForm.unit_label} onChange={(e) => setVariantForm({ ...variantForm, unit_label: e.target.value })}
+                      className={inputCls} placeholder="ကျပ်သား / ဘူး" /></label>
+                  <label className={labelCls}><span>လျှော့မည့် ပမာဏ ({selected.base_unit_label || selected.unit_label})</span>
+                    <input required type="number" min="0.000001" step="any" value={variantForm.conversion_qty}
+                      onChange={(e) => setVariantForm({ ...variantForm, conversion_qty: e.target.value })} className={inputCls} placeholder="0.3125" /></label>
+                  <label className={labelCls}><span>ရောင်းဈေး (ကျပ်)</span>
+                    <input type="number" min="0" step="any" value={variantForm.price_mmk}
+                      onChange={(e) => setVariantForm({ ...variantForm, price_mmk: e.target.value })} className={inputCls} /></label>
+                  <label className={labelCls}><span>အရင်းဈေး (ကျပ်)</span>
+                    <input type="number" min="0" step="any" value={variantForm.cost_price_mmk}
+                      onChange={(e) => setVariantForm({ ...variantForm, cost_price_mmk: e.target.value })} className={inputCls} /></label>
+                  <div className="flex items-end gap-3 pb-2 text-xs">
+                    <label className="flex items-center gap-1">
+                      <input type="checkbox" checked={variantForm.is_custom}
+                        onChange={(e) => setVariantForm({ ...variantForm, is_custom: e.target.checked })} /> စိတ်ကြိုက်
+                    </label>
+                    <label className="flex items-center gap-1">
+                      <input type="checkbox" checked={variantForm.is_active}
+                        onChange={(e) => setVariantForm({ ...variantForm, is_active: e.target.checked })} /> ရောင်းမည်
+                    </label>
+                  </div>
+                  <div className="col-span-2 flex gap-2">
+                    <button type="submit" disabled={savingVariant}
+                      className="h-9 flex-1 rounded-lg bg-[#791E30] text-xs font-bold text-white disabled:opacity-50">
+                      {savingVariant ? "သိမ်းနေသည်..." : editingVariant ? "အမျိုးအစား ပြင်သိမ်းမည်" : "အမျိုးအစား ထည့်မည်"}
+                    </button>
+                    {editingVariant && (
+                      <button type="button" onClick={resetVariantForm} className={`${btnCls} border`}>မလုပ်တော့ပါ</button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => editProduct(p)}
-                      className="rounded-lg border border-[#B99558] px-3 py-2 text-sm"
-                    >
-                      ပြင်ဆင်ရန်
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedProduct(p.id);
-                        resetVariantForm();
-                      }}
-                      className="rounded-lg bg-[#791E30] px-3 py-2 text-sm text-white"
-                    >
-                      Variant စီမံရန်
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => toggleActive(p)}
-                      className="rounded-lg border px-3 py-2 text-sm"
-                    >
-                      {p.is_active ? "ရောင်းချမှု ပိတ်ရန်" : "ရောင်းချမှု ဖွင့်ရန်"}
-                    </button>
                   </div>
-                </article>
-              );
-            })}
+                </form>
+
+                {selectedVariants.length === 0 ? (
+                  <p className="text-xs text-gray-500">အမျိုးအစား မထည့်ရသေးပါ။</p>
+                ) : selectedVariants.map((v) => (
+                  <div key={v.id} className="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5">
+                    <div className="min-w-0 text-xs">
+                      <p className="truncate font-semibold">{v.name_my} <span className="font-normal text-gray-500">· {money(v.price_mmk)} · လျှော့ {quantity(v.conversion_qty)} {selected.base_unit_label || selected.unit_label}{v.is_active ? "" : " · ပိတ်ထား"}</span></p>
+                    </div>
+                    <div className="flex shrink-0 gap-1">
+                      <button type="button" onClick={() => editVariant(v)} className={`${btnCls} border`}>ပြင်</button>
+                      <button type="button" onClick={() => toggleVariant(v)} className={`${btnCls} border`}>{v.is_active ? "ပိတ်" : "ဖွင့်"}</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </section>
 
-      {selected && (
-        <section className="space-y-3 rounded-xl border bg-white p-4 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-bold text-[#791E30]">
-              {selected.name_my} — Variant စာရင်း
-            </h2>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedProduct(null);
-                resetVariantForm();
-              }}
-              className="rounded-lg border px-3 py-2 text-sm"
-            >
-              ပိတ်ရန်
-            </button>
-          </div>
-
-          {selectedVariants.length === 0 ? (
-            <p className="text-sm text-gray-500">
-              Variant မထည့်ရသေးပါ။
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {selectedVariants.map((v) => (
-                <div
-                  key={v.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3"
-                >
-                  <div>
-                    <p className="font-semibold">{v.name_my}</p>
-                    <p className="text-sm text-gray-600">
-                      ရောင်းဈေး - {money(v.price_mmk)}
-                    </p>
-                    <p className="text-sm text-gray-600">
-                      အရင်းဈေး - {money(v.cost_price_mmk)}
-                    </p>
-                    <p className="text-xs text-gray-500">
-                      တစ်ခုရောင်းလျှင် Stock လျှော့မည့်ပမာဏ -{" "}
-                      {quantity(v.conversion_qty)}{" "}
-                      {selected.base_unit_label || selected.unit_label}
-                    </p>
-                    <p className="text-xs">
-                      {v.is_active ? "ရောင်းချနေသည်" : "ပိတ်ထားသည်"}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => editVariant(v)}
-                      className="rounded-lg border px-3 py-2 text-sm"
-                    >
-                      ပြင်ဆင်ရန်
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => toggleVariant(v)}
-                      className="rounded-lg border px-3 py-2 text-sm"
-                    >
-                      {v.is_active ? "ပိတ်ရန်" : "ဖွင့်ရန်"}
-                    </button>
-                  </div>
+      <section className="space-y-2">
+        <div className="flex items-center gap-2">
+          <h2 className="shrink-0 text-sm font-bold text-[#791E30]">စာရင်း ({products.length})</h2>
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ရှာရန်..."
+            className="h-9 min-w-0 flex-1 rounded-lg border bg-white px-3 text-sm" />
+        </div>
+        {loading ? (
+          <OwlLoader className="!min-h-[120px]" />
+        ) : filtered.length === 0 ? (
+          <p className="rounded-lg bg-white p-4 text-center text-sm text-gray-500">ကုန်ပစ္စည်း မတွေ့ပါ။</p>
+        ) : filtered.map((p) => {
+          const count = variants.filter((v) => v.product_id === p.id).length;
+          const low = Number(p.stock_qty) <= LOW_STOCK;
+          return (
+            <article key={p.id} className="flex items-center gap-2.5 rounded-xl border bg-white p-2.5 shadow-sm">
+              {p.image_url ? (
+                <img src={p.image_url} alt="" className="h-12 w-12 shrink-0 rounded-lg border object-cover" />
+              ) : (
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border bg-[#F7F1E8]">🖼️</div>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-bold text-[#791E30]">{p.name_my}
+                  {!p.is_active && <span className="ml-1.5 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-600">ပိတ်ထား</span>}
+                  {low && <span className="ml-1.5 rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700">⚠️ နည်းနေပြီ</span>}
+                </p>
+                <p className="truncate text-[11px] text-gray-600">
+                  {money(p.price_mmk)} · လက်ကျန် {quantity(p.stock_qty)} {p.base_unit_label || p.unit_label}
+                  {count ? ` · အမျိုးအစား ${count}` : ""}{p.sku ? ` · ${p.sku}` : ""}
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-col gap-1">
+                <div className="flex gap-1">
+                  <button type="button" onClick={() => editProduct(p)} className={`${btnCls} border border-[#B99558]`}>ပြင်</button>
+                  <button type="button" onClick={() => { setSelectedProduct(p.id); resetVariantForm(); setShowVariants(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+                    className={`${btnCls} bg-[#791E30] text-white`}>အမျိုးအစား</button>
                 </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
+                <div className="flex gap-1">
+                  {low && (
+                    <button type="button" onClick={() => openRestock(p)} className={`${btnCls} flex-1 bg-[#E2C17D] font-bold text-[#541522]`}>🎙️ ဖြည့်</button>
+                  )}
+                  <button type="button" onClick={() => toggleActive(p)} className={`${btnCls} flex-1 border`}>
+                    {p.is_active ? "ပိတ်ရန်" : "ဖွင့်ရန်"}
+                  </button>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </section>
     </main>
   );
 }

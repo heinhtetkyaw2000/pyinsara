@@ -22,7 +22,7 @@ export default function OwlBackground() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+      className="py-owl-bg pointer-events-none absolute inset-0 z-0 overflow-hidden"
     >
       {positions.map(([left, top], index) => (
         <img

@@ -260,8 +260,19 @@ export default function AdminPOSPage() {
     const pvs = variants.filter((v) => v.product_id === product.id);
     const variant = pvs.length ? pvs.find((v) => v.id === selectedVariants[product.id]) || null : null;
     if (pvs.length && !variant) { setMessage(`${product.name_my} အတွက် အမျိုးအစား ရွေးချယ်ပါ။`); return; }
-    if (addLine(product, variant, Number(quantities[product.id] || 1)))
+    const parsed = Number(quantities[product.id]);
+    const qty = Number.isFinite(parsed) && parsed > 0 ? parsed
+      : variant?.is_custom ? Number(product.custom_min_qty) || 1 : 1;
+    if (addLine(product, variant, qty))
       setQuantities((old) => ({ ...old, [product.id]: "1" }));
+  }
+  function stepQty(product: Product, variant: Variant | undefined, dir: 1 | -1) {
+    const step = variant?.is_custom ? Number(product.custom_step_qty) || 1 : 1;
+    const min = variant?.is_custom ? Number(product.custom_min_qty) || step : 1;
+    const cur = Number(quantities[product.id]);
+    const base = Number.isFinite(cur) && cur > 0 ? cur : min;
+    const next = Math.max(min, Math.round((base + dir * step) * 1000) / 1000);
+    setQuantities((old) => ({ ...old, [product.id]: String(next) }));
   }
   function quickAdd(product: Product) {
     if (priceCheckMode) { setPriceCheck(product); return; }
@@ -823,7 +834,7 @@ export default function AdminPOSPage() {
                           ? <img src={product.image_url} alt={product.name_my} className="h-24 w-full bg-[#F7F1E8] object-cover" />
                           : <div className="flex h-24 items-center justify-center bg-[#F7F1E8] text-3xl">📦</div>}
                       </button>
-                      <div className="min-w-0 space-y-1.5 p-2.5">
+                      <div className="min-w-0 space-y-1 p-2">
                         <h3 className="line-clamp-2 min-h-9 break-words text-[13px] font-bold leading-tight text-[#791E30]">{product.name_my}</h3>
                         <p className="break-words text-sm font-extrabold">{money(Number(price))}</p>
                         <p className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-stone-500">
@@ -834,21 +845,34 @@ export default function AdminPOSPage() {
                         {pvs.length > 0 && (
                           <select value={selectedVariants[product.id] || ""}
                             onChange={(e) => setSelectedVariants({ ...selectedVariants, [product.id]: e.target.value })}
-                            className="w-full min-w-0 max-w-full truncate rounded-lg border p-1.5 text-xs">
-                            <option value="">အမျိုးအစား ရွေးပါ</option>
-                            {pvs.map((v) => <option key={v.id} value={v.id}>{v.name_my} · {money(Number(v.price_mmk))}</option>)}
+                            style={{ height: 36, padding: "0 6px" }}
+                            className="h-9 w-full min-w-0 max-w-full truncate rounded-lg border text-sm">
+                            <option value="">အမျိုးအစားရွေးပါ</option>
+                            {pvs.map((v) => <option key={v.id} value={v.id}>{v.name_my}</option>)}
                           </select>
                         )}
-                        <div className="flex min-w-0 gap-1.5">
-                          <input type="number"
-                            min={selected?.is_custom ? product.custom_min_qty : 1}
-                            step={selected?.is_custom ? product.custom_step_qty : 1}
-                            value={quantities[product.id] || "1"}
-                            onChange={(e) => setQuantities({ ...quantities, [product.id]: e.target.value })}
-                            className="w-14 min-w-0 shrink rounded-lg border p-1.5 text-sm sm:w-16" aria-label="အရေအတွက်" />
+                        <div className="min-w-0 space-y-1.5">
+                          <span className="flex min-w-0 items-center gap-1">
+                            <button type="button" onClick={() => stepQty(product, selected, -1)}
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border font-bold" aria-label="လျှော့ရန်">−</button>
+                            <input type="number" inputMode="decimal"
+                              min={selected?.is_custom ? product.custom_min_qty : 1}
+                              step={selected?.is_custom ? product.custom_step_qty : 1}
+                              value={quantities[product.id] ?? "1"}
+                              onChange={(e) => setQuantities({ ...quantities, [product.id]: e.target.value })}
+                              onBlur={(e) => {
+                                const n = Number(e.target.value);
+                                if (!Number.isFinite(n) || n <= 0)
+                                  setQuantities((old) => ({ ...old, [product.id]: selected?.is_custom ? String(product.custom_min_qty || 1) : "1" }));
+                              }}
+                              style={{ height: 36, padding: "0 2px" }}
+                              className="h-9 min-w-0 flex-1 rounded-lg border text-center text-sm" aria-label="အရေအတွက်" />
+                            <button type="button" onClick={() => stepQty(product, selected, 1)}
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border font-bold" aria-label="တိုးရန်">+</button>
+                          </span>
                           <button onClick={() => addToCart(product)} disabled={stock <= 0}
-                            className="min-w-0 flex-1 whitespace-nowrap rounded-lg bg-[#791E30] px-1 py-1.5 text-[13px] font-bold text-white disabled:opacity-40 sm:px-2 sm:text-sm">
-                            {priceCheckMode ? "ဈေးကြည့်" : "ထည့်မည် +"}
+                            className="h-9 w-full whitespace-nowrap rounded-lg bg-[#791E30] px-2 text-sm font-bold text-white disabled:opacity-40">
+                            {priceCheckMode ? "ဈေးကြည့်" : "ထည့်ရန်"}
                           </button>
                         </div>
                       </div>

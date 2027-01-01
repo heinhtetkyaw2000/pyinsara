@@ -79,6 +79,12 @@ const [channelsLoading, setChannelsLoading] = useState(false);
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
   const [notifications, setNotifications] = useState<any[]>([]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  // Phase 2: privacy + blocks + join-by-code (tolerant until SQL runs)
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [privacy, setPrivacy] = useState({ show_last_seen: true, show_read_receipts: true, show_profile_photo: true });
+  const [blockedUsers, setBlockedUsers] = useState<{ id: string; name: string }[]>([]);
+  const [joinCode, setJoinCode] = useState("");
+  const [notice, setNotice] = useState("");
 
   const [groupName, setGroupName] = useState("");
   const [groupDescription, setGroupDescription] = useState("");
@@ -250,6 +256,26 @@ const loadCommunity = useCallback(async () => {
 
     const uid = auth.user.id;
     setUserId(uid);
+    try {
+      const { data: priv, error: privError } = await supabase.from("profiles")
+        .select("show_last_seen,show_read_receipts,show_profile_photo").eq("id", uid).maybeSingle();
+      if (!privError && priv) setPrivacy({
+        show_last_seen: (priv as any).show_last_seen !== false,
+        show_read_receipts: (priv as any).show_read_receipts !== false,
+        show_profile_photo: (priv as any).show_profile_photo !== false,
+      });
+    } catch {}
+    try {
+      const { data: blockRows, error: blockError } = await supabase.from("py_community_blocks")
+        .select("blocked_id").eq("blocker_id", uid);
+      if (!blockError && blockRows?.length) {
+        const ids = blockRows.map((r: any) => r.blocked_id);
+        const { data: profs } = await supabase.from("profiles")
+          .select("id,full_name,username").in("id", ids);
+        const nameById = new Map((profs || []).map((pr: any) => [pr.id, pr.full_name || pr.username || "အမည်မရှိ"]));
+        setBlockedUsers(ids.map((id: string) => ({ id, name: nameById.get(id) || "အမည်မရှိ" })));
+      } else if (!blockError) setBlockedUsers([]);
+    } catch {}
     await loadChannels(uid);
 
     const { data: myMembers, error: memberError } = await supabase
@@ -659,6 +685,48 @@ const visibleRooms = useMemo(() => {
     await loadCommunity();
   }
 
+  async function togglePrivacy(field: keyof typeof privacy) {
+    const next = { ...privacy, [field]: !privacy[field] };
+    setPrivacy(next);
+    try {
+      const { error } = await supabase.from("profiles")
+        .update({ [field]: next[field] }).eq("id", userId);
+      if (error) throw error;
+      setNotice("ကိုယ်ရေးကိုယ်တာ ဆက်တင် သိမ်းပြီးပါပြီ။");
+    } catch {
+      setPrivacy(privacy);
+      setError("ဆက်တင် သိမ်းမရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+    }
+  }
+
+  async function unblockUser(targetId: string) {
+    try {
+      const { error } = await supabase.from("py_community_blocks")
+        .delete().eq("blocker_id", userId).eq("blocked_id", targetId);
+      if (error) throw error;
+      setBlockedUsers((prev) => prev.filter((u) => u.id !== targetId));
+      setNotice("ပိတ်ဆို့မှု ဖြုတ်လိုက်ပါပြီ။");
+    } catch {
+      setError("ပိတ်ဆို့မှု ဖြုတ်မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+    }
+  }
+
+  async function joinGroupByCode() {
+    const code = joinCode.trim();
+    if (!code || !userId) return;
+    try {
+      const { error } = await supabase.from("py_community_members")
+        .insert({ room_id: code, user_id: userId, role: "member" });
+      if (error && !error.message.toLowerCase().includes("duplicate")) throw error;
+      setJoinCode("");
+      setNotice("Group သို့ ဝင်ပြီးပါပြီ။");
+      await loadCommunity();
+      router.push(`/community/rooms/${code}`);
+    } catch {
+      setError("ကုဒ်ဖြင့် Group ဝင်မရပါ။ ကုဒ် မှန်/မမှန် စစ်ပါ။");
+    }
+  }
+
   const unreadNotificationCount = notifications.filter((item) =>
     item.is_read === false || ("read_at" in item && !item.read_at)
   ).length;
@@ -789,6 +857,14 @@ const visibleRooms = useMemo(() => {
         </button>
 
             <button
+              type="button"
+              onClick={() => setPrivacyOpen((open) => !open)}
+              aria-label="ကိုယ်ရေးကိုယ်တာ ဆက်တင်"
+              className="rounded-xl border border-white/30 px-3 py-2 text-sm"
+            >
+              ⚙️
+            </button>
+            <button
               onClick={() => setShowArchived(!showArchived)}
               className="rounded-xl border border-white/30 px-3 py-2 text-sm"
             >
@@ -812,6 +888,36 @@ const visibleRooms = useMemo(() => {
                 )}
               </div>
             ))}
+          </div>
+        )}
+
+        {privacyOpen && (
+          <div className="mx-auto mt-4 max-w-2xl rounded-2xl bg-white p-3 text-[#302326]">
+            <p className="mb-2 text-sm font-bold text-[#791e30]">⚙️ ကိုယ်ရေးကိုယ်တာ ဆက်တင်</p>
+            {([
+              ["show_last_seen", "Online အခြေအနေ ပြရန်"],
+              ["show_read_receipts", "ဖတ်ပြီးကြောင်း (Seen ✓✓) ပြရန်"],
+              ["show_profile_photo", "Profile ဓာတ်ပုံ ပြရန်"],
+            ] as [keyof typeof privacy, string][]).map(([field, label]) => (
+              <label key={field} className="flex items-center gap-2 border-b border-[#f1e8dd] py-2 last:border-0">
+                <span className="flex-1 text-sm">{label}</span>
+                <input type="checkbox" checked={privacy[field]} onChange={() => void togglePrivacy(field)} className="h-5 w-5 accent-[#791e30]" />
+              </label>
+            ))}
+            <p className="mb-1 mt-3 text-sm font-bold text-[#791e30]">🚫 ပိတ်ဆို့ထားသူများ ({blockedUsers.length})</p>
+            {blockedUsers.length === 0
+              ? <p className="py-1 text-sm text-stone-500">ပိတ်ဆို့ထားသူ မရှိသေးပါ။</p>
+              : blockedUsers.map((blocked) => (
+                <div key={blocked.id} className="flex items-center gap-2 py-1">
+                  <span className="flex-1 truncate text-sm">{blocked.name}</span>
+                  <button type="button" onClick={() => void unblockUser(blocked.id)} className="rounded-lg bg-[#fff5e8] px-3 py-1 text-sm font-bold text-[#791e30]">ဖြုတ်ရန်</button>
+                </div>
+              ))}
+            <p className="mb-1 mt-3 text-sm font-bold text-[#791e30]">🔗 ဖိတ်ခေါ်ကုဒ်ဖြင့် Group ဝင်ရန်</p>
+            <div className="flex gap-2">
+              <input value={joinCode} onChange={(e) => setJoinCode(e.target.value)} placeholder="ဖိတ်ခေါ်ကုဒ် ထည့်ပါ" className="min-w-0 flex-1 rounded-xl border border-[#eadcc8] bg-[#fffaf5] px-3 py-2 text-sm outline-none" />
+              <button type="button" onClick={() => void joinGroupByCode()} className="rounded-xl bg-[#791e30] px-3 py-2 text-sm font-bold text-white">ဝင်ရန်</button>
+            </div>
           </div>
         )}
 
@@ -864,6 +970,11 @@ const visibleRooms = useMemo(() => {
         {error && (
           <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
             {error}
+          </div>
+        )}
+        {notice && (
+          <div className="mb-4 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800">
+            {notice}
           </div>
         )}
 

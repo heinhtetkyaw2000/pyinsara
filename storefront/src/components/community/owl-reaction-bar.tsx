@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
 type TargetType = "message" | "channel";
@@ -53,6 +53,11 @@ export default function OwlReactionBar({
   const [busyCode, setBusyCode] = useState("");
   const [reactionError, setReactionError] = useState("");
   const addButtonRef = useRef<HTMLButtonElement>(null);
+  // Unique per instance: the inline bar and the long-press overlay bar for
+  // the same message mount at the same time. Supabase returns the existing
+  // channel for a duplicate topic, and adding callbacks after subscribe()
+  // throws — which crashed the whole page on long-press.
+  const instanceId = useId().replace(/[^a-zA-Z0-9]/g, "");
 
   const loadReactions = useCallback(async () => {
     const [{ data: typeData }, { data: reactionData }] = await Promise.all([
@@ -75,24 +80,30 @@ export default function OwlReactionBar({
   useEffect(() => {
     void loadReactions();
 
-    const channel = supabase
-      .channel(`owl-reactions-${targetType}-${targetId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table,
-          filter: `${foreignKey}=eq.${targetId}`,
-        },
-        () => void loadReactions()
-      )
-      .subscribe();
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    try {
+      channel = supabase
+        .channel(`owl-reactions-${targetType}-${targetId}-${instanceId}`)
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table,
+            filter: `${foreignKey}=eq.${targetId}`,
+          },
+          () => void loadReactions()
+        )
+        .subscribe();
+    } catch {
+      // Realtime is best-effort; never crash the page over it.
+      channel = null;
+    }
 
     return () => {
-      void supabase.removeChannel(channel);
+      if (channel) void supabase.removeChannel(channel);
     };
-  }, [foreignKey, loadReactions, table, targetId, targetType]);
+  }, [foreignKey, instanceId, loadReactions, table, targetId, targetType]);
 
   // Close picker on scroll/resize/Escape so the fixed-position pill
   // never detaches from its message.

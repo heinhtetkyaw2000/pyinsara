@@ -109,6 +109,7 @@ export default function DhammaPage() {
   const [bookSearch, setBookSearch] = useState("");
   const [talkAuthor, setTalkAuthor] = useState("all");
   const [pdfViewer, setPdfViewer] = useState<{ title: string; url: string } | null>(null);
+  const [libraryTab, setLibraryTab] = useState<"books" | "audio" | "video">("books");
 
   const loadLibrary = useCallback(async () => {
     setLoading(true);
@@ -703,6 +704,29 @@ export default function DhammaPage() {
             <h2 className="text-lg font-black leading-7">သစ္စာပါရမီ ဓမ္မအလှူ</h2>
           </div>
 
+          <div className="mt-3 grid grid-cols-3 gap-1 rounded-full bg-white/10 p-1 ring-1 ring-[#e2c17d]/40">
+            {([
+              { id: "books", label: "📚 စာအုပ်များ" },
+              { id: "audio", label: "🎧 အသံဖိုင်များ" },
+              { id: "video", label: "🎬 ဗီဒီယိုများ" },
+            ] as const).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setLibraryTab(item.id)}
+                className={`rounded-full px-2 py-2 text-xs font-bold leading-5 active:scale-[0.98] ${
+                  libraryTab === item.id
+                    ? "bg-[#e2c17d] text-[#541522]"
+                    : "text-[#f3dfae]"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          {libraryTab === "audio" && (
+          <>
           <div className="mt-3 rounded-2xl bg-white/10 p-3 ring-1 ring-[#e2c17d]/40">
             <p className="text-sm font-bold leading-6 text-[#f3dfae]">
               📻 ၂၄နာရီ ဓမ္မရေဒီယို
@@ -715,6 +739,11 @@ export default function DhammaPage() {
             />
           </div>
 
+          </>
+          )}
+
+          {libraryTab === "books" && (
+          <>
           <h3 className="mt-4 text-sm font-black leading-6 text-[#f3dfae]">
             📚 ဓမ္မစာအုပ်များ ({thitsarparamiBooks.length} အုပ်)
           </h3>
@@ -793,6 +822,11 @@ export default function DhammaPage() {
             ))}
           </div>
 
+          </>
+          )}
+
+          {libraryTab === "audio" && (
+          <>
           <h3 className="mt-4 text-sm font-black leading-6 text-[#f3dfae]">
             🎧 အသံတရားတော်များ ({thitsarparamiTalks.length} ပုဒ်)
           </h3>
@@ -845,6 +879,33 @@ export default function DhammaPage() {
               ))}
           </div>
 
+          </>
+          )}
+
+          {libraryTab === "video" && (
+          <>
+          {visibleMedia.filter((item) => ["video", "youtube_video", "youtube_live", "youtube_replay"].includes(item.media_type)).length > 0 ? (
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {visibleMedia
+                .filter((item) => ["video", "youtube_video", "youtube_live", "youtube_replay"].includes(item.media_type))
+                .map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => openItem(item)}
+                    className="rounded-2xl bg-[#fffaf0] p-3 text-left text-[#541522] active:scale-[0.98]"
+                  >
+                    <span className="block text-2xl">🎬</span>
+                    <span className="mt-1 line-clamp-2 block text-xs font-bold leading-5">{item.title}</span>
+                    <span className="mt-0.5 block text-[11px] leading-4 text-stone-500">{item.teacher_name || mediaLabel(item)}</span>
+                  </button>
+                ))}
+            </div>
+          ) : (
+            <p className="mt-3 rounded-2xl bg-white/10 px-4 py-6 text-center text-sm font-bold text-[#f3dfae] ring-1 ring-[#e2c17d]/40">
+              🎬 ဗီဒီယိုများ မကြာမီ
+            </p>
+          )}
           <div className="mt-2 grid grid-cols-2 gap-2">
             {[
               {
@@ -870,6 +931,9 @@ export default function DhammaPage() {
               </a>
             ))}
           </div>
+
+          </>
+          )}
 
           <p className="mt-3 text-[11px] leading-5 text-[#e2c17d]/85">
             အရင်းအမြစ် — သစ္စာပါရမီ ဓမ္မအလှူ

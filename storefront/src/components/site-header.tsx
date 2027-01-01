@@ -41,7 +41,7 @@ export default function SiteHeader() {
         </Link>
 
         <form onSubmit={handleSearch} className="mx-auto mt-3 w-full max-w-3xl">
-          <div className="flex items-center gap-3 rounded-full border border-[#B99558] bg-[#F7F1E8] px-4 py-3 shadow-inner">
+          <div className="flex h-11 items-center gap-2 overflow-hidden rounded-full border border-[#B99558] bg-[#F7F1E8] pl-4 pr-2 shadow-inner">
             <span className="text-xl text-[#861D2B]">⌕</span>
 
             <input
@@ -49,14 +49,15 @@ export default function SiteHeader() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="ပစ္စည်းများ ရှာဖွေရန်..."
-              className="w-full bg-transparent text-sm text-[#302326] outline-none placeholder:text-[#927F70]"
+              style={{ border: "none", background: "transparent", boxShadow: "none" }}
+              className="min-w-0 flex-1 text-sm text-[#302326] outline-none placeholder:text-[#927F70]"
             />
 
             <button
               type="submit"
-              className="shrink-0 text-xs font-bold text-[#9A713C]"
+              className="shrink-0 rounded-full bg-[#861D2B] px-4 py-2 text-xs font-bold text-[#F7F1E8]"
             >
-              SEARCH
+              ရှာရန်
             </button>
           </div>
         </form>

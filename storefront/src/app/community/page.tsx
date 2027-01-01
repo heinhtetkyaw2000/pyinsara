@@ -54,6 +54,15 @@ type Channel = {
   is_joined: boolean;
 };
 
+function QrIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
+      <path d="M3 3h8v8H3V3zm2 2v4h4V5H5zM13 3h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5z" />
+      <path d="M13 13h2v2h-2v-2zm4 0h4v2h-2v2h2v4h-4v-2h-2v-2h2v-2zm-4 4h2v4h-2v-4z" />
+    </svg>
+  );
+}
+
 export default function CommunityPage() {
   const [userId, setUserId] = useState("");
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -85,6 +94,9 @@ const [channelsLoading, setChannelsLoading] = useState(false);
   const [blockedUsers, setBlockedUsers] = useState<{ id: string; name: string }[]>([]);
   const [joinCode, setJoinCode] = useState("");
   const [notice, setNotice] = useState("");
+  const [menuRoomId, setMenuRoomId] = useState<string | null>(null);
+  const longPressTimer = useRef<number | null>(null);
+  const suppressClickUntil = useRef(0);
 
   const [groupName, setGroupName] = useState("");
   const [groupDescription, setGroupDescription] = useState("");
@@ -472,6 +484,15 @@ const loadCommunity = useCallback(async () => {
     setOwlSoundEnabled(window.localStorage.getItem("pyinsara-community-owl-sound") !== "off");
   }, []);
 
+  useEffect(() => {
+    if (!menuRoomId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuRoomId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuRoomId]);
+
   function toggleOwlSound() {
     const next = !owlSoundEnabled;
     setOwlSoundEnabled(next);
@@ -685,6 +706,21 @@ const visibleRooms = useMemo(() => {
     await loadCommunity();
   }
 
+  function startLongPress(roomId: string) {
+    cancelLongPress();
+    longPressTimer.current = window.setTimeout(() => {
+      suppressClickUntil.current = Date.now() + 600;
+      setMenuRoomId(roomId);
+    }, 500);
+  }
+
+  function cancelLongPress() {
+    if (longPressTimer.current !== null) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+  }
+
   async function togglePrivacy(field: keyof typeof privacy) {
     const next = { ...privacy, [field]: !privacy[field] };
     setPrivacy(next);
@@ -804,6 +840,9 @@ const visibleRooms = useMemo(() => {
     });
   }
 
+  const menuRoom = rooms.find((room) => room.id === menuRoomId) || null;
+  const menuMember = members.find((m) => m.room_id === menuRoomId) || null;
+
   if (loading) {
     return (
       <OwlLoader className="min-h-screen bg-[#fffaf5]" />
@@ -853,22 +892,14 @@ const visibleRooms = useMemo(() => {
           </div>
         </div>
 
-        <div className="mx-auto mt-2.5 flex max-w-2xl items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="mx-auto mt-2.5 flex max-w-2xl flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setShowMyQR(true)}
-            className="flex h-8 shrink-0 items-center rounded-full bg-[#e2c17d] px-3 text-xs font-bold text-[#4a1721]"
+            className="flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[#e2c17d] px-3 text-xs font-bold text-[#4a1721]"
           >
-            ▦ ကျွန်ုပ်၏ QR
-          </button>
-          <button
-            type="button"
-            onClick={toggleOwlSound}
-            aria-pressed={owlSoundEnabled}
-            title="ဇီးကွက်အသံ ဖွင့်/ပိတ်"
-            className="flex h-8 shrink-0 items-center rounded-full border border-white/25 bg-white/10 px-3 text-xs font-semibold"
-          >
-            {owlSoundEnabled ? "🦉 အသံဖွင့်" : "🔇 အသံပိတ်"}
+            <QrIcon className="h-4 w-4" />
+            ကျွန်ုပ်၏ QR
           </button>
           <button
             type="button"
@@ -876,7 +907,7 @@ const visibleRooms = useMemo(() => {
             aria-pressed={showArchived}
             className={`flex h-8 shrink-0 items-center rounded-full border px-3 text-xs font-semibold ${showArchived ? "border-[#e2c17d] bg-[#e2c17d] text-[#4a1721]" : "border-white/25 bg-white/10"}`}
           >
-            {showArchived ? "← စကားပြော" : "📦 သိမ်းထားသောစာများ"}
+            {showArchived ? "← စကားပြော" : "📦 သိမ်းထားသည်"}
           </button>
         </div>
 
@@ -900,7 +931,17 @@ const visibleRooms = useMemo(() => {
 
         {privacyOpen && (
           <div className="mx-auto mt-3 max-w-2xl rounded-2xl bg-white p-3 text-[#302326]">
-            <p className="mb-2 text-sm font-bold text-[#791e30]">⚙️ ကိုယ်ရေးကိုယ်တာ ဆက်တင်</p>
+            <p className="mb-2 text-sm font-bold text-[#791e30]">⚙️ ဆက်တင်</p>
+            <label className="flex items-center gap-2 border-b border-[#f1e8dd] py-2">
+              <span className="flex-1 text-sm">🦉 ဇီးကွက်အသံ</span>
+              <input
+                type="checkbox"
+                checked={owlSoundEnabled}
+                onChange={toggleOwlSound}
+                aria-label="ဇီးကွက်အသံ ဖွင့်/ပိတ်"
+                className="h-5 w-5 accent-[#791e30]"
+              />
+            </label>
             {([
               ["show_last_seen", "လိုင်းပေါ်ရှိမှု ပြရန်"],
               ["show_read_receipts", "ဖတ်ပြီးကြောင်း ✓✓ ပြရန်"],
@@ -929,12 +970,13 @@ const visibleRooms = useMemo(() => {
         )}
 
         <div className="mx-auto mt-2.5 max-w-2xl">
-          <div className="flex items-center gap-1 rounded-full bg-white p-1">
+          <div className="flex h-11 items-center gap-1 overflow-hidden rounded-full bg-white p-1">
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="စကားပြောခန်း ရှာဖွေပါ..."
-              className="min-w-0 flex-1 rounded-full bg-transparent px-3 py-1.5 text-sm text-[#302326] outline-none placeholder:text-stone-400"
+              style={{ border: "none", background: "transparent", boxShadow: "none" }}
+              className="min-w-0 flex-1 px-3 py-1.5 text-sm text-[#302326] outline-none placeholder:text-stone-400"
             />
             <button
               type="button"
@@ -942,13 +984,12 @@ const visibleRooms = useMemo(() => {
                 setError("");
                 setQrOpen(true);
               }}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#791e30] text-[#e2c17d]"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#791e30] text-[#e2c17d]"
               aria-label="QR ဖတ်ရန်"
               title="QR ဖတ်ရန်"
-            ><svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3" />
-        <path d="M8 8l8 8M13 7l4 4M7 13l4 4" />
-      </svg></button>
+            >
+              <QrIcon className="h-5 w-5" />
+            </button>
           </div>
         </div>
 
@@ -1070,10 +1111,23 @@ const visibleRooms = useMemo(() => {
                   return (
                     <div
                       key={room.id}
-                      className="flex items-center gap-2.5 border-b border-[#f1e8dd] px-3 py-2.5 last:border-0"
+                      onPointerDown={() => startLongPress(room.id)}
+                      onPointerUp={cancelLongPress}
+                      onPointerLeave={cancelLongPress}
+                      onPointerCancel={cancelLongPress}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        cancelLongPress();
+                        suppressClickUntil.current = Date.now() + 600;
+                        setMenuRoomId(room.id);
+                      }}
+                      className="flex select-none items-center gap-2.5 border-b border-[#f1e8dd] px-3 py-2.5 last:border-0 [-webkit-touch-callout:none]"
                     >
                       <Link
                         href={`/community/rooms/${room.id}`}
+                        onClick={(e) => {
+                          if (Date.now() < suppressClickUntil.current) e.preventDefault();
+                        }}
                         className="flex min-w-0 flex-1 items-center gap-3"
                       >
                         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#791e30] text-xl text-[#e2c17d]">
@@ -1106,33 +1160,6 @@ const visibleRooms = useMemo(() => {
                               {unreadCounts[room.id] > 99 ? "99+" : unreadCounts[room.id]}
                             </span>
                           )}
-                          <button
-                            type="button"
-                            onClick={() => togglePin(room.id, !!member?.is_pinned)}
-                            className="flex h-6 w-6 items-center justify-center rounded-full text-[11px] text-[#9b7135] active:bg-[#fff5e8]"
-                            title={member?.is_pinned ? "ချိတ်ဖြုတ်ရန်" : "ချိတ်ရန်"}
-                            aria-label={member?.is_pinned ? "ချိတ်ဖြုတ်ရန်" : "ချိတ်ရန်"}
-                          >
-                            {member?.is_pinned ? "📌" : "📍"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => toggleArchive(room.id, !!member?.is_archived)}
-                            className="flex h-6 w-6 items-center justify-center rounded-full text-[11px] text-stone-400 active:bg-[#fff5e8]"
-                            title={showArchived ? "ပြန်ထုတ်ရန်" : "သိမ်းရန်"}
-                            aria-label={showArchived ? "ပြန်ထုတ်ရန်" : "သိမ်းရန်"}
-                          >
-                            {showArchived ? "↩️" : "📦"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => toggleMute(room.id, !!member?.is_muted)}
-                            className="flex h-6 w-6 items-center justify-center rounded-full text-[11px] text-stone-400 active:bg-[#fff5e8]"
-                            title={member?.is_muted ? "အသံပြန်ဖွင့်ရန်" : "အသံပိတ်ရန်"}
-                            aria-label={member?.is_muted ? "အသံပြန်ဖွင့်ရန်" : "အသံပိတ်ရန်"}
-                          >
-                            {member?.is_muted ? "🔕" : "🔔"}
-                          </button>
                         </div>
                       </div>
                     </div>
@@ -1191,6 +1218,51 @@ const visibleRooms = useMemo(() => {
         )}
 
       </div>
+
+      {menuRoom && (
+        <div
+          className="fixed inset-0 z-[65] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[2px]"
+          onClick={() => setMenuRoomId(null)}
+        >
+          <div
+            role="menu"
+            aria-label={roomTitle(menuRoom)}
+            className="w-[260px] max-w-[calc(100vw-32px)] overflow-hidden rounded-2xl bg-[#2b2b2f] py-1.5 text-white shadow-2xl ring-1 ring-white/10"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="truncate px-4 pb-1.5 pt-2 text-xs font-semibold text-white/50">
+              {roomTitle(menuRoom)}
+            </p>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { setMenuRoomId(null); void togglePin(menuRoom.id, !!menuMember?.is_pinned); }}
+              className="flex w-full items-center gap-3 px-4 py-3 text-left text-[15px] active:bg-white/10"
+            >
+              <span aria-hidden="true">📌</span>
+              {menuMember?.is_pinned ? "ချိတ်ဖြုတ်ရန်" : "ချိတ်ရန်"}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { setMenuRoomId(null); void toggleArchive(menuRoom.id, !!menuMember?.is_archived); }}
+              className="flex w-full items-center gap-3 px-4 py-3 text-left text-[15px] active:bg-white/10"
+            >
+              <span aria-hidden="true">📦</span>
+              {menuMember?.is_archived ? "ပြန်ထုတ်ရန်" : "သိမ်းရန်"}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => { setMenuRoomId(null); void toggleMute(menuRoom.id, !!menuMember?.is_muted); }}
+              className="flex w-full items-center gap-3 px-4 py-3 text-left text-[15px] active:bg-white/10"
+            >
+              <span aria-hidden="true">{menuMember?.is_muted ? "🔔" : "🔕"}</span>
+              {menuMember?.is_muted ? "အသံပြန်ဖွင့်ရန်" : "အသံပိတ်ရန်"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {qrOpen && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-4">

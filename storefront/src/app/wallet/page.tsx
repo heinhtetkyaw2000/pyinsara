@@ -71,6 +71,23 @@ const transactionText: Record<string, string> = {
   payment: "ငွေပေးချေသည်",
 };
 
+// Database မှ English description များကို မြန်မာလို ပြရန်
+function descriptionText(t: Transaction) {
+  const d = (t.description || "").trim();
+  if (!d) return transactionText[t.transaction_type] || t.transaction_type;
+  const lower = d.toLowerCase();
+  if (/top[- ]?up/.test(lower) && lower.includes("approved")) return "ငွေဖြည့်တောင်းဆိုမှု အတည်ပြုပြီး";
+  if (/top[- ]?up/.test(lower)) return "ငွေဖြည့်သည်";
+  if (lower.includes("withdraw") && lower.includes("approved")) return "ငွေထုတ်တောင်းဆိုမှု အတည်ပြုပြီး";
+  if (lower.includes("withdraw")) return "ငွေထုတ်သည်";
+  if (lower.includes("refund")) return "ငွေပြန်အမ်းသည်";
+  if (lower.includes("transfer") && (lower.includes("in") || lower.includes("received"))) return "ငွေလွှဲလက်ခံသည်";
+  if (lower.includes("transfer")) return "ငွေလွှဲထုတ်သည်";
+  if (lower.includes("adjustment")) return "စီမံခန့်ခွဲသူ ပြင်ဆင်သည်";
+  if (lower.includes("order") || lower.includes("payment")) return "အမှာစာအတွက် ပေးချေသည်";
+  return d.replace(/^Wallet မှ /, "ပိုက်ဆံအိတ်မှ ");
+}
+
 // RPC မရှိသေးလျှင် (SQL မပြေးရသေးလျှင်) PostgREST က ပြန်ပေးသော အမှား
 function isMissingRpc(error: { code?: string; message?: string } | null) {
   if (!error) return false;
@@ -383,8 +400,8 @@ export default function WalletPage() {
       <main className="min-h-screen grid place-items-center bg-[#faf7f1] p-5">
         <div className="bg-white border border-[#eadbb8] rounded-3xl p-9 text-center max-w-sm w-full shadow-xl">
           <div className="text-5xl text-[#bd9856]">✦</div>
-          <h1 className="text-3xl font-black text-[#791e30] mt-4">Pyinsara Wallet</h1>
-          <p className="text-gray-500 mt-3">Wallet အသုံးပြုရန် အကောင့်ဝင်ပါ။</p>
+          <h1 className="text-3xl font-black text-[#791e30] mt-4">ပဉ္စရာ ပိုက်ဆံအိတ်</h1>
+          <p className="text-gray-500 mt-3">ပိုက်ဆံအိတ် အသုံးပြုရန် အကောင့်ဝင်ပါ။</p>
           <a href="/login" className="block mt-6 bg-[#791e30] text-white rounded-xl py-3 font-bold">အကောင့်ဝင်ရန်</a>
         </div>
       </main>
@@ -402,17 +419,17 @@ export default function WalletPage() {
   return (
     <main className="min-h-screen bg-[#f7f4ed] text-[#34282b] pb-24">
       <header className="bg-gradient-to-br from-[#541522] via-[#791e30] to-[#9e3943] text-white">
-        <div className="max-w-6xl mx-auto px-4 sm:px-5 pt-6 sm:pt-8 pb-10 sm:pb-12">
+        <div className="max-w-6xl mx-auto px-4 sm:px-5 pt-5 sm:pt-7 pb-8 sm:pb-10">
           <a href="/" className="text-xs text-[#efd69f] font-bold">← ပင်မစာမျက်နှာ</a>
-          <div className="mt-6 sm:mt-8 flex justify-between items-start gap-4">
+          <div className="mt-5 sm:mt-6 flex justify-between items-start gap-4">
             <div>
               <div className="text-[10px] tracking-[.35em] text-[#edcf8c]">သင့်ငွေ · သင့်ထိန်းချုပ်မှု</div>
-              <h1 className="text-3xl sm:text-4xl font-black mt-2">Pyinsara <span className="text-[#edcf8c]">Wallet</span></h1>
+              <h1 className="text-3xl sm:text-4xl font-black mt-2">ပဉ္စရာ <span className="text-[#edcf8c]">ပိုက်ဆံအိတ်</span></h1>
               <p className="text-white/65 text-sm mt-2">သင့်ငွေကြေးကို တစ်နေရာတည်းတွင် စီမံခန့်ခွဲပါ။</p>
             </div>
             <div className="w-14 h-14 rounded-2xl bg-white/10 border border-white/20 text-[#f0d18d] text-3xl flex items-center justify-center">♧</div>
           </div>
-          <div className="mt-6 sm:mt-8 max-w-xl rounded-[1.75rem] p-5 sm:p-8 border border-[#e2c17d]/50 ring-1 ring-white/10 bg-gradient-to-br from-[#8b3440] via-[#791e30] to-[#541522] shadow-2xl relative overflow-hidden">
+          <div className="mt-5 sm:mt-6 max-w-xl rounded-[1.75rem] p-5 sm:p-7 border border-[#e2c17d]/50 ring-1 ring-white/10 bg-gradient-to-br from-[#8b3440] via-[#791e30] to-[#541522] shadow-2xl relative overflow-hidden">
             <div className="absolute -right-10 -top-14 w-48 h-48 rounded-full border border-[#edcf8c]/20" />
             <div className="absolute -right-2 -top-6 w-32 h-32 rounded-full border border-[#edcf8c]/20" />
             <div className="relative">
@@ -424,16 +441,29 @@ export default function WalletPage() {
               <div className="flex justify-between items-end gap-3 mt-6 sm:mt-8 border-t border-white/15 pt-4">
                 <div>
                   <div className="text-[10px] text-white/50">ပိုင်ရှင်</div>
-                  <div className="font-bold mt-1 truncate">{holderName || "Pyinsara ဖောက်သည်"}</div>
+                  <div className="font-bold mt-1 truncate">{holderName || "ပဉ္စရာ ဖောက်သည်"}</div>
                 </div>
-                <div className="text-[#edcf8c] font-black tracking-widest text-sm">PYINSARA</div>
+                <div className="text-[#edcf8c] font-black tracking-widest text-sm">ပဉ္စရာ</div>
               </div>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-2 sm:gap-3 max-w-xl mt-4">
-            <button onClick={() => { setType("topup"); setTab("request"); }} className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-2xl bg-gradient-to-b from-[#f0d79b] to-[#e2c17d] text-[#541522] px-2 py-3.5 sm:py-4 text-[13px] sm:text-base font-black shadow-lg transition hover:brightness-105 active:scale-[.98]"><span className="text-base sm:text-lg leading-none">＋</span>ငွေဖြည့်ရန်</button>
-            <button onClick={() => { setType("withdraw"); setTab("request"); }} className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-2xl bg-white/10 border border-white/25 text-white px-2 py-3.5 sm:py-4 text-[13px] sm:text-base font-bold backdrop-blur transition hover:bg-white/20 active:scale-[.98]"><span className="text-base sm:text-lg leading-none">↗</span>ငွေထုတ်ရန်</button>
-            <button onClick={() => setTab("transfer")} className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-2xl bg-white/10 border border-white/25 text-white px-2 py-3.5 sm:py-4 text-[13px] sm:text-base font-bold backdrop-blur transition hover:bg-white/20 active:scale-[.98]"><span className="text-base sm:text-lg leading-none">⇄</span>ငွေလွှဲရန်</button>
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 max-w-xl mt-3" role="tablist" aria-label="ပိုက်ဆံအိတ် လုပ်ဆောင်ချက်များ">
+            {([
+              { key: "topup", icon: "＋", label: "ငွေဖြည့်ရန်", active: tab === "request" && type === "topup", onClick: () => { if (tab === "request" && type === "topup") setTab("history"); else { setType("topup"); setTab("request"); } } },
+              { key: "withdraw", icon: "↗", label: "ငွေထုတ်ရန်", active: tab === "request" && type === "withdraw", onClick: () => { if (tab === "request" && type === "withdraw") setTab("history"); else { setType("withdraw"); setTab("request"); } } },
+              { key: "transfer", icon: "⇄", label: "ငွေလွှဲရန်", active: tab === "transfer", onClick: () => setTab(tab === "transfer" ? "history" : "transfer") },
+            ] as const).map(action => (
+              <button
+                key={action.key}
+                type="button"
+                role="tab"
+                aria-selected={action.active}
+                onClick={action.onClick}
+                className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-2xl px-2 py-3 sm:py-3.5 text-[13px] sm:text-base backdrop-blur transition active:scale-[.98] ${action.active ? "bg-gradient-to-b from-[#f0d79b] to-[#e2c17d] text-[#541522] font-black shadow-lg ring-2 ring-white/70" : "bg-white/10 border border-white/25 text-white font-bold hover:bg-white/20"}`}
+              >
+                <span className="text-base sm:text-lg leading-none">{action.icon}</span>{action.label}
+              </button>
+            ))}
           </div>
         </div>
       </header>
@@ -441,14 +471,9 @@ export default function WalletPage() {
       <div className="max-w-6xl mx-auto px-4 sm:px-5 -mt-5">
         {notice && <div className="mb-4 rounded-2xl bg-[#fff8ea] border border-[#e2c17d]/70 p-4 text-sm leading-6 text-[#6b4e12] shadow-sm">{notice}</div>}
 
-        <nav className="sticky top-3 z-10 bg-white/95 backdrop-blur rounded-2xl border border-[#e9dfd0] shadow-lg shadow-[#541522]/5 p-1.5 flex gap-1.5">
-          <button onClick={() => setTab("history")} className={`flex-1 py-2.5 sm:py-3 rounded-xl text-[13px] sm:text-sm font-bold transition ${tab === "history" ? "bg-[#791e30] text-white" : "text-gray-500 hover:bg-[#faf5ed]"}`}>မှတ်တမ်း</button>
-          <button onClick={() => setTab("request")} className={`flex-1 py-2.5 sm:py-3 rounded-xl text-[13px] sm:text-sm font-bold transition ${tab === "request" ? "bg-[#791e30] text-white" : "text-gray-500 hover:bg-[#faf5ed]"}`}>ငွေဖြည့် / ထုတ်</button>
-          <button onClick={() => setTab("transfer")} className={`flex-1 py-2.5 sm:py-3 rounded-xl text-[13px] sm:text-sm font-bold transition ${tab === "transfer" ? "bg-[#791e30] text-white" : "text-gray-500 hover:bg-[#faf5ed]"}`}>ငွေလွှဲ</button>
-        </nav>
-
         {tab === "transfer" ? (
-          <section className="max-w-2xl mx-auto mt-6 bg-white rounded-[1.75rem] border border-[#eee5d6] shadow-sm shadow-[#541522]/5 p-5 sm:p-7">
+          <section className="max-w-2xl mx-auto mt-1 bg-white rounded-[1.75rem] border border-[#eee5d6] shadow-sm shadow-[#541522]/5 p-5 sm:p-7">
+            <button type="button" onClick={() => setTab("history")} className="mb-4 rounded-full border border-[#e2c17d] bg-[#fffaf0] px-3.5 py-1.5 text-xs font-bold text-[#791e30]">← မှတ်တမ်း</button>
             <h2 className="text-xl font-black text-[#791e30]">အခြားဖောက်သည်ထံ ငွေလွှဲရန်</h2>
             <p className="text-xs text-gray-400 mt-2">ငွေလက်ခံမည့်သူ၏ ဖောက်သည်ကုဒ်ဖြင့် ရှာဖွေပါ။ လက်ကျန်ငွေ {money(balance)}</p>
 
@@ -502,12 +527,9 @@ export default function WalletPage() {
             )}
           </section>
         ) : tab === "request" ? (
-          <section className="max-w-2xl mx-auto mt-6 bg-white rounded-[1.75rem] border border-[#eee5d6] shadow-sm shadow-[#541522]/5 p-5 sm:p-7">
-            <div className="flex gap-2 mb-6">
-              <button onClick={() => setType("topup")} className={`flex-1 py-3 rounded-xl font-bold text-sm ${type === "topup" ? "bg-[#791e30] text-white" : "bg-[#f6f1e8] text-gray-500"}`}>＋ ငွေဖြည့်ရန်</button>
-              <button onClick={() => setType("withdraw")} className={`flex-1 py-3 rounded-xl font-bold text-sm ${type === "withdraw" ? "bg-[#791e30] text-white" : "bg-[#f6f1e8] text-gray-500"}`}>↗ ငွေထုတ်ရန်</button>
-            </div>
-            <h2 className="text-xl font-black text-[#791e30]">{type === "topup" ? "Wallet ငွေဖြည့်ရန်" : "Wallet မှ ငွေထုတ်ရန်"}</h2>
+          <section className="max-w-2xl mx-auto mt-1 bg-white rounded-[1.75rem] border border-[#eee5d6] shadow-sm shadow-[#541522]/5 p-5 sm:p-7">
+            <button type="button" onClick={() => setTab("history")} className="mb-4 rounded-full border border-[#e2c17d] bg-[#fffaf0] px-3.5 py-1.5 text-xs font-bold text-[#791e30]">← မှတ်တမ်း</button>
+            <h2 className="text-xl font-black text-[#791e30]">{type === "topup" ? "ပိုက်ဆံအိတ် ငွေဖြည့်ရန်" : "ပိုက်ဆံအိတ်မှ ငွေထုတ်ရန်"}</h2>
             <p className="text-xs text-gray-400 mt-2">{type === "topup" ? "အောက်ပါအကောင့်သို့ ငွေလွှဲပြီး အထောက်အထားပုံနှင့် တောင်းဆိုမှု တင်ပါ။" : "ငွေထုတ်ရန် တောင်းဆိုမှုကို စီမံခန့်ခွဲသူက စစ်ဆေးအတည်ပြုပါမည်။"}</p>
 
             {type === "topup" && (
@@ -604,7 +626,7 @@ export default function WalletPage() {
                   </label>
                   {proof && (
                     <div className="mt-3 rounded-xl border border-[#E5D8C8] bg-white p-3">
-                      <img src={URL.createObjectURL(proof)} alt="Wallet ပြေစာ အကြိုကြည့်ရန်" className="mx-auto max-h-64 w-auto rounded-lg object-contain" />
+                      <img src={URL.createObjectURL(proof)} alt="ငွေဖြည့်ပြေစာ အကြိုကြည့်ရန်" className="mx-auto max-h-64 w-auto rounded-lg object-contain" />
                       <p className="mt-2 text-center text-xs text-green-700">{proof.name}</p>
                     </div>
                   )}
@@ -615,7 +637,7 @@ export default function WalletPage() {
             </form>
           </section>
         ) : (
-          <div className="grid lg:grid-cols-2 gap-5 mt-6">
+          <div className="grid lg:grid-cols-2 gap-5 mt-1">
             <section className="bg-white rounded-[1.75rem] border border-[#eee5d6] shadow-sm shadow-[#541522]/5 p-4 sm:p-5">
               <div className="flex justify-between items-center mb-5">
                 <div>
@@ -667,7 +689,7 @@ export default function WalletPage() {
                   return (
                     <div key={t.id} className="rounded-2xl bg-[#fdfbf7] border border-[#f0e9df] p-4 flex justify-between gap-3 transition hover:border-[#e2c17d]/70">
                       <div className="min-w-0">
-                        <div className="font-bold text-sm truncate">{t.description || transactionText[t.transaction_type] || t.transaction_type}</div>
+                        <div className="font-bold text-sm truncate">{descriptionText(t)}</div>
                         <div className="text-xs text-gray-400 mt-1">{transactionText[t.transaction_type] || t.transaction_type} · {new Date(t.created_at).toLocaleString()}</div>
                         <div className="text-[10px] text-gray-400 mt-1">လက်ကျန် {money(t.balance_after_mmk)}</div>
                       </div>
@@ -679,7 +701,7 @@ export default function WalletPage() {
             </section>
           </div>
         )}
-        <p className="text-center text-xs text-gray-400 mt-8">Pyinsara Wallet · လုံခြုံစွာ စစ်ဆေးအတည်ပြုသည်</p>
+        <p className="text-center text-xs text-gray-400 mt-8">ပဉ္စရာ ပိုက်ဆံအိတ် · လုံခြုံစွာ စစ်ဆေးအတည်ပြုသည်</p>
       </div>
     </main>
   );

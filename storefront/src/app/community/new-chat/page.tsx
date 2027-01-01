@@ -146,15 +146,15 @@ export default function NewChatPage() {
       if (createError) throw createError;
 
       if (!newRoomId) {
-        throw new Error("Chat ခန်း ID မရရှိပါ။");
+        throw new Error("စကားပြော ခန်း ID မရရှိပါ။");
       }
 
       router.push(`/community/rooms/${newRoomId}`);
     } catch (err: unknown) {
       const message =
-        err instanceof Error ? err.message : "မသိသော Error ဖြစ်နေပါသည်။";
+        err instanceof Error ? err.message : "မသိသော အမှား ဖြစ်နေပါသည်။";
 
-      setError("Chat ဖန်တီးမရပါ။ " + message);
+      setError("စကားပြော ဖန်တီးမရပါ။ " + message);
       setSavingId("");
     }
   }
@@ -173,7 +173,7 @@ export default function NewChatPage() {
     setError("");
 
     if (!uuidMatch && !customerMatch && !rawCustomerCode) {
-      setError("Pyinsara QR Code မမှန်ပါ။");
+      setError("ပဉ္စရာ QR ကုဒ် မမှန်ပါ။");
       return;
     }
 
@@ -231,7 +231,7 @@ export default function NewChatPage() {
         if (!cancelled) {
           setQrOpen(false);
           setError(
-            "Camera ဖွင့်မရပါ။ Browser Camera Permission ကို ခွင့်ပြုပေးပါ။"
+            "ကင်မရာ ဖွင့်မရပါ။ ဘရောက်ဆာ ကင်မရာ ခွင့်ပြုချက် ပေးပါ။"
           );
         }
       }
@@ -283,10 +283,7 @@ export default function NewChatPage() {
             ←
           </Link>
           <div>
-            <h1 className="text-xl font-bold">New Chat</h1>
-            <p className="text-xs text-[#f2dcae]">
-              စကားပြောလိုသူကို ရှာဖွေပါ
-            </p>
+            <h1 className="text-xl font-bold">စကားပြောအသစ်</h1>
           </div>
         </div>
 
@@ -295,7 +292,7 @@ export default function NewChatPage() {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="အမည်၊ Username၊ Customer Code၊ ဖုန်းနံပါတ် ရှာပါ..."
+              placeholder="အမည်၊ အသုံးပြုသူအမည်၊ Customer Code၊ ဖုန်းနံပါတ် ရှာပါ..."
               className="min-w-0 flex-1 rounded-xl bg-transparent px-4 py-3 text-sm text-[#302326] outline-none"
             />
             <button
@@ -305,8 +302,8 @@ export default function NewChatPage() {
                 setQrOpen(true);
               }}
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#791e30] text-xl text-[#e2c17d]"
-              aria-label="QR Scan"
-              title="QR Scan"
+              aria-label="QR ဖတ်ရန်"
+              title="QR ဖတ်ရန်"
             ><svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3" />
         <path d="M8 8l8 8M13 7l4 4M7 13l4 4" />
@@ -355,7 +352,7 @@ export default function NewChatPage() {
               </div>
 
               <span className="text-sm font-bold text-[#b99558]">
-                {savingId === profile.id ? "ဖွင့်နေသည်..." : "Chat →"}
+                {savingId === profile.id ? "ဖွင့်နေသည်..." : "စကားပြောရန် →"}
               </span>
             </button>
           ))}
@@ -373,7 +370,7 @@ export default function NewChatPage() {
           <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-bold text-[#791e30]">
-                QR Code Scan
+                QR ဖတ်ရန်
               </h2>
               <button
                 type="button"
@@ -389,9 +386,6 @@ export default function NewChatPage() {
               className="w-full overflow-hidden rounded-xl"
             />
 
-            <p className="mt-3 text-center text-xs text-stone-500">
-              တစ်ဖက်လူ၏ Pyinsara QR Code ကို ကင်မရာဖြင့် ဖတ်ပါ။
-            </p>
           </div>
         </div>
       )}

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { QRCodeSVG } from "qrcode.react";
 import OwlLoader from "@/components/owl-loader";
 
 type Order = {
@@ -23,6 +24,8 @@ type Order = {
   total_mmk: number;
   points_redeemed: number;
   points_discount_mmk: number;
+  payment_method?: string | null;
+  discount_mmk?: number | null;
   created_at: string;
 };
 
@@ -101,6 +104,10 @@ export default function OrderDetailPage() {
     loadOrder();
   }, [orderId, router]);
 
+  useEffect(() => {
+    if (order && window.location.hash === "#receipt") document.getElementById("receipt")?.scrollIntoView({ behavior: "smooth" });
+  }, [order]);
+
   async function updateCustomerStatus(next: "cancelled" | "delivered") {
     if (!order || actionBusy) return;
     if (next === "cancelled" && order.status === "shipped") return;
@@ -113,6 +120,31 @@ export default function OrderDetailPage() {
 
   const money = (value: number) =>
     new Intl.NumberFormat("en-US").format(Number(value || 0)) + " ကျပ်";
+
+  const paymentMethodLabels: Record<string, string> = {
+    cod: "ပစ္စည်းရောက်မှ ငွေချေ",
+    wallet: "ပိုက်ဆံအိတ်",
+    receipt: "ငွေလွှဲ",
+    bank_transfer: "ငွေလွှဲ",
+    cash: "ငွေသား",
+    split: "ခွဲချေ",
+    credit: "အကြွေး",
+  };
+
+  async function shareReceipt() {
+    if (!order) return;
+    const lines = [
+      "ပဉ္စရာ ဝယ်ယူမှုပြေစာ",
+      `အမှာစာနံပါတ်: ${order.order_number}`,
+      ...items.map((i) => `${i.product_name_my}${i.variant_label ? ` (${i.variant_label})` : ""} × ${i.quantity} = ${money(i.line_total_mmk)}`),
+      `စုစုပေါင်း: ${money(order.total_mmk)}`,
+      `https://pyinsara.vercel.app/orders/${order.id}`,
+    ].join("\n");
+    try {
+      if (navigator.share) await navigator.share({ title: "ပဉ္စရာ ပြေစာ", text: lines });
+      else { await navigator.clipboard.writeText(lines); setActionMessage("ပြေစာ ကော်ပီကူးပြီးပါပြီ။"); }
+    } catch {}
+  }
 
   if (loading) {
     return (
@@ -293,6 +325,43 @@ export default function OrderDetailPage() {
                 ငွေပေးချေမှု အထောက်အထားတင်ရန် →
               </Link>
             )}
+        </section>
+
+        <section id="receipt" className="receipt-print mt-5 rounded-2xl border border-dashed border-[#c9a86a] bg-white p-5 shadow-sm">
+          <div className="text-center">
+            <p className="text-lg font-bold text-[#74121b]">ပဉ္စရာ</p>
+            <p className="text-sm font-semibold">ဝယ်ယူမှုပြေစာ</p>
+            <p className="mt-1 text-xs text-stone-500">{order.order_number} · {new Date(order.created_at).toLocaleString("en-GB")}</p>
+            <p className="text-xs text-stone-500">{order.customer_name} · {order.phone}</p>
+          </div>
+          <div className="my-3 border-t border-dashed border-[#dfcfad]" />
+          <div className="space-y-2 text-sm">
+            {items.map((item) => (
+              <div key={item.id} className="flex justify-between gap-3">
+                <span className="min-w-0">{item.product_name_my}{item.variant_label ? ` (${item.variant_label})` : ""}<span className="block text-xs text-stone-500">{money(item.unit_price_mmk)} × {item.quantity}</span></span>
+                <span className="whitespace-nowrap font-semibold">{money(item.line_total_mmk)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="my-3 border-t border-dashed border-[#dfcfad]" />
+          <div className="space-y-1 text-sm">
+            <div className="flex justify-between"><span>ပစ္စည်းတန်ဖိုး</span><span>{money(order.subtotal_mmk)}</span></div>
+            {Number(order.discount_mmk) > 0 && <div className="flex justify-between text-green-700"><span>လျှော့ငွေ</span><span>-{money(Number(order.discount_mmk))}</span></div>}
+            {Number(order.points_discount_mmk) > 0 && <div className="flex justify-between text-green-700"><span>အမှတ်လျှော့ငွေ</span><span>-{money(order.points_discount_mmk)}</span></div>}
+            <div className="flex justify-between"><span>ပို့ဆောင်ခ</span><span>{money(order.delivery_fee_mmk)}</span></div>
+            <div className="flex justify-between text-base font-bold"><span>စုစုပေါင်း</span><span className="text-[#991b25]">{money(order.total_mmk)}</span></div>
+            <div className="flex justify-between text-xs text-stone-600"><span>ငွေချေနည်း</span><span>{order.payment_method ? paymentMethodLabels[order.payment_method] || order.payment_method : "-"}</span></div>
+            <div className="flex justify-between text-xs text-stone-600"><span>ငွေပေးချေမှု</span><span>{paymentLabels[order.payment_status] || order.payment_status}</span></div>
+          </div>
+          <div className="mt-4 flex flex-col items-center gap-1">
+            <QRCodeSVG value={`https://pyinsara.vercel.app/orders/${order.id}`} size={132} level="M" />
+            <p className="text-[11px] text-stone-500">QR ဖတ်ပြီး အမှာစာ ကြည့်နိုင်သည်</p>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-2 print:hidden">
+            <button onClick={() => window.print()} className="rounded-xl bg-[#791e30] px-4 py-2.5 text-sm font-bold text-white">ပုံနှိပ်ရန်</button>
+            <button onClick={() => void shareReceipt()} className="rounded-xl border border-[#791e30] px-4 py-2.5 text-sm font-bold text-[#791e30]">မျှဝေရန်</button>
+          </div>
+          <style>{`@media print { body * { visibility: hidden; } .receipt-print, .receipt-print * { visibility: visible; } .receipt-print { position: absolute; inset: 0 auto auto 0; width: 100%; box-shadow: none; } }`}</style>
         </section>
 
         {actionMessage && <p className="mt-5 rounded-xl bg-[#fff4dc] p-3 text-sm text-[#791e30]">{actionMessage}</p>}

@@ -25,6 +25,10 @@ export default function NewChatPage() {
   const [savingId, setSavingId] = useState("");
   const [error, setError] = useState("");
   const [qrOpen, setQrOpen] = useState(false);
+  const [qrError, setQrError] = useState("");
+  const [qrFileScanning, setQrFileScanning] = useState(false);
+  const [qrCameraAttempt, setQrCameraAttempt] = useState(0);
+  const qrGenerationRef = useRef(0);
 
   useEffect(() => {
     async function loadUsers() {
@@ -201,13 +205,14 @@ export default function NewChatPage() {
     if (!qrOpen) return;
 
     let cancelled = false;
+    const generation = ++qrGenerationRef.current;
     let scanner: any = null;
 
     async function openCamera() {
       try {
         const { Html5Qrcode } = await import("html5-qrcode");
 
-        if (cancelled) return;
+        if (cancelled || generation !== qrGenerationRef.current) return;
 
         scanner = new Html5Qrcode("pyinsara-new-chat-qr-reader");
         scannerRef.current = scanner;
@@ -216,39 +221,79 @@ export default function NewChatPage() {
           { facingMode: "environment" },
           { fps: 10, qrbox: { width: 230, height: 230 } },
           async (decoded: string) => {
-            if (cancelled) return;
+            if (cancelled || generation !== qrGenerationRef.current) return;
+            qrGenerationRef.current += 1;
 
             try {
               await scanner.stop();
             } catch {}
+            try { scanner.clear(); } catch {}
 
-            scannerRef.current = null;
+            if (scannerRef.current === scanner) scannerRef.current = null;
             await findAndStartChat(decoded);
           },
           () => {}
         );
+
+        if (cancelled || generation !== qrGenerationRef.current) {
+          try { await scanner.stop(); } catch {}
+          try { scanner.clear(); } catch {}
+          if (scannerRef.current === scanner) scannerRef.current = null;
+        }
       } catch {
-        if (!cancelled) {
-          setQrOpen(false);
-          setError(
-            "ကင်မရာ ဖွင့်မရပါ။ ဘရောက်ဆာ ကင်မရာ ခွင့်ပြုချက် ပေးပါ။"
-          );
+        if (!cancelled && generation === qrGenerationRef.current) {
+          setQrError("ကင်မရာ ဖွင့်မရပါ။ App ဆက်တင်မှာ ကင်မရာ ခွင့်ပြုချက် ဖွင့်ပေးပါ။ မရသေးရင် QR ပုံတင်ပြီး ဖတ်နိုင်ပါသည်။");
         }
       }
     }
 
-    openCamera();
+    void openCamera();
 
     return () => {
       cancelled = true;
+      qrGenerationRef.current += 1;
       const activeScanner = scannerRef.current;
       scannerRef.current = null;
 
       if (activeScanner) {
-        activeScanner.stop().catch(() => {});
+        activeScanner.stop().catch(() => {}).finally(() => {
+          try { activeScanner.clear(); } catch {}
+        });
       }
     };
-  }, [qrOpen]);
+  }, [qrOpen, qrCameraAttempt]);
+
+  async function scanQrImage(file: File | undefined) {
+    if (!file || qrFileScanning) return;
+    const generation = ++qrGenerationRef.current;
+    setQrFileScanning(true);
+    setQrError("");
+    const activeScanner = scannerRef.current;
+    scannerRef.current = null;
+    if (activeScanner) {
+      try { await activeScanner.stop(); } catch {}
+      try { activeScanner.clear(); } catch {}
+    }
+    let scanner: any = null;
+    try {
+      const { Html5Qrcode } = await import("html5-qrcode");
+      if (generation !== qrGenerationRef.current) return;
+      scanner = new Html5Qrcode("pyinsara-new-chat-qr-reader");
+      scannerRef.current = scanner;
+      const decoded = await scanner.scanFile(file, false);
+      if (generation !== qrGenerationRef.current) return;
+      try { scanner.clear(); } catch {}
+      if (scannerRef.current === scanner) scannerRef.current = null;
+      await findAndStartChat(decoded);
+    } catch {
+      if (generation === qrGenerationRef.current) {
+        setQrError("QR ပုံထဲမှာ QR ကုဒ် မတွေ့ပါ။ ပုံ ရှင်းရှင်းလင်းလင်း ဖြစ်အောင် ပြန်တင်ကြည့်ပါ။");
+      }
+    } finally {
+      if (scanner && scannerRef.current === scanner) scannerRef.current = null;
+      setQrFileScanning(false);
+    }
+  }
 
   const filteredProfiles = (() => {
     const keyword = search.trim().toLowerCase();
@@ -299,6 +344,7 @@ export default function NewChatPage() {
               type="button"
               onClick={() => {
                 setError("");
+                setQrError("");
                 setQrOpen(true);
               }}
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#791e30] text-xl text-[#e2c17d]"
@@ -385,7 +431,35 @@ export default function NewChatPage() {
               id="pyinsara-new-chat-qr-reader"
               className="w-full overflow-hidden rounded-xl"
             />
-
+            {qrError && (
+              <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{qrError}</p>
+            )}
+            <label className={`mt-3 block cursor-pointer rounded-xl bg-[#791e30] p-3 text-center text-sm font-semibold text-white ${qrFileScanning ? "opacity-60" : ""}`}>
+              {qrFileScanning ? "QR ပုံ ဖတ်နေသည်..." : "QR ပုံတင်ပြီး ဖတ်ရန်"}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                disabled={qrFileScanning}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  void scanQrImage(file);
+                }}
+              />
+            </label>
+            {qrError && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQrError("");
+                  setQrCameraAttempt((attempt) => attempt + 1);
+                }}
+                className="mt-2 w-full rounded-xl border border-[#791e30] p-3 text-sm font-semibold text-[#791e30]"
+              >
+                ကင်မရာ ပြန်ဖွင့်ရန်
+              </button>
+            )}
           </div>
         </div>
       )}

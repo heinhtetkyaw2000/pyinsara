@@ -28,6 +28,60 @@ type Message = {
 };
 
 type ForwardRoom = { id: string; room_type: string; title: string | null };
+// Phase 3: owl stickers (public/owls/*.webp). Sent as message_type
+// "sticker" with content = the public path; no media_path, so the signed
+// URL flow for uploads is untouched. Old clients show the raw path text.
+const STICKERS = [
+  { src: "/owls/love.webp", label: "ချစ်တယ်" },
+  { src: "/owls/funny.webp", label: "ရယ်စရာ" },
+  { src: "/owls/sad.webp", label: "ဝမ်းနည်း" },
+  { src: "/owls/wow.webp", label: "အံ့ဩ" },
+  { src: "/owls/angry.webp", label: "ဒေါသထွက်" },
+  { src: "/owls/thanks.webp", label: "ကျေးဇူးတင်" },
+];
+
+function stickerLabel(content: string | null): string {
+  return STICKERS.find((sticker) => sticker.src === content)?.label || "ဇီးကွက် Sticker";
+}
+
+function isStickerPath(content: string | null): content is string {
+  return !!content && /^\/owls\/[a-z]+\.webp$/.test(content);
+}
+
+// Plain-text rendering of a message for export / search / previews.
+function messageText(message: Message): string {
+  if (message.is_deleted) return "ဤမက်ဆေ့ကို ဖျက်လိုက်သည်";
+  switch (message.message_type) {
+    case "text": return message.content || "";
+    case "sticker": return `🦉 [Sticker: ${stickerLabel(message.content)}]`;
+    case "image": return `[ဓာတ်ပုံ${message.media_name ? `: ${message.media_name}` : ""}]`;
+    case "video": return `[ဗီဒီယို${message.media_name ? `: ${message.media_name}` : ""}]`;
+    case "audio": return `[အသံဖိုင်${message.media_name ? `: ${message.media_name}` : ""}]`;
+    case "file": return `[ဖိုင်: ${message.media_name || message.content || ""}]`;
+    case "location": return "[တည်နေရာ]";
+    case "contact": {
+      try { return `[Contact: ${JSON.parse(message.content || "{}").full_name || ""}]`; }
+      catch { return "[Contact]"; }
+    }
+    case "article": {
+      try { const a = JSON.parse(message.content || "{}"); return `[ဆောင်းပါး: ${a.title || a.url || ""}]`; }
+      catch { return "[ဆောင်းပါး]"; }
+    }
+    default: return message.content || `[${message.message_type}]`;
+  }
+}
+
+// Phase 3: community appearance (theme + wallpaper), stored locally.
+type PyTheme = "light" | "dark";
+type PyWallpaper = "owl" | "plain" | "gradient";
+
+function applyPyAppearance(theme: PyTheme, wallpaper: PyWallpaper) {
+  try {
+    document.documentElement.dataset.pyTheme = theme;
+    document.documentElement.dataset.pyWallpaper = wallpaper;
+  } catch {}
+}
+
 const EMOJIS = ["😀","😂","🥰","😍","😎","🤔","😢","😭","😡","👍","👎","🙏","👏","🔥","❤️","💯","🎉","🦉","🌙","☀️","🍚","☕","🚗","🏠","📱","💰","✅","❌","⭐","📌"];
 
 type Room = {
@@ -78,6 +132,37 @@ export default function ChatRoomPage() {
   const [hiddenIds, setHiddenIds] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [pyTheme, setPyTheme] = useState<PyTheme>("light");
+  const [pyWallpaper, setPyWallpaper] = useState<PyWallpaper>("owl");
+
+  useEffect(() => {
+    try {
+      const theme = localStorage.getItem("py-theme") === "dark" ? "dark" : "light";
+      const storedWallpaper = localStorage.getItem("py-wallpaper");
+      const wallpaper: PyWallpaper =
+        storedWallpaper === "plain" || storedWallpaper === "gradient" ? storedWallpaper : "owl";
+      setPyTheme(theme);
+      setPyWallpaper(wallpaper);
+      applyPyAppearance(theme, wallpaper);
+    } catch {}
+    const onAppearance = (event: Event) => {
+      const detail = (event as CustomEvent<{ theme: PyTheme; wallpaper: PyWallpaper }>).detail;
+      if (detail) { setPyTheme(detail.theme); setPyWallpaper(detail.wallpaper); }
+    };
+    window.addEventListener("py-appearance", onAppearance);
+    return () => window.removeEventListener("py-appearance", onAppearance);
+  }, []);
+
+  function changeAppearance(theme: PyTheme, wallpaper: PyWallpaper) {
+    setPyTheme(theme);
+    setPyWallpaper(wallpaper);
+    try {
+      localStorage.setItem("py-theme", theme);
+      localStorage.setItem("py-wallpaper", wallpaper);
+    } catch {}
+    applyPyAppearance(theme, wallpaper);
+    window.dispatchEvent(new CustomEvent("py-appearance", { detail: { theme, wallpaper } }));
+  }
   const [announcement, setAnnouncement] = useState("");
   const [disappearingHours, setDisappearingHours] = useState<number | null>(null);
   const [groupAvatar, setGroupAvatar] = useState("");
@@ -596,6 +681,101 @@ export default function ChatRoomPage() {
     setSending(false);
   }
 
+  async function sendSticker(sticker: (typeof STICKERS)[number]) {
+    if (!userId || sending) return;
+    if (!checkCanSend()) return;
+    setSending(true);
+    setError("");
+    const { error: sendError } = await supabase
+      .from("py_community_messages")
+      .insert({
+        room_id: roomId,
+        sender_id: userId,
+        message_type: "sticker",
+        content: sticker.src,
+        reply_to: replyTo?.id || null,
+      });
+    if (sendError) {
+      // Live message_type check constraint may not know "sticker" yet:
+      // fall back to a plain text owl so the message still gets through.
+      const { error: fallbackError } = await supabase
+        .from("py_community_messages")
+        .insert({
+          room_id: roomId,
+          sender_id: userId,
+          message_type: "text",
+          content: `🦉 ${sticker.label}`,
+          reply_to: replyTo?.id || null,
+        });
+      if (fallbackError) {
+        setError("Sticker ပို့မရပါ။ " + fallbackError.message);
+        setSending(false);
+        return;
+      }
+      setNotice("Sticker အမျိုးအစား မရသေးသဖြင့် စာသားအဖြစ် ပို့လိုက်ပါသည်။");
+    }
+    setEmojiOpen(false);
+    setReplyTo(null);
+    await loadRoom();
+    setSending(false);
+  }
+
+  // Phase 3: export the messages currently loaded on this device.
+  function exportChat(format: "txt" | "json") {
+    const exportable = messages.filter(
+      (message) =>
+        !hiddenIds.includes(message.id) &&
+        (message.sender_id === userId || !blockedIds.includes(message.sender_id))
+    );
+    const title = room?.room_type === "direct" ? headerName || "တိုက်ရိုက်စကားပြော" : room?.title || "Group Chat";
+    const stamp = new Date();
+    const yyyymmdd = `${stamp.getFullYear()}${String(stamp.getMonth() + 1).padStart(2, "0")}${String(stamp.getDate()).padStart(2, "0")}`;
+    let body: string;
+    if (format === "json") {
+      body = JSON.stringify(
+        {
+          app: "Pyinsara",
+          room: title,
+          room_id: roomId,
+          exported_at: stamp.toISOString(),
+          note: "ဖတ်ပြီးစာများသာ (loaded messages only)",
+          messages: exportable.map((message) => ({
+            sender: senderNames[message.sender_id] || (message.sender_id === userId ? "ကိုယ်တိုင်" : "အမည်မရှိ"),
+            sender_id: message.sender_id,
+            type: message.message_type,
+            text: messageText(message),
+            media_name: message.media_name,
+            created_at: message.created_at,
+          })),
+        },
+        null,
+        2
+      );
+    } else {
+      const lines = [
+        `Pyinsara Chat Backup — ${title}`,
+        `ထုတ်ယူချိန်: ${stamp.toLocaleString("my-MM")}`,
+        "မှတ်ချက်: ဒီဖုန်းမှာ ဖတ်ပြီးစာများသာ ပါဝင်သည် (loaded messages only)။ အဟောင်းစာများ လိုလျှင် အပေါ်သို့ scroll လုပ်ပြီး ထပ်ဖတ်ပြီးမှ ထုတ်ယူပါ။",
+        "",
+        ...exportable.map((message) => {
+          const name = senderNames[message.sender_id] || (message.sender_id === userId ? "ကိုယ်တိုင်" : "အမည်မရှိ");
+          return `[${new Date(message.created_at).toLocaleString("my-MM")}] ${name}: ${messageText(message)}`;
+        }),
+      ];
+      body = lines.join("\n");
+    }
+    const blob = new Blob([body], { type: format === "json" ? "application/json" : "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `pyinsara-chat-${yyyymmdd}.${format}`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setNotice(`Chat backup (${exportable.length} စာ) ထုတ်ယူပြီးပါပြီ။ ဖတ်ပြီးစာများသာ ပါဝင်သည်။`);
+  }
+
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [uploading, setUploading] = useState(false);
@@ -836,7 +1016,9 @@ export default function ChatRoomPage() {
   }
 
   async function copyMessage(message: Message) {
-    const text = message.content || "";
+    const text = message.message_type === "sticker"
+      ? `🦉 ${stickerLabel(message.content)}`
+      : message.content || "";
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
@@ -1215,7 +1397,7 @@ export default function ChatRoomPage() {
   }
 
   return (
-    <main className="flex min-h-screen flex-col bg-[#fffaf5] text-[#302326]">
+    <main className="py-community flex min-h-screen flex-col bg-[#fffaf5] text-[#302326]">
       <header className="sticky top-0 z-20 flex items-center gap-2 bg-[#791e30] px-3 py-3 text-white shadow">
         <Link
           href="/community"
@@ -1357,6 +1539,28 @@ export default function ChatRoomPage() {
               </label>
             )}
             <p className="text-xs text-stone-400">ပျောက်ကွယ်စာသည် ဒီဖုန်းတွင် ပြသမှုကိုသာ ဖျောက်ထားခြင်းဖြစ်ပြီး Server မှ အပြီးတိုင် ဖျက်ခြင်း မဟုတ်သေးပါ။</p>
+            <div>
+              <p className="mb-1 font-bold text-[#791e30]">💾 Chat Backup ထုတ်ယူရန်</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => exportChat("txt")} className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]">📄 .txt ထုတ်ယူမည်</button>
+                <button type="button" onClick={() => exportChat("json")} className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]">🗂️ .json ထုတ်ယူမည်</button>
+              </div>
+              <p className="mt-1 text-xs text-stone-400">ဒီဖုန်းမှာ ဖတ်ပြီးစာများ ({messages.length} စာ) သာ ပါဝင်မည်။ အဟောင်းစာများ လိုလျှင် အရင် အပေါ်သို့ scroll လုပ်ပြီး ထပ်ဖတ်ပါ။</p>
+            </div>
+            <div>
+              <p className="mb-1 font-bold text-[#791e30]">🎨 အသွင်အပြင် (Theme)</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" aria-pressed={pyTheme === "light"} onClick={() => changeAppearance("light", pyWallpaper)} className={`rounded-lg px-3 py-2 font-bold ${pyTheme === "light" ? "bg-[#791e30] text-white" : "bg-[#fff5e8] text-[#791e30]"}`}>☀️ အလင်း</button>
+                <button type="button" aria-pressed={pyTheme === "dark"} onClick={() => changeAppearance("dark", pyWallpaper)} className={`rounded-lg px-3 py-2 font-bold ${pyTheme === "dark" ? "bg-[#791e30] text-white" : "bg-[#fff5e8] text-[#791e30]"}`}>🌙 အမှောင်</button>
+              </div>
+              <p className="mb-1 mt-2 font-bold text-[#791e30]">🖼️ နောက်ခံ (Wallpaper)</p>
+              <div className="flex flex-wrap gap-2">
+                {([["owl", "🦉 ဇီးကွက်"], ["plain", "⬜ ရိုးရိုး"], ["gradient", "🌈 Gradient"]] as [PyWallpaper, string][]).map(([value, label]) => (
+                  <button key={value} type="button" aria-pressed={pyWallpaper === value} onClick={() => changeAppearance(pyTheme, value)} className={`rounded-lg px-3 py-2 font-bold ${pyWallpaper === value ? "bg-[#791e30] text-white" : "bg-[#fff5e8] text-[#791e30]"}`}>{label}</button>
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-stone-400">ဒီဖုန်း Browser တွင်သာ သိမ်းထားပြီး Community စာမျက်နှာများတွင်သာ သက်ရောက်သည်။</p>
+            </div>
           </div>
         </div>
       )}
@@ -1375,14 +1579,14 @@ export default function ChatRoomPage() {
               const keyword = searchQuery.trim().toLowerCase();
               const matches = visibleMessages.filter((message) =>
                 !message.is_deleted &&
-                `${message.content || ""} ${message.media_name || ""}`.toLowerCase().includes(keyword)
+                `${message.content || ""} ${message.media_name || ""} ${messageText(message)}`.toLowerCase().includes(keyword)
               );
               return (
                 <div className="mt-2 max-h-48 overflow-y-auto">
                   <p className="text-xs font-bold text-[#791e30]">တွေ့ရှိမှု {matches.length} ခု (ဖတ်ပြီးစာများထဲမှ)</p>
                   {matches.slice(-20).reverse().map((message) => (
                     <button key={message.id} type="button" onClick={() => scrollToMessage(message.id)} className="mt-1 block w-full truncate rounded-lg bg-[#fffaf5] px-3 py-2 text-left text-sm">
-                      {message.content || message.media_name || "ဖိုင်"}
+                      {messageText(message)}
                     </button>
                   ))}
                 </div>
@@ -1396,7 +1600,7 @@ export default function ChatRoomPage() {
         const pinned = pinnedMessage || [...messages].reverse().find((message) => message.is_pinned && !message.is_deleted);
         return pinned ? (
           <button type="button" onClick={() => scrollToMessage(pinned.id)} className="border-b border-[#eadcc8] bg-[#fff5e8] px-3 py-2 text-left text-xs text-[#791e30]">
-            <span className="mx-auto block max-w-2xl truncate">📌 <b>Pin လုပ်ထားသောစာ:</b> {pinned.content || pinned.media_name || "ဖိုင်"}</span>
+            <span className="mx-auto block max-w-2xl truncate">📌 <b>Pin လုပ်ထားသောစာ:</b> {messageText(pinned)}</span>
           </button>
         ) : null;
       })()}
@@ -1488,7 +1692,7 @@ export default function ChatRoomPage() {
 
                 {message.reply_to && (
                   <div className="mb-2 rounded-lg bg-black/10 px-2 py-1 text-xs">
-                    {messages.find((m) => m.id === message.reply_to)?.content || "ပြန်စာ"}
+                    {(() => { const quoted = messages.find((m) => m.id === message.reply_to); return quoted ? messageText(quoted) : "ပြန်စာ"; })()}
                   </div>
                 )}
 
@@ -1562,6 +1766,17 @@ export default function ChatRoomPage() {
                   <p className="whitespace-pre-wrap break-words text-sm">
                     {message.content}
                   </p>
+                ) : message.message_type === "sticker" ? (
+                  isStickerPath(message.content) ? (
+                    <img
+                      src={message.content}
+                      alt={`🦉 ${stickerLabel(message.content)}`}
+                      className="h-32 w-32 object-contain"
+                      draggable={false}
+                    />
+                  ) : (
+                    <p className="whitespace-pre-wrap break-words text-sm">🦉 {stickerLabel(message.content)}</p>
+                  )
                 ) : message.message_type === "location" ? (
                   (() => {
                     const location = parseSharedLocation(message.content);
@@ -1642,7 +1857,7 @@ export default function ChatRoomPage() {
                     >
                       Reply
                     </button>
-                    {message.message_type === "text" && message.content && (
+                    {((message.message_type === "text" && message.content) || message.message_type === "sticker") && (
                       <button
                         type="button"
                         onClick={() => void copyMessage(message)}
@@ -1849,7 +2064,7 @@ export default function ChatRoomPage() {
                   Reply ပြန်မည့်စာ
                 </p>
                 <p className="truncate text-sm text-stone-600">
-                  {replyTo.content || "ဖျက်ထားသောစာ"}
+                  {messageText(replyTo)}
                 </p>
               </div>
               <button
@@ -1871,10 +2086,29 @@ export default function ChatRoomPage() {
             </div>
           )}
           {emojiOpen && (
-            <div className="grid grid-cols-8 gap-1 rounded-2xl border border-[#eadcc8] bg-[#fffaf5] p-2">
-              {EMOJIS.map((emoji) => (
-                <button key={emoji} type="button" onClick={() => { setDraft((value) => value + emoji); notifyTyping(); }} className="rounded-lg py-1 text-xl hover:bg-white">{emoji}</button>
-              ))}
+            <div className="rounded-2xl border border-[#eadcc8] bg-[#fffaf5] p-2">
+              <div className="grid grid-cols-8 gap-1">
+                {EMOJIS.map((emoji) => (
+                  <button key={emoji} type="button" onClick={() => { setDraft((value) => value + emoji); notifyTyping(); }} className="rounded-lg py-1 text-xl hover:bg-white">{emoji}</button>
+                ))}
+              </div>
+              <p className="mb-1 mt-2 text-xs font-bold text-[#791e30]">🦉 ဇီးကွက် Sticker</p>
+              <div className="grid grid-cols-6 gap-1">
+                {STICKERS.map((sticker) => (
+                  <button
+                    key={sticker.src}
+                    type="button"
+                    disabled={sending}
+                    onClick={() => void sendSticker(sticker)}
+                    aria-label={`Sticker: ${sticker.label}`}
+                    title={sticker.label}
+                    className="rounded-xl p-1 hover:bg-white disabled:opacity-40"
+                  >
+                    <img src={sticker.src} alt={sticker.label} className="mx-auto h-14 w-14 object-contain" draggable={false} />
+                    <span className="block truncate text-[10px] text-stone-500">{sticker.label}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
           <div className="flex items-end gap-2">

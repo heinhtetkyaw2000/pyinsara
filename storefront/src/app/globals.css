@@ -80,3 +80,53 @@ img {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Phase 3: community appearance. Scoped to .py-community so the rest of
+   the storefront is untouched; light theme (default) has no overrides.
+   Attribute selectors match Tailwind arbitrary-value class names. */
+html[data-py-wallpaper="plain"] .py-community .py-owl-bg {
+  display: none;
+}
+html[data-py-wallpaper="gradient"] .py-community {
+  background: linear-gradient(160deg, #fff3e0 0%, #fbe4ec 55%, #e8eaf6 100%);
+}
+html[data-py-theme="dark"][data-py-wallpaper="gradient"] .py-community {
+  background: linear-gradient(160deg, #2a1a20 0%, #241a2e 55%, #16202e 100%);
+}
+html[data-py-theme="dark"] .py-community {
+  background-color: #1d1518;
+  color: #f3e9e2;
+}
+html[data-py-theme="dark"] .py-community .bg-white,
+html[data-py-theme="dark"] .py-community [class*="bg-[#fffaf5]"],
+html[data-py-theme="dark"] .py-community [class*="bg-[#fff5e8]"],
+html[data-py-theme="dark"] .py-community [class*="bg-[#f7f1e8]"] {
+  background-color: #2a1f24;
+}
+html[data-py-theme="dark"] .py-community [class*="text-[#302326]"],
+html[data-py-theme="dark"] .py-community .text-stone-600,
+html[data-py-theme="dark"] .py-community .text-stone-700 {
+  color: #f3e9e2;
+}
+html[data-py-theme="dark"] .py-community .text-stone-500,
+html[data-py-theme="dark"] .py-community .text-stone-400 {
+  color: #b8a89f;
+}
+html[data-py-theme="dark"] .py-community [class*="text-[#791e30]"] {
+  color: #e8a7b8;
+}
+html[data-py-theme="dark"] .py-community [class*="border-[#eadcc8]"],
+html[data-py-theme="dark"] .py-community [class*="border-[#e7d7b8]"],
+html[data-py-theme="dark"] .py-community [class*="border-[#f1e8dd]"] {
+  border-color: #46333c;
+}
+html[data-py-theme="dark"] .py-community input,
+html[data-py-theme="dark"] .py-community textarea,
+html[data-py-theme="dark"] .py-community select {
+  background-color: #2a1f24;
+  color: #f3e9e2;
+  border-color: #46333c;
+}
+html[data-py-theme="dark"] .py-community .py-owl-bg img {
+  opacity: 0.07;
+}

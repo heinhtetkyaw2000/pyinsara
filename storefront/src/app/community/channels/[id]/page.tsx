@@ -22,6 +22,7 @@ type ChannelMember = {
   user_id: string;
   role: string;
   joined_at: string;
+  status?: string | null;
 };
 
 type ChannelInvite = {
@@ -54,7 +55,31 @@ type Post = {
   is_edited: boolean;
   is_deleted: boolean;
   created_at: string;
+  // Phase 3 column: present only after the Phase 3 SQL runs (select * above).
+  scheduled_at?: string | null;
   media_url?: string | null;
+};
+
+type ChannelPoll = {
+  id: string;
+  channel_id: string;
+  question: string;
+  options: string[];
+  created_by: string | null;
+  created_at: string;
+};
+
+type PollVote = {
+  poll_id: string;
+  user_id: string;
+  option_index: number;
+};
+
+type ChannelBan = {
+  channel_id: string;
+  user_id: string;
+  banned_by: string | null;
+  created_at: string;
 };
 
 export default function ChannelDetailPage() {
@@ -87,6 +112,25 @@ export default function ChannelDetailPage() {
   const [channelMuted, setChannelMuted] = useState<boolean | null>(null);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  // Phase 3 state (all backed by tolerant queries; inactive pre-SQL).
+  const [polls, setPolls] = useState<ChannelPoll[]>([]);
+  const [pollsAvailable, setPollsAvailable] = useState<boolean | null>(null);
+  const [pollVotes, setPollVotes] = useState<Record<string, PollVote[]>>({});
+  const [showPollForm, setShowPollForm] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState("");
+  const [pollOptions, setPollOptions] = useState<string[]>(["", "", "", ""]);
+  const [pollBusy, setPollBusy] = useState(false);
+  const [scheduledAt, setScheduledAt] = useState("");
+  const [albumFiles, setAlbumFiles] = useState<File[]>([]);
+  const albumRef = useRef<HTMLInputElement>(null);
+  const [bans, setBans] = useState<ChannelBan[]>([]);
+  const [bannedSelf, setBannedSelf] = useState(false);
+  const [joinApproval, setJoinApproval] = useState<boolean | null>(null);
+  const [memberStatus, setMemberStatus] = useState("");
+  const [showAnalytics, setShowAnalytics] = useState(false);
+  const [analyticsReactions, setAnalyticsReactions] = useState<number | null>(null);
+  const [analyticsViews, setAnalyticsViews] = useState<number | null>(null);
+  const viewRecordedFor = useRef("");
 
   const galleryRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLInputElement>(null);
@@ -96,6 +140,7 @@ export default function ChannelDetailPage() {
   const isOwner = !!channel && channel.owner_id === userId;
   const canPost =
     isOwner || memberRole === "owner" || memberRole === "admin";
+  const isPending = memberStatus === "pending" && !canPost;
 
   const loadChannel = useCallback(async () => {
     if (!hasLoadedOnce.current) setLoading(true);
@@ -162,6 +207,101 @@ export default function ChannelDetailPage() {
       setChannelMuted(null);
     }
 
+    // Phase 3 tolerant loads: join approval, own member status, ban check,
+    // polls + votes, ban list (owner/admin), record own view once.
+    const ownerOrAdmin =
+      currentChannel.owner_id === currentUserId ||
+      membership?.role === "owner" ||
+      membership?.role === "admin";
+    try {
+      const { data: ja, error: jaError } = await supabase
+        .from("py_community_channels")
+        .select("join_approval")
+        .eq("id", channelId)
+        .maybeSingle();
+      setJoinApproval(jaError ? null : !!(ja as { join_approval?: boolean } | null)?.join_approval);
+    } catch { setJoinApproval(null); }
+    try {
+      const { data: st, error: stError } = await supabase
+        .from("py_community_channel_members")
+        .select("status")
+        .eq("channel_id", channelId)
+        .eq("user_id", currentUserId)
+        .maybeSingle();
+      setMemberStatus(stError ? "" : ((st as { status?: string } | null)?.status || ""));
+    } catch { setMemberStatus(""); }
+    try {
+      const { data: banRow, error: banError } = await supabase
+        .from("py_community_channel_bans")
+        .select("user_id")
+        .eq("channel_id", channelId)
+        .eq("user_id", currentUserId)
+        .maybeSingle();
+      setBannedSelf(!banError && !!banRow);
+    } catch { setBannedSelf(false); }
+    try {
+      const { data: pollRows, error: pollError } = await supabase
+        .from("py_community_channel_polls")
+        .select("id,channel_id,question,options,created_by,created_at")
+        .eq("channel_id", channelId)
+        .order("created_at", { ascending: false })
+        .limit(10);
+      if (pollError) {
+        setPollsAvailable(false);
+        setPolls([]);
+        setPollVotes({});
+      } else {
+        setPollsAvailable(true);
+        const loadedPolls = ((pollRows || []) as ChannelPoll[]).map((poll) => ({
+          ...poll,
+          options: Array.isArray(poll.options) ? poll.options.map(String) : [],
+        }));
+        setPolls(loadedPolls);
+        if (loadedPolls.length) {
+          const { data: voteRows, error: voteError } = await supabase
+            .from("py_community_poll_votes")
+            .select("poll_id,user_id,option_index")
+            .in("poll_id", loadedPolls.map((poll) => poll.id));
+          const groupedVotes: Record<string, PollVote[]> = {};
+          if (!voteError) {
+            ((voteRows || []) as PollVote[]).forEach((vote) => {
+              (groupedVotes[vote.poll_id] ||= []).push(vote);
+            });
+          }
+          setPollVotes(groupedVotes);
+        } else {
+          setPollVotes({});
+        }
+      }
+    } catch {
+      setPollsAvailable(false);
+      setPolls([]);
+      setPollVotes({});
+    }
+    if (ownerOrAdmin) {
+      try {
+        const { data: banRows, error: banListError } = await supabase
+          .from("py_community_channel_bans")
+          .select("channel_id,user_id,banned_by,created_at")
+          .eq("channel_id", channelId)
+          .order("created_at", { ascending: false });
+        setBans(banListError ? [] : ((banRows || []) as ChannelBan[]));
+      } catch { setBans([]); }
+    } else {
+      setBans([]);
+    }
+    if (viewRecordedFor.current !== `${channelId}:${currentUserId}`) {
+      viewRecordedFor.current = `${channelId}:${currentUserId}`;
+      try {
+        await supabase
+          .from("py_community_channel_views")
+          .upsert(
+            { channel_id: channelId, user_id: currentUserId, viewed_at: new Date().toISOString() },
+            { onConflict: "channel_id,user_id" }
+          );
+      } catch { /* views table may not exist yet */ }
+    }
+
     const { data: memberRows, error: membersError } = await supabase
       .from("py_community_channel_members")
       .select("user_id,role,joined_at")
@@ -174,6 +314,23 @@ export default function ChannelDetailPage() {
     } else {
       setChannelMembers((memberRows || []) as ChannelMember[]);
     }
+
+    // Phase 3: merge member statuses tolerantly (column may not exist yet).
+    try {
+      const { data: statusRows, error: statusError } = await supabase
+        .from("py_community_channel_members")
+        .select("user_id,status")
+        .eq("channel_id", channelId);
+      if (!statusError && statusRows) {
+        const statusByUser = new Map(
+          (statusRows as { user_id: string; status?: string | null }[])
+            .map((row) => [row.user_id, row.status || "active"])
+        );
+        setChannelMembers((old) =>
+          old.map((member) => ({ ...member, status: statusByUser.get(member.user_id) || "active" }))
+        );
+      }
+    } catch { /* status column may not exist yet */ }
 
     if (currentChannel.owner_id === currentUserId || membership?.role === "admin") {
       const { data: inviteRows, error: inviteError } = await supabase
@@ -224,6 +381,28 @@ export default function ChannelDetailPage() {
 
     setPosts(postsWithMedia);
 
+    // Phase 3 analytics counts (owner/admin only, tolerant).
+    if (currentChannel.owner_id === currentUserId || membership?.role === "admin" || membership?.role === "owner") {
+      try {
+        if (rows.length) {
+          const { count, error: reactionError } = await supabase
+            .from("py_community_channel_reactions")
+            .select("id", { count: "exact", head: true })
+            .in("post_id", rows.map((post) => post.id));
+          setAnalyticsReactions(reactionError ? null : (count ?? 0));
+        } else {
+          setAnalyticsReactions(0);
+        }
+      } catch { setAnalyticsReactions(null); }
+      try {
+        const { count, error: viewError } = await supabase
+          .from("py_community_channel_views")
+          .select("user_id", { count: "exact", head: true })
+          .eq("channel_id", channelId);
+        setAnalyticsViews(viewError ? null : (count ?? 0));
+      } catch { setAnalyticsViews(null); }
+    }
+
     if (rows.length) {
       const { data: commentRows, error: commentError } = await supabase
         .from("py_community_channel_comments")
@@ -257,6 +436,25 @@ export default function ChannelDetailPage() {
   useEffect(() => {
     void loadChannel();
   }, [loadChannel]);
+
+  // Phase 3: draft autosave per channel (localStorage).
+  useEffect(() => {
+    try {
+      const draft = window.localStorage.getItem(`py-channel-draft-${channelId}`);
+      if (draft) setContent(draft);
+    } catch { /* storage unavailable */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channelId]);
+
+  useEffect(() => {
+    try {
+      if (content) {
+        window.localStorage.setItem(`py-channel-draft-${channelId}`, content);
+      } else {
+        window.localStorage.removeItem(`py-channel-draft-${channelId}`);
+      }
+    } catch { /* storage unavailable */ }
+  }, [content, channelId]);
 
   useEffect(() => {
     return () => {
@@ -296,13 +494,45 @@ export default function ChannelDetailPage() {
     setBusy(true);
     setError("");
 
-    const { error: joinError } = await supabase
-      .from("py_community_channel_members")
-      .insert({
-        channel_id: channel.id,
-        user_id: userId,
-        role: "subscriber",
-      });
+    // Phase 3: banned users cannot rejoin (tolerant pre-SQL).
+    try {
+      const { data: banRow, error: banError } = await supabase
+        .from("py_community_channel_bans")
+        .select("user_id")
+        .eq("channel_id", channel.id)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (!banError && banRow) {
+        setBannedSelf(true);
+        setError("သင်သည် ဒီ Channel မှ ပိတ်ပင် (Ban) ခံထားရသောကြောင့် ပြန်ဝင်မရပါ။");
+        setBusy(false);
+        return;
+      }
+    } catch { /* bans table may not exist yet */ }
+
+    const baseRow = {
+      channel_id: channel.id,
+      user_id: userId,
+      role: "subscriber",
+    };
+    // Phase 3: join approval -> pending status, retry without it pre-SQL.
+    let joinError: { message: string } | null = null;
+    if (joinApproval) {
+      const pendingInsert = await supabase
+        .from("py_community_channel_members")
+        .insert({ ...baseRow, status: "pending" });
+      if (pendingInsert.error) {
+        const retry = await supabase
+          .from("py_community_channel_members")
+          .insert(baseRow);
+        joinError = retry.error;
+      }
+    } else {
+      const plainInsert = await supabase
+        .from("py_community_channel_members")
+        .insert(baseRow);
+      joinError = plainInsert.error;
+    }
 
     if (joinError) {
       setError(joinError.message);
@@ -475,6 +705,217 @@ export default function ChannelDetailPage() {
     setBusy(false);
   }
 
+  // ---- Phase 3 actions -----------------------------------------------------
+  async function createPoll() {
+    if (!channel || !canPost || pollBusy) return;
+    const question = pollQuestion.trim();
+    const options = pollOptions.map((option) => option.trim()).filter(Boolean);
+    if (!question) {
+      setError("မဲပေးရန် မေးခွန်း ထည့်ပါ။");
+      return;
+    }
+    if (options.length < 2) {
+      setError("ရွေးချယ်စရာ အနည်းဆုံး 2 ခု ထည့်ပါ။");
+      return;
+    }
+    setPollBusy(true);
+    setError("");
+    try {
+      const { error: pollError } = await supabase
+        .from("py_community_channel_polls")
+        .insert({
+          channel_id: channel.id,
+          question,
+          options,
+          created_by: userId,
+        });
+      if (pollError) throw pollError;
+      // Announce as a normal channel post (best effort, never blocks the poll).
+      try {
+        await supabase.from("py_community_channel_posts").insert({
+          channel_id: channel.id,
+          author_id: userId,
+          content: `📊 မဲပေးရန် - ${question}`,
+          media_path: null,
+          media_name: null,
+          media_mime: null,
+        });
+      } catch { /* announcement is optional */ }
+      setPollQuestion("");
+      setPollOptions(["", "", "", ""]);
+      setShowPollForm(false);
+      await loadChannel();
+    } catch {
+      setError("မဲပေးရန် ဖန်တီးမရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+    }
+    setPollBusy(false);
+  }
+
+  async function votePoll(poll: ChannelPoll, optionIndex: number) {
+    if (!userId || pollBusy || isPending || !(isOwner || memberRole)) return;
+    const mine = (pollVotes[poll.id] || []).find((vote) => vote.user_id === userId);
+    setPollBusy(true);
+    setError("");
+    try {
+      if (mine && mine.option_index === optionIndex) {
+        const { error: deleteError } = await supabase
+          .from("py_community_poll_votes")
+          .delete()
+          .eq("poll_id", poll.id)
+          .eq("user_id", userId);
+        if (deleteError) throw deleteError;
+      } else {
+        const { error: voteError } = await supabase
+          .from("py_community_poll_votes")
+          .upsert(
+            { poll_id: poll.id, user_id: userId, option_index: optionIndex },
+            { onConflict: "poll_id,user_id" }
+          );
+        if (voteError) throw voteError;
+      }
+      await loadChannel();
+    } catch {
+      setError("မဲပေးမရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+    }
+    setPollBusy(false);
+  }
+
+  async function banMember(member: ChannelMember) {
+    if (!channel || busy || member.role === "owner") return;
+    if (member.role === "admin" && !isOwner) {
+      setError("Admin ကို Owner သာ ပိတ်ပင်နိုင်ပါတယ်။");
+      return;
+    }
+    if (!window.confirm("ဒီ Member ကို Ban လုပ်မှာ သေချာပါသလား? Channel မှ ဖယ်ရှားပြီး ပြန်ဝင်ခွင့် ပိတ်ပါမည်။")) return;
+    setBusy(true);
+    setError("");
+    let banSaved = true;
+    try {
+      const { error: banError } = await supabase
+        .from("py_community_channel_bans")
+        .upsert(
+          { channel_id: channel.id, user_id: member.user_id, banned_by: userId },
+          { onConflict: "channel_id,user_id" }
+        );
+      if (banError) banSaved = false;
+    } catch { banSaved = false; }
+    const { error: rpcError } = await supabase.rpc(
+      "py_community_remove_channel_member",
+      { p_channel_id: channel.id, p_user_id: member.user_id }
+    );
+    if (rpcError) {
+      setError(`Member ဖယ်ရှားမရပါ။ ${rpcError.message}`);
+    } else {
+      if (!banSaved) {
+        setError("Member ကို ဖယ်ရှားပြီးပါပြီ။ Ban မှတ်တမ်း သိမ်းမရသေးပါ (Database SQL run ပြီးမှ ပြန်ဝင်ခွင့် ပိတ်နိုင်ပါမည်)။");
+      }
+      await loadChannel();
+    }
+    setBusy(false);
+  }
+
+  async function unbanMember(ban: ChannelBan) {
+    if (!channel || busy) return;
+    if (!window.confirm("ဒီသူ၏ Ban ကို ဖြုတ်မှာ သေချာပါသလား?")) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: unbanError } = await supabase
+        .from("py_community_channel_bans")
+        .delete()
+        .eq("channel_id", channel.id)
+        .eq("user_id", ban.user_id);
+      if (unbanError) throw unbanError;
+      await loadChannel();
+    } catch {
+      setError("Ban ဖြုတ်မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+    }
+    setBusy(false);
+  }
+
+  async function toggleJoinApproval() {
+    if (!channel || busy || !canPost) return;
+    const next = !(joinApproval ?? false);
+    const previous = joinApproval;
+    setJoinApproval(next);
+    try {
+      const { error: updateError } = await supabase
+        .from("py_community_channels")
+        .update({ join_approval: next })
+        .eq("id", channel.id);
+      if (updateError) throw updateError;
+    } catch {
+      setJoinApproval(previous);
+      setError("ဝင်ခွင့်အတည်ပြုစနစ် ဖွင့်/ပိတ် မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+    }
+  }
+
+  async function approveMember(member: ChannelMember) {
+    if (!channel || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { error: updateError } = await supabase
+        .from("py_community_channel_members")
+        .update({ status: "active" })
+        .eq("channel_id", channel.id)
+        .eq("user_id", member.user_id);
+      if (updateError) throw updateError;
+      await loadChannel();
+    } catch {
+      setError("အတည်ပြုမရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။");
+    }
+    setBusy(false);
+  }
+
+  async function rejectMember(member: ChannelMember) {
+    if (!channel || busy) return;
+    if (!window.confirm("ဒီဝင်ခွင့်တောင်းဆိုမှုကို ငြင်းပယ်မှာ သေချာပါသလား?")) return;
+    setBusy(true);
+    setError("");
+    const { error: rpcError } = await supabase.rpc(
+      "py_community_remove_channel_member",
+      { p_channel_id: channel.id, p_user_id: member.user_id }
+    );
+    if (rpcError) {
+      // Fall back to a direct delete (may be allowed by RLS).
+      const { error: deleteError } = await supabase
+        .from("py_community_channel_members")
+        .delete()
+        .eq("channel_id", channel.id)
+        .eq("user_id", member.user_id);
+      if (deleteError) {
+        setError(`ငြင်းပယ်မရပါ။ ${rpcError.message}`);
+      } else {
+        await loadChannel();
+      }
+    } else {
+      await loadChannel();
+    }
+    setBusy(false);
+  }
+
+  function chooseAlbum(files: FileList | null) {
+    setAttachmentMenu(false);
+    if (!files || files.length === 0) return;
+    const images = Array.from(files).filter((file) => file.type.startsWith("image/"));
+    if (images.length !== files.length) {
+      setError("Album အတွက် ဓာတ်ပုံများကိုသာ ရွေးပါ။");
+      return;
+    }
+    if (images.some((file) => file.size > 50 * 1024 * 1024)) {
+      setError("ဓာတ်ပုံတစ်ပုံလျှင် 50MB ထက် မကျော်ရပါ။");
+      return;
+    }
+    if (images.length > 10) {
+      setError("Album တစ်ကြိမ်လျှင် ဓာတ်ပုံ 10 ပုံအထိသာ တင်နိုင်ပါတယ်။");
+      return;
+    }
+    setError("");
+    clearSelectedFile();
+    setAlbumFiles(images);
+  }
+
   function clearSelectedFile() {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl("");
@@ -493,6 +934,7 @@ export default function ChannelDetailPage() {
 
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setError("");
+    setAlbumFiles([]);
     setSelectedFile(file);
     setUploadPercent(0);
     setPreviewUrl(URL.createObjectURL(file));
@@ -593,6 +1035,96 @@ export default function ChannelDetailPage() {
     );
   }
 
+  async function uploadChannelFile(file: File) {
+    if (!channel) throw new Error("Channel မရှိပါ။");
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const mediaPath = `${channel.id}/${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`;
+    const mediaMime = file.type || "application/octet-stream";
+
+    const { data: sessionData, error: sessionError } =
+      await supabase.auth.getSession();
+    if (sessionError || !sessionData.session?.access_token) {
+      throw new Error("Login Session မရှိပါ။ ပြန်ဝင်ပေးပါ။");
+    }
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseKey =
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!supabaseUrl || !supabaseKey) {
+      throw new Error("Supabase Environment Variables မရှိပါ။");
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      const upload = new tus.Upload(file, {
+        endpoint: `${supabaseUrl}/storage/v1/upload/resumable`,
+        headers: {
+          authorization: `Bearer ${sessionData.session!.access_token}`,
+          apikey: supabaseKey,
+          "x-upsert": "false",
+        },
+        metadata: {
+          bucketName: "py-community-media",
+          objectName: mediaPath,
+          contentType: mediaMime,
+          cacheControl: "3600",
+        },
+        chunkSize: 6 * 1024 * 1024,
+        retryDelays: [0, 3000, 5000, 10000, 20000],
+        removeFingerprintOnSuccess: true,
+        onError(error) {
+          reject(error);
+        },
+        onProgress(bytesUploaded, bytesTotal) {
+          const percent = bytesTotal > 0
+            ? Math.min(100, Math.round((bytesUploaded / bytesTotal) * 100))
+            : 0;
+          setUploadPercent(percent);
+          setUploadStatus(`ဖိုင် Upload လုပ်နေသည်... ${percent}%`);
+        },
+        onSuccess() {
+          setUploadPercent(100);
+          resolve();
+        },
+      });
+      upload.start();
+    });
+
+    return { mediaPath, mediaName: file.name, mediaMime };
+  }
+
+  // Insert a channel post. When a schedule time is set it is included in the
+  // insert; if that fails (e.g. scheduled_at column not created yet) retry
+  // once without it so posting never breaks pre-SQL.
+  async function insertChannelPost(row: {
+    content: string | null;
+    media_path: string | null;
+    media_name: string | null;
+    media_mime: string | null;
+  }, scheduledIso: string | null): Promise<{ error: string | null; scheduledApplied: boolean }> {
+    if (!channel) return { error: "Channel မရှိပါ။", scheduledApplied: false };
+    const base = { channel_id: channel.id, author_id: userId, ...row };
+    if (scheduledIso) {
+      const scheduledInsert = await supabase
+        .from("py_community_channel_posts")
+        .insert({ ...base, scheduled_at: scheduledIso });
+      if (!scheduledInsert.error) return { error: null, scheduledApplied: true };
+      const retry = await supabase
+        .from("py_community_channel_posts")
+        .insert(base);
+      return {
+        error: retry.error ? retry.error.message : null,
+        scheduledApplied: false,
+      };
+    }
+    const plainInsert = await supabase
+      .from("py_community_channel_posts")
+      .insert(base);
+    return {
+      error: plainInsert.error ? plainInsert.error.message : null,
+      scheduledApplied: false,
+    };
+  }
+
   async function sendPost(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -600,13 +1132,75 @@ export default function ChannelDetailPage() {
 
     const message = content.trim();
 
-    if (!message && !selectedFile) {
+    if (!message && !selectedFile && albumFiles.length === 0) {
       setError("စာသား သို့မဟုတ် ဖိုင်တစ်ခု ထည့်ပါ။");
       return;
     }
 
+    let scheduledIso: string | null = null;
+    if (scheduledAt) {
+      const when = new Date(scheduledAt);
+      if (Number.isNaN(when.getTime())) {
+        setError("အချိန်သတ်မှတ်ချက် မှားယွင်းနေပါတယ်။");
+        return;
+      }
+      scheduledIso = when.toISOString();
+    }
+
     setSending(true);
     setError("");
+    let scheduledApplied = true;
+
+    // Album: sequential image posts, caption on the first post only.
+    if (albumFiles.length > 0) {
+      for (let index = 0; index < albumFiles.length; index += 1) {
+        const file = albumFiles[index];
+        setUploadPercent(0);
+        setUploadStatus(`Album ဓာတ်ပုံ ${index + 1}/${albumFiles.length} တင်နေသည်...`);
+        let uploaded: { mediaPath: string; mediaName: string; mediaMime: string };
+        try {
+          uploaded = await uploadChannelFile(file);
+        } catch (uploadError) {
+          setUploadStatus("");
+          setUploadPercent(0);
+          setError(
+            `Album ဓာတ်ပုံ ${index + 1} Upload မအောင်မြင်ပါ။ ${
+              uploadError instanceof Error ? uploadError.message : String(uploadError)
+            }`
+          );
+          setSending(false);
+          await loadChannel();
+          return;
+        }
+        const result = await insertChannelPost({
+          content: index === 0 ? (message || null) : null,
+          media_path: uploaded.mediaPath,
+          media_name: uploaded.mediaName,
+          media_mime: uploaded.mediaMime,
+        }, scheduledIso);
+        if (scheduledIso && !result.scheduledApplied) scheduledApplied = false;
+        if (result.error) {
+          await supabase.storage.from("py-community-media").remove([uploaded.mediaPath]);
+          setError(`Album Post တင်မရပါ။ ${result.error}`);
+          setUploadStatus("");
+          setSending(false);
+          await loadChannel();
+          return;
+        }
+      }
+      setAlbumFiles([]);
+      setContent("");
+      setScheduledAt("");
+      setUploadStatus("");
+      setUploadPercent(0);
+      setSending(false);
+      if (scheduledIso && !scheduledApplied) {
+        setError("Album တင်ပြီးပါပြီ။ အချိန်သတ်မှတ်ချက် မသိမ်းရသေးပါ (Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်)။");
+      }
+      await loadChannel();
+      return;
+    }
+
     setUploadStatus(selectedFile ? "ဖိုင် Upload လုပ်ရန် ပြင်ဆင်နေသည်..." : "Post တင်နေသည်...");
 
     let mediaPath: string | null = null;
@@ -614,66 +1208,13 @@ export default function ChannelDetailPage() {
     let mediaMime: string | null = null;
 
     if (selectedFile) {
-      const safeName = selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-      mediaPath = `${channel.id}/${userId}/${Date.now()}-${safeName}`;
-      mediaName = selectedFile.name;
-      mediaMime = selectedFile.type || "application/octet-stream";
-
       setUploadPercent(0);
       setUploadStatus("ဖိုင် Upload လုပ်နေသည်...");
-
       try {
-        const { data: sessionData, error: sessionError } =
-          await supabase.auth.getSession();
-
-        if (sessionError || !sessionData.session?.access_token) {
-          throw new Error("Login Session မရှိပါ။ ပြန်ဝင်ပေးပါ။");
-        }
-
-        const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-        const supabaseKey =
-          process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-        if (!supabaseUrl || !supabaseKey) {
-          throw new Error("Supabase Environment Variables မရှိပါ။");
-        }
-
-        await new Promise<void>((resolve, reject) => {
-          const upload = new tus.Upload(selectedFile, {
-            endpoint: `${supabaseUrl}/storage/v1/upload/resumable`,
-            headers: {
-              authorization: `Bearer ${sessionData.session!.access_token}`,
-              apikey: supabaseKey,
-              "x-upsert": "false",
-            },
-            metadata: {
-              bucketName: "py-community-media",
-              objectName: mediaPath!,
-              contentType: mediaMime!,
-              cacheControl: "3600",
-            },
-            chunkSize: 6 * 1024 * 1024,
-            retryDelays: [0, 3000, 5000, 10000, 20000],
-            removeFingerprintOnSuccess: true,
-            onError(error) {
-              reject(error);
-            },
-            onProgress(bytesUploaded, bytesTotal) {
-              const percent = bytesTotal > 0
-                ? Math.min(100, Math.round((bytesUploaded / bytesTotal) * 100))
-                : 0;
-              setUploadPercent(percent);
-              setUploadStatus(`ဖိုင် Upload လုပ်နေသည်... ${percent}%`);
-            },
-            onSuccess() {
-              setUploadPercent(100);
-              resolve();
-            },
-          });
-
-          upload.start();
-        });
+        const uploaded = await uploadChannelFile(selectedFile);
+        mediaPath = uploaded.mediaPath;
+        mediaName = uploaded.mediaName;
+        mediaMime = uploaded.mediaMime;
       } catch (uploadError) {
         setUploadStatus("");
         setUploadPercent(0);
@@ -688,22 +1229,18 @@ export default function ChannelDetailPage() {
     }
 
     setUploadStatus("Channel Post သိမ်းဆည်းနေသည်...");
-    const { error: insertError } = await supabase
-      .from("py_community_channel_posts")
-      .insert({
-        channel_id: channel.id,
-        author_id: userId,
-        content: message || null,
-        media_path: mediaPath,
-        media_name: mediaName,
-        media_mime: mediaMime,
-      });
+    const result = await insertChannelPost({
+      content: message || null,
+      media_path: mediaPath,
+      media_name: mediaName,
+      media_mime: mediaMime,
+    }, scheduledIso);
 
-    if (insertError) {
+    if (result.error) {
       if (mediaPath) {
         await supabase.storage.from("py-community-media").remove([mediaPath]);
       }
-      setError(`Post တင်မရပါ။ ${insertError.message}`);
+      setError(`Post တင်မရပါ။ ${result.error}`);
       setUploadStatus("");
       setSending(false);
       return;
@@ -711,8 +1248,12 @@ export default function ChannelDetailPage() {
 
     setContent("");
     clearSelectedFile();
+    setScheduledAt("");
     setUploadStatus("");
     setSending(false);
+    if (scheduledIso && !result.scheduledApplied) {
+      setError("Post တင်ပြီးပါပြီ။ အချိန်သတ်မှတ်ချက် မသိမ်းရသေးပါ (Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်)။");
+    }
     await loadChannel();
   }
 
@@ -881,7 +1422,7 @@ export default function ChannelDetailPage() {
 
   async function addComment(postId: string) {
     const value = (commentDrafts[postId] || "").trim();
-    if (!value || !userId || busy || commentsEnabled === false) return;
+    if (!value || !userId || busy || commentsEnabled === false || isPending || bannedSelf) return;
 
     setBusy(true);
     setError("");
@@ -1042,6 +1583,18 @@ export default function ChannelDetailPage() {
   }
 
   const joined = isOwner || !!memberRole;
+  // Phase 3: future scheduled posts are hidden from non owner/admin.
+  const visiblePosts = posts.filter((post) => {
+    if (!post.scheduled_at || canPost) return true;
+    return new Date(post.scheduled_at).getTime() <= Date.now();
+  });
+  const pendingMembers = channelMembers.filter((member) => member.status === "pending");
+  const activeMembers = channelMembers.filter((member) => member.status !== "pending");
+  const totalComments = Object.values(comments).reduce((sum, list) => sum + list.length, 0);
+  const joinedWithin = (days: number) =>
+    channelMembers.filter((member) =>
+      member.joined_at && Date.now() - new Date(member.joined_at).getTime() <= days * 24 * 60 * 60 * 1000
+    ).length;
 
   return (
     <main className="min-h-screen bg-[#fffaf5] pb-8 text-[#302326]">
@@ -1125,7 +1678,7 @@ export default function ChannelDetailPage() {
                 </p>
               )}
 
-              {!joined && channel.visibility === "public" && (
+              {!joined && !bannedSelf && channel.visibility === "public" && (
                 <button
                   type="button"
                   disabled={busy}
@@ -1164,6 +1717,76 @@ export default function ChannelDetailPage() {
               )}
             </div>
 
+            {bannedSelf && (
+              <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-bold text-red-700">
+                🚫 သင်သည် ဒီ Channel မှ ပိတ်ပင် (Ban) ခံထားရပါသည်။ ပြန်လည် Subscribe လုပ်မရပါ။
+              </div>
+            )}
+            {isPending && (
+              <div className="rounded-2xl border border-[#eadcc5] bg-[#fff6e8] p-4 text-sm font-bold text-[#791e30]">
+                ⏳ ဝင်ခွင့်တောင်းဆိုထားပါသည်။ Channel Owner/Admin အတည်ပြုပြီးမှ မှတ်ချက်ရေးနိုင်ပါမည်။
+              </div>
+            )}
+
+            {(polls.length > 0 || canPost) && (
+              <section className="rounded-2xl border border-[#eadcc5] bg-white p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-black text-[#791e30]">📊 မဲပေးရန်</h2>
+                  {canPost && (
+                    <button type="button" disabled={pollBusy} onClick={() => setShowPollForm((value) => !value)} className="rounded-lg border border-[#eadcc5] px-3 py-2 text-xs font-bold text-[#791e30] disabled:opacity-40">
+                      {showPollForm ? "ပိတ်ရန်" : "＋ မဲအသစ်"}
+                    </button>
+                  )}
+                </div>
+                {canPost && pollsAvailable === false && (
+                  <p className="mt-2 text-xs text-[#927f70]">မဲပေးစနစ် မရသေးပါ။ Database SQL run ပြီးမှ အလုပ်လုပ်ပါမည်။</p>
+                )}
+                {canPost && showPollForm && (
+                  <div className="mt-3 space-y-2 rounded-xl bg-[#fffaf5] p-3">
+                    <input value={pollQuestion} onChange={(event) => setPollQuestion(event.target.value)} maxLength={300} placeholder="မေးခွန်း ထည့်ပါ..." className="w-full rounded-xl border border-[#eadcc5] bg-white px-3 py-2 text-sm outline-none focus:border-[#b99558]" />
+                    {pollOptions.map((option, index) => (
+                      <input key={index} value={option} onChange={(event) => setPollOptions((old) => old.map((item, itemIndex) => itemIndex === index ? event.target.value : item))} maxLength={120} placeholder={`ရွေးချယ်စရာ ${index + 1}${index < 2 ? " (လိုအပ်)" : " (မထည့်လည်းရ)"}`} className="w-full rounded-xl border border-[#eadcc5] bg-white px-3 py-2 text-sm outline-none focus:border-[#b99558]" />
+                    ))}
+                    <button type="button" disabled={pollBusy} onClick={() => void createPoll()} className="w-full rounded-xl bg-[#791e30] py-2.5 text-sm font-bold text-[#f1d493] disabled:opacity-50">
+                      {pollBusy ? "ဖန်တီးနေသည်..." : "မဲပေးရန် ဖန်တီးမည်"}
+                    </button>
+                  </div>
+                )}
+                <div className="mt-3 space-y-3">
+                  {polls.map((poll) => {
+                    const votes = pollVotes[poll.id] || [];
+                    const myVote = votes.find((vote) => vote.user_id === userId);
+                    const canVote = joined && !isPending && !bannedSelf;
+                    return (
+                      <div key={poll.id} className="rounded-xl bg-[#fffaf5] p-3">
+                        <p className="text-sm font-bold text-[#302326]">{poll.question}</p>
+                        <p className="mt-1 text-[11px] text-[#927f70]">မဲစုစုပေါင်း {votes.length} မဲ{canVote ? " · ရွေးချယ်စရာကို နှိပ်၍ မဲပေးပါ (ထပ်နှိပ်လျှင် မဲဖြုတ်မည်)" : ""}</p>
+                        <div className="mt-2 space-y-2">
+                          {poll.options.map((option, index) => {
+                            const count = votes.filter((vote) => vote.option_index === index).length;
+                            const percent = votes.length ? Math.round((count / votes.length) * 100) : 0;
+                            const mine = myVote?.option_index === index;
+                            return (
+                              <button key={index} type="button" disabled={!canVote || pollBusy} onClick={() => void votePoll(poll, index)} className={`relative block w-full overflow-hidden rounded-xl border px-3 py-2 text-left text-sm disabled:opacity-70 ${mine ? "border-[#791e30] font-bold text-[#791e30]" : "border-[#eadcc5] text-[#302326]"}`}>
+                                <span className="absolute inset-y-0 left-0 bg-[#f1d493]/50" style={{ width: `${percent}%` }} />
+                                <span className="relative flex items-center justify-between gap-2">
+                                  <span className="min-w-0 truncate">{mine ? "✓ " : ""}{option}</span>
+                                  <span className="shrink-0 text-xs font-bold">{count} မဲ · {percent}%</span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {polls.length === 0 && (
+                    <p className="py-2 text-center text-xs text-[#927f70]">မဲပေးရန် မရှိသေးပါ။</p>
+                  )}
+                </div>
+              </section>
+            )}
+
             <div className="flex flex-wrap gap-2">
               {canPost && (
                 <>
@@ -1183,6 +1806,12 @@ export default function ChannelDetailPage() {
                   <button type="button" disabled={busy} onClick={() => void toggleCommentsEnabled()} className="rounded-xl border border-[#eadcc5] bg-white px-3 py-2 text-xs font-bold text-[#791e30] disabled:opacity-50">
                     {commentsEnabled === false ? "💬 မှတ်ချက် ပြန်ဖွင့်ရန်" : "💬 မှတ်ချက် ပိတ်ရန်"}
                   </button>
+                  <button type="button" disabled={busy} onClick={() => void toggleJoinApproval()} className="rounded-xl border border-[#eadcc5] bg-white px-3 py-2 text-xs font-bold text-[#791e30] disabled:opacity-50">
+                    {joinApproval ? "✅ ဝင်ခွင့်အတည်ပြုစနစ် ဖွင့်ထားသည် · ပိတ်ရန်" : "🔑 ဝင်ခွင့်အတည်ပြုစနစ် ဖွင့်ရန်"}
+                  </button>
+                  <button type="button" onClick={() => setShowAnalytics((value) => !value)} className="rounded-xl border border-[#eadcc5] bg-white px-3 py-2 text-xs font-bold text-[#791e30]">
+                    📈 စာရင်းအင်း {showAnalytics ? "ပိတ်ရန်" : "ကြည့်ရန်"}
+                  </button>
                 </>
               )}
               {!!memberRole && (
@@ -1191,6 +1820,61 @@ export default function ChannelDetailPage() {
                 </button>
               )}
             </div>
+
+            {canPost && showAnalytics && (
+              <section className="rounded-2xl border border-[#eadcc5] bg-white p-4">
+                <h2 className="font-black text-[#791e30]">📈 Channel စာရင်းအင်း</h2>
+                <div className="mt-3 grid grid-cols-2 gap-2 text-center">
+                  {[
+                    ["👥 Subscriber", String(activeMembers.length)],
+                    ["📝 Post စုစုပေါင်း", String(posts.length)],
+                    ["🦉 Reaction စုစုပေါင်း", analyticsReactions === null ? "—" : String(analyticsReactions)],
+                    ["💬 မှတ်ချက် စုစုပေါင်း", String(totalComments)],
+                    ["👀 ကြည့်ရှုသူ (ထူးခြား)", analyticsViews === null ? "— (SQL လိုအပ်)" : String(analyticsViews)],
+                    ["⏳ အတည်ပြုရန်ကျန်", String(pendingMembers.length)],
+                    ["📅 7 ရက်အတွင်း ဝင်သူ", String(joinedWithin(7))],
+                    ["📅 30 ရက်အတွင်း ဝင်သူ", String(joinedWithin(30))],
+                  ].map(([label, value]) => (
+                    <div key={label} className="rounded-xl bg-[#fffaf5] p-3">
+                      <p className="text-lg font-black text-[#791e30]">{value}</p>
+                      <p className="mt-1 text-[11px] font-bold text-[#927f70]">{label}</p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {(isOwner || memberRole === "admin") && pendingMembers.length > 0 && (
+              <section className="rounded-2xl border border-[#eadcc5] bg-white p-4">
+                <h2 className="font-black text-[#791e30]">⏳ ဝင်ခွင့်တောင်းဆိုမှုများ ({pendingMembers.length})</h2>
+                <div className="mt-3 space-y-2">
+                  {pendingMembers.map((member) => (
+                    <div key={member.user_id} className="flex items-center gap-2 rounded-xl bg-[#fffaf5] p-3">
+                      <p className="min-w-0 flex-1 break-all text-xs font-bold text-[#302326]">{member.user_id}</p>
+                      <button type="button" disabled={busy} onClick={() => void approveMember(member)} className="shrink-0 rounded-lg bg-[#791e30] px-3 py-2 text-[11px] font-bold text-[#f1d493] disabled:opacity-40">အတည်ပြု</button>
+                      <button type="button" disabled={busy} onClick={() => void rejectMember(member)} className="shrink-0 rounded-lg px-2 py-2 text-[11px] font-bold text-red-600 disabled:opacity-40">ငြင်းပယ်</button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {(isOwner || memberRole === "admin") && bans.length > 0 && (
+              <section className="rounded-2xl border border-[#eadcc5] bg-white p-4">
+                <h2 className="font-black text-[#791e30]">🚫 Ban ထားသူများ ({bans.length})</h2>
+                <div className="mt-3 space-y-2">
+                  {bans.map((ban) => (
+                    <div key={ban.user_id} className="flex items-center gap-2 rounded-xl bg-[#fffaf5] p-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="break-all text-xs font-bold text-[#302326]">{ban.user_id}</p>
+                        <p className="mt-1 text-[11px] text-[#927f70]">{new Date(ban.created_at).toLocaleString()}</p>
+                      </div>
+                      <button type="button" disabled={busy} onClick={() => void unbanMember(ban)} className="shrink-0 rounded-lg border border-[#eadcc5] px-3 py-2 text-[11px] font-bold text-[#791e30] disabled:opacity-40">Ban ဖြုတ်</button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
 
             {(isOwner || memberRole === "admin") && (
               <section className="rounded-2xl border border-[#eadcc5] bg-white p-4">
@@ -1225,6 +1909,7 @@ export default function ChannelDetailPage() {
                             : member.role === "admin"
                               ? "🛡️ Admin"
                               : "👤 Subscriber"}
+                          {member.status === "pending" ? " · ⏳ အတည်ပြုရန်ကျန်" : ""}
                         </p>
                       </div>
 
@@ -1241,14 +1926,24 @@ export default function ChannelDetailPage() {
 
                       {member.role !== "owner" &&
                         (isOwner || (memberRole === "admin" && member.role === "subscriber")) && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void removeChannelMember(member)}
-                            className="shrink-0 rounded-lg px-2 py-2 text-[11px] font-bold text-red-600 disabled:opacity-40"
-                          >
-                            ဖယ်ရှား
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void removeChannelMember(member)}
+                              className="shrink-0 rounded-lg px-2 py-2 text-[11px] font-bold text-red-600 disabled:opacity-40"
+                            >
+                              ဖယ်ရှား
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void banMember(member)}
+                              className="shrink-0 rounded-lg bg-red-50 px-2 py-2 text-[11px] font-bold text-red-700 disabled:opacity-40"
+                            >
+                              🚫 Ban
+                            </button>
+                          </>
                         )}
                     </div>
                   ))}
@@ -1411,6 +2106,52 @@ export default function ChannelDetailPage() {
                   }}
                 />
 
+                <input
+                  ref={albumRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={(event) => {
+                    chooseAlbum(event.target.files);
+                    event.currentTarget.value = "";
+                  }}
+                />
+
+                {albumFiles.length > 0 && (
+                  <div className="mt-3 rounded-xl border border-[#eadcc5] bg-[#fffaf5] p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-[#791e30]">🖼️ Album · ဓာတ်ပုံ {albumFiles.length} ပုံ (တစ်ပုံချင်း Post အဖြစ် တင်ပါမည်)</p>
+                      <button type="button" disabled={sending} onClick={() => setAlbumFiles([])} className="shrink-0 rounded-lg px-2 py-1 text-xs font-bold text-red-700 disabled:opacity-40">✕ အားလုံးဖယ်</button>
+                    </div>
+                    <div className="mt-2 space-y-1">
+                      {albumFiles.map((file, index) => (
+                        <div key={`${file.name}-${index}`} className="flex items-center gap-2 text-xs text-[#6e5b50]">
+                          <span className="min-w-0 flex-1 truncate">{index + 1}. {file.name}</span>
+                          <span className="shrink-0">{(file.size / (1024 * 1024)).toFixed(2)} MB</span>
+                          <button type="button" disabled={sending} onClick={() => setAlbumFiles((old) => old.filter((_, itemIndex) => itemIndex !== index))} className="shrink-0 font-bold text-red-600 disabled:opacity-40">✕</button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <label className="mt-3 block text-xs font-bold text-[#6e5b50]">
+                  🕐 အချိန်သတ်မှတ်၍ တင်ရန် (မထည့်လည်းရပါတယ်)
+                  <input
+                    type="datetime-local"
+                    value={scheduledAt}
+                    onChange={(event) => setScheduledAt(event.target.value)}
+                    className="mt-1 w-full rounded-xl border border-[#eadcc5] bg-[#fffaf5] p-2 text-sm font-normal outline-none focus:border-[#b99558]"
+                  />
+                  {scheduledAt && (
+                    <span className="mt-1 block font-normal text-[#927f70]">
+                      သတ်မှတ်ချိန်မရောက်မီ Subscriber များ မမြင်ရပါ။
+                      <button type="button" onClick={() => setScheduledAt("")} className="ml-2 font-bold text-red-600">ဖျက်ရန်</button>
+                    </span>
+                  )}
+                </label>
+
                 {selectedFile && (
                   <div className="mt-3 overflow-hidden rounded-xl border border-[#eadcc5] bg-[#fffaf5]">
                     <div className="flex items-center justify-between gap-2 bg-[#f5eadb] p-3">
@@ -1466,7 +2207,7 @@ export default function ChannelDetailPage() {
         <div className="mt-3 rounded-xl border border-[#eadcc5] bg-[#fffaf5] p-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-bold text-[#791e30]">{uploadStatus}</p>
-            {selectedFile && (
+            {(selectedFile || albumFiles.length > 0) && (
               <span className="shrink-0 text-sm font-black tabular-nums text-[#791e30]">
                 {uploadPercent}%
               </span>
@@ -1504,6 +2245,10 @@ export default function ChannelDetailPage() {
                     <button type="button" onClick={() => galleryRef.current?.click()}
                       className="rounded-xl bg-white p-3 text-sm font-bold text-[#791e30]">
                       🖼️ Gallery
+                    </button>
+                    <button type="button" onClick={() => albumRef.current?.click()}
+                      className="rounded-xl bg-white p-3 text-sm font-bold text-[#791e30]">
+                      🖼️ Album (ပုံများ)
                     </button>
                     <button type="button" onClick={() => videoRef.current?.click()}
                       className="rounded-xl bg-white p-3 text-sm font-bold text-[#791e30]">
@@ -1551,11 +2296,11 @@ export default function ChannelDetailPage() {
             <div className="flex items-center justify-between">
               <h2 className="font-black text-[#791e30]">Channel Posts</h2>
               <span className="text-xs text-[#927f70]">
-                {posts.length} Posts
+                {visiblePosts.length} Posts
               </span>
             </div>
 
-            {posts.length === 0 ? (
+            {visiblePosts.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-[#d9c6a6] bg-white p-8 text-center">
                 <div className="text-4xl">📝</div>
                 <p className="mt-2 text-sm font-bold text-[#791e30]">
@@ -1566,7 +2311,7 @@ export default function ChannelDetailPage() {
                 </p>
               </div>
             ) : (
-              posts.map((post) => (
+              visiblePosts.map((post) => (
                 <article
                   key={post.id}
                   className="rounded-2xl border border-[#eadcc5] bg-white p-4 shadow-sm"
@@ -1576,6 +2321,11 @@ export default function ChannelDetailPage() {
                       {post.is_pinned ? "📌 Pinned · " : ""}
                       {new Date(post.created_at).toLocaleString()}
                       {post.is_edited ? " · Edited" : ""}
+                      {post.scheduled_at && new Date(post.scheduled_at).getTime() > Date.now() && (
+                        <span className="ml-1 rounded-md bg-[#f1d493]/60 px-1.5 py-0.5 text-[10px] font-black text-[#791e30]">
+                          🕐 အချိန်သတ်မှတ်ထား · {new Date(post.scheduled_at).toLocaleString()}
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1">
@@ -1658,7 +2408,7 @@ export default function ChannelDetailPage() {
                         ဒီ Channel မှာ မှတ်ချက်ရေးခွင့် ပိတ်ထားသည်။
                       </p>
                     )}
-                    {joined && commentsEnabled !== false && (
+                    {joined && !isPending && !bannedSelf && commentsEnabled !== false && (
                       <form
                         onSubmit={(event) => {
                           event.preventDefault();

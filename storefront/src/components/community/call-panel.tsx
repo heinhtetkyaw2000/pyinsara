@@ -42,6 +42,12 @@ export default function CallPanel({
   const callRef = useRef<Call | null>(null);
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const otherRef = useRef("");
+  // Phase 3: 45s ring timeout (outgoing auto-cancel + incoming auto-dismiss).
+  const ringTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const incomingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const incomingTimerForRef = useRef("");
+  const answeredRef = useRef(false);
+  const dismissedIncomingRef = useRef<Set<string>>(new Set());
 
   const setCurrentCall = (value: Call | null) => {
     callRef.current = value;
@@ -49,6 +55,12 @@ export default function CallPanel({
   };
 
   const cleanup = useCallback(() => {
+    if (ringTimerRef.current) clearTimeout(ringTimerRef.current);
+    if (incomingTimerRef.current) clearTimeout(incomingTimerRef.current);
+    ringTimerRef.current = null;
+    incomingTimerRef.current = null;
+    incomingTimerForRef.current = "";
+    answeredRef.current = false;
     pcRef.current?.close();
     pcRef.current = null;
     localRef.current?.getTracks().forEach((track) => track.stop());
@@ -185,6 +197,8 @@ export default function CallPanel({
 
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "connected") {
+        answeredRef.current = true;
+        if (ringTimerRef.current) clearTimeout(ringTimerRef.current);
         setConnectedAt((previous) => previous ?? Date.now());
       }
       if (pc.connectionState === "failed") {
@@ -221,7 +235,8 @@ export default function CallPanel({
       if (
         found.status === "ringing" &&
         found.started_by !== userId &&
-        participant.status === "ringing"
+        participant.status === "ringing" &&
+        !dismissedIncomingRef.current.has(found.id)
       ) {
         setIncoming(found);
         return;
@@ -287,6 +302,8 @@ export default function CallPanel({
           void (async () => {
             try {
               if (signal.signal_type === "answer") {
+                answeredRef.current = true;
+                if (ringTimerRef.current) clearTimeout(ringTimerRef.current);
                 await pc.setRemoteDescription(
                   signal.signal_data as RTCSessionDescriptionInit
                 );
@@ -315,6 +332,68 @@ export default function CallPanel({
     };
   }, [roomId, userId, refreshIncoming, cleanup, flushPendingIce]);
 
+  // Outgoing ring timeout: nobody answered within 45s -> cancel like a
+  // hangup, record the call as missed (fall back to ended if the live
+  // status constraint does not know 'missed' yet), and tell the caller.
+  const handleRingTimeout = useCallback(async (callId: string) => {
+    if (callRef.current?.id !== callId || answeredRef.current) return;
+    try {
+      if (otherRef.current) {
+        await sendSignal(callId, otherRef.current, "hangup", {}).catch(() => {});
+      }
+      await supabase
+        .from("py_community_call_participants")
+        .update({ status: "left", left_at: new Date().toISOString() })
+        .eq("call_id", callId)
+        .eq("user_id", userId);
+      const { error: missedError } = await supabase
+        .from("py_community_calls")
+        .update({ status: "missed", ended_at: new Date().toISOString() })
+        .eq("id", callId);
+      if (missedError) {
+        await supabase
+          .from("py_community_calls")
+          .update({ status: "ended", ended_at: new Date().toISOString() })
+          .eq("id", callId);
+      }
+    } catch {}
+    cleanup();
+    setError("တစ်ဖက်လူ မကိုင်ပါ။ Call ကို အလိုအလျောက် ရပ်လိုက်ပါပြီ။");
+    // sendSignal is stable enough for this panel's lifetime.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cleanup, userId]);
+
+  // Incoming ring timeout: dismiss locally after 45s so a stale ringing
+  // call does not block the screen forever. Participant status update is
+  // tolerant ('missed' may not exist in the live constraint yet); the
+  // dismissed set stops realtime refresh from re-showing it either way.
+  useEffect(() => {
+    if (!incoming) {
+      if (incomingTimerRef.current) clearTimeout(incomingTimerRef.current);
+      incomingTimerRef.current = null;
+      incomingTimerForRef.current = "";
+      return;
+    }
+    if (incomingTimerForRef.current === incoming.id) return;
+    if (incomingTimerRef.current) clearTimeout(incomingTimerRef.current);
+    incomingTimerForRef.current = incoming.id;
+    const incomingId = incoming.id;
+    incomingTimerRef.current = setTimeout(() => {
+      dismissedIncomingRef.current.add(incomingId);
+      setIncoming((current) => (current?.id === incomingId ? null : current));
+      setError("ဝင်လာသော Call ကို မကိုင်လိုက်ပါ (လွတ်သွားပါသည်)။");
+      void (async () => {
+        try {
+          await supabase
+            .from("py_community_call_participants")
+            .update({ status: "missed", left_at: new Date().toISOString() })
+            .eq("call_id", incomingId)
+            .eq("user_id", userId);
+        } catch {}
+      })();
+    }, 45000);
+  }, [incoming, userId]);
+
   async function startCall(type: "voice" | "video") {
     if (roomType !== "direct" || busy) return;
 
@@ -341,6 +420,11 @@ export default function CallPanel({
       };
 
       setCurrentCall(newCall);
+      answeredRef.current = false;
+      if (ringTimerRef.current) clearTimeout(ringTimerRef.current);
+      ringTimerRef.current = setTimeout(() => {
+        void handleRingTimeout(callId);
+      }, 45000);
 
       const recipient = await getOtherUser(callId);
       const pc = await createPeer(callId, recipient, type);
@@ -364,6 +448,10 @@ export default function CallPanel({
 
     try {
       const current = incoming;
+      if (incomingTimerRef.current) clearTimeout(incomingTimerRef.current);
+      incomingTimerRef.current = null;
+      incomingTimerForRef.current = "";
+      answeredRef.current = true;
       setCurrentCall(current);
       setIncoming(null);
 
@@ -416,6 +504,9 @@ export default function CallPanel({
 
   async function rejectCall() {
     if (!incoming) return;
+    if (incomingTimerRef.current) clearTimeout(incomingTimerRef.current);
+    incomingTimerRef.current = null;
+    incomingTimerForRef.current = "";
 
     try {
       await sendSignal(incoming.id, incoming.started_by, "hangup", {});

@@ -12,6 +12,8 @@ type Request = {
   status: string;
   created_at: string;
   admin_note: string | null;
+  payout_account_name?: string | null;
+  payout_account_number?: string | null;
 };
 
 type Transaction = {
@@ -23,8 +25,27 @@ type Transaction = {
   created_at: string;
 };
 
+type TransferSettings = {
+  transfer_account_name: string;
+  transfer_account_holder: string;
+  transfer_account_number: string;
+  transfer_qr_url: string;
+  transfer_instructions: string;
+};
+
+type Recipient = {
+  id: string;
+  full_name: string | null;
+  username: string | null;
+  customer_code: string | null;
+};
+
+// တောင်းဆိုမှု ပမာဏ ကန့်သတ်ချက်များ (client-side စစ်ဆေးမှု)
+const MIN_REQUEST_MMK = 1000;
+const MAX_REQUEST_MMK = 5_000_000;
+
 const money = (n: number) =>
-  new Intl.NumberFormat("en-US").format(Number(n || 0)) + " MMK";
+  new Intl.NumberFormat("en-US").format(Number(n || 0)) + " ကျပ်";
 
 const statusText: Record<string, string> = {
   pending: "စစ်ဆေးဆဲ",
@@ -32,20 +53,61 @@ const statusText: Record<string, string> = {
   rejected: "ငြင်းပယ်ထားသည်",
 };
 
+const methodText: Record<string, string> = {
+  KPay: "KBZPay",
+  KBZPay: "KBZPay",
+  WavePay: "WavePay",
+  "Bank Transfer": "ဘဏ်ငွေလွှဲ",
+};
+
+const transactionText: Record<string, string> = {
+  topup: "ငွေဖြည့်သည်",
+  withdraw: "ငွေထုတ်သည်",
+  refund: "ငွေပြန်အမ်းသည်",
+  adjustment: "စီမံခန့်ခွဲသူ ပြင်ဆင်သည်",
+  transfer_in: "ငွေလွှဲလက်ခံသည်",
+  transfer_out: "ငွေလွှဲထုတ်သည်",
+  order: "အမှာစာအတွက် ပေးချေသည်",
+  payment: "ငွေပေးချေသည်",
+};
+
+// RPC မရှိသေးလျှင် (SQL မပြေးရသေးလျှင်) PostgREST က ပြန်ပေးသော အမှား
+function isMissingRpc(error: { code?: string; message?: string } | null) {
+  if (!error) return false;
+  const message = (error.message || "").toLowerCase();
+  return (
+    error.code === "PGRST202" ||
+    message.includes("could not find the function") ||
+    message.includes("schema cache")
+  );
+}
+
 export default function WalletPage() {
   const [user, setUser] = useState<any>(null);
+  const [holderName, setHolderName] = useState("");
   const [balance, setBalance] = useState(0);
   const [requests, setRequests] = useState<Request[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [settings, setSettings] = useState<TransferSettings | null>(null);
   const [type, setType] = useState<"topup" | "withdraw">("topup");
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("KPay");
   const [reference, setReference] = useState("");
+  const [payoutName, setPayoutName] = useState("");
+  const [payoutNumber, setPayoutNumber] = useState("");
   const [proof, setProof] = useState<File | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState("");
   const [tab, setTab] = useState("history");
+
+  // ငွေလွှဲရန်
+  const [recipientCode, setRecipientCode] = useState("");
+  const [recipient, setRecipient] = useState<Recipient | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [transferAmount, setTransferAmount] = useState("");
+  const [transferNote, setTransferNote] = useState("");
+  const [transferring, setTransferring] = useState(false);
 
   async function loadWallet(uid: string) {
     const [accountResult, requestResult, transactionResult] = await Promise.all([
@@ -66,11 +128,51 @@ export default function WalletPage() {
       if (data.user) {
         setUser(data.user);
         await loadWallet(data.user.id);
+
+        // ပိုင်ရှင်အမည် (မရလျှင် အထွေထွေအမည် ပြမည်)
+        try {
+          const { data: profile } = await supabase
+            .from("profiles")
+            .select("full_name")
+            .eq("id", data.user.id)
+            .maybeSingle();
+          if (profile?.full_name) setHolderName(profile.full_name);
+        } catch {}
+
+        // ငွေဖြည့်ရန် လွှဲရမည့်အကောင့် (column မရှိသေးလျှင် ကျော်သွားမည်)
+        try {
+          const { data: storeSettings, error } = await supabase
+            .from("store_settings")
+            .select(
+              "transfer_account_name,transfer_account_holder,transfer_account_number,transfer_qr_url,transfer_instructions"
+            )
+            .eq("id", 1)
+            .maybeSingle();
+          if (!error && storeSettings) {
+            setSettings({
+              transfer_account_name: storeSettings.transfer_account_name || "",
+              transfer_account_holder: storeSettings.transfer_account_holder || "",
+              transfer_account_number: storeSettings.transfer_account_number || "",
+              transfer_qr_url: storeSettings.transfer_qr_url || "",
+              transfer_instructions: storeSettings.transfer_instructions || "",
+            });
+          }
+        } catch {}
       }
       setLoading(false);
     }
     init();
   }, []);
+
+  async function copyText(value: string) {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setNotice("ကူးယူပြီးပါပြီ။");
+    } catch {
+      setNotice("ကူးယူ၍ မရပါ။ ကိုယ်တိုင် မှတ်သားပေးပါ။");
+    }
+  }
 
   async function submitRequest(e: React.FormEvent) {
     e.preventDefault();
@@ -81,10 +183,24 @@ export default function WalletPage() {
       setNotice("ငွေပမာဏကို မှန်ကန်စွာ ထည့်ပါ။");
       return;
     }
-
-    if (type === "withdraw" && value > balance) {
-      setNotice("Wallet လက်ကျန်ငွေ မလုံလောက်ပါ။");
+    if (value < MIN_REQUEST_MMK) {
+      setNotice(`အနည်းဆုံး ${money(MIN_REQUEST_MMK)} ဖြစ်ရပါမယ်။`);
       return;
+    }
+    if (value > MAX_REQUEST_MMK) {
+      setNotice(`တစ်ကြိမ်လျှင် အများဆုံး ${money(MAX_REQUEST_MMK)} သာ တောင်းဆိုနိုင်ပါသည်။`);
+      return;
+    }
+
+    if (type === "withdraw") {
+      if (value > balance) {
+        setNotice("Wallet လက်ကျန်ငွေ မလုံလောက်ပါ။");
+        return;
+      }
+      if (!payoutName.trim() || !payoutNumber.trim()) {
+        setNotice("ငွေလက်ခံမည့်သူ အမည်နှင့် နံပါတ်ကို ဖြည့်ပါ။");
+        return;
+      }
     }
 
     if (type === "topup" && !proof) {
@@ -118,7 +234,7 @@ export default function WalletPage() {
       }
     }
 
-    const { error } = await supabase.from("wallet_requests").insert({
+    const baseRow = {
       user_id: user.id,
       request_type: type,
       amount_mmk: value,
@@ -126,21 +242,136 @@ export default function WalletPage() {
       reference_number: reference.trim() || null,
       proof_path: proofPath,
       status: "pending",
-    });
+    };
+
+    // payout column များသည် migration ပြီးမှ ရှိမည်ဖြစ်သောကြောင့် any သုံးသည်
+    const insertRow: Record<string, unknown> =
+      type === "withdraw"
+        ? {
+            ...baseRow,
+            payout_account_name: payoutName.trim(),
+            payout_account_number: payoutNumber.trim(),
+          }
+        : baseRow;
+    let { error } = await supabase
+      .from("wallet_requests")
+      .insert(insertRow as never);
+
+    // payout column များ မရှိသေးလျှင် (SQL မပြေးရသေးလျှင်) ထိုအချက်အလက်ကို
+    // ရည်ညွှန်းနံပါတ်ထဲ ထည့်ပြီး ပြန်တင်သည်၊ သို့မှသာ Admin မြင်နိုင်မည်။
+    if (error && type === "withdraw") {
+      const payoutText = `ငွေလက်ခံသူ: ${payoutName.trim()} / ${payoutNumber.trim()}`;
+      const retry = await supabase.from("wallet_requests").insert({
+        ...baseRow,
+        reference_number: baseRow.reference_number
+          ? `${payoutText} | ${baseRow.reference_number}`
+          : payoutText,
+      });
+      error = retry.error;
+    }
 
     if (error) {
       if (proofPath) await supabase.storage.from("wallet-proofs").remove([proofPath]);
       setNotice(error.message);
     } else {
-      setNotice("Request တင်ပြီးပါပြီ။ Admin စစ်ဆေးပေးပါမည်။");
+      setNotice("တောင်းဆိုမှု တင်ပြီးပါပြီ။ စီမံခန့်ခွဲသူ စစ်ဆေးပေးပါမည်။");
       setAmount("");
       setReference("");
+      setPayoutName("");
+      setPayoutNumber("");
       setProof(null);
       await loadWallet(user.id);
       setTab("history");
     }
 
     setSubmitting(false);
+  }
+
+  async function searchRecipient() {
+    if (!user) return;
+    const code = recipientCode.trim();
+    if (!code) {
+      setNotice("ဖောက်သည်ကုဒ်ကို ထည့်ပါ။");
+      return;
+    }
+    setSearching(true);
+    setNotice("");
+    setRecipient(null);
+
+    // % နှင့် _ ကို wildcard အဖြစ် မသုံးမိစေရန်
+    const escaped = code.replace(/[%_\\]/g, "\\$&");
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("id,full_name,username,customer_code")
+      .ilike("customer_code", escaped)
+      .neq("id", user.id)
+      .limit(1)
+      .maybeSingle();
+
+    setSearching(false);
+    if (error) {
+      setNotice("ရှာဖွေ၍ မရပါ။ ထပ်ကြိုးစားပါ။");
+    } else if (!data) {
+      setNotice("ထိုဖောက်သည်ကုဒ်ဖြင့် အကောင့် မတွေ့ပါ။ ကုဒ်ကို ပြန်စစ်ပါ။");
+    } else {
+      setRecipient(data as Recipient);
+    }
+  }
+
+  async function submitTransfer(e: React.FormEvent) {
+    e.preventDefault();
+    if (!user || !recipient) return;
+
+    const value = Number(transferAmount);
+    if (!Number.isSafeInteger(value) || value <= 0) {
+      setNotice("ငွေပမာဏကို မှန်ကန်စွာ ထည့်ပါ။");
+      return;
+    }
+    if (value > balance) {
+      setNotice("Wallet လက်ကျန်ငွေ မလုံလောက်ပါ။");
+      return;
+    }
+
+    const recipientName =
+      recipient.full_name || recipient.username || recipient.customer_code || "";
+    const confirmed = window.confirm(
+      `${recipientName} (${recipient.customer_code || ""}) ထံသို့ ${money(value)} လွှဲမှာ သေချာပါသလား။ လွှဲပြီးလျှင် ပြန်ရုပ်၍ မရပါ။`
+    );
+    if (!confirmed) return;
+
+    setTransferring(true);
+    setNotice("");
+
+    const { data, error } = await supabase.rpc("py_wallet_transfer", {
+      p_to_user: recipient.id,
+      p_amount: value,
+      p_note: transferNote.trim() || null,
+    });
+
+    setTransferring(false);
+
+    if (error) {
+      setNotice(
+        isMissingRpc(error)
+          ? "ငွေလွှဲစနစ်ကို မကြာမီ ရရှိနိုင်ပါမည်။ စီမံခန့်ခွဲသူထံ ဆက်သွယ်ပါ။"
+          : error.message
+      );
+      return;
+    }
+
+    if (data?.success) {
+      setNotice(
+        `${recipientName} ထံသို့ ${money(value)} လွှဲပြီးပါပြီ။ လက်ကျန်ငွေ ${money(data.balance_mmk)}`
+      );
+      setTransferAmount("");
+      setTransferNote("");
+      setRecipient(null);
+      setRecipientCode("");
+      await loadWallet(user.id);
+      setTab("history");
+    } else {
+      setNotice("ငွေလွှဲ၍ မရပါ။ ထပ်ကြိုးစားပါ။");
+    }
   }
 
   if (loading) {
@@ -160,65 +391,179 @@ export default function WalletPage() {
     );
   }
 
+  const hasDestination = Boolean(
+    settings &&
+      (settings.transfer_account_name ||
+        settings.transfer_account_holder ||
+        settings.transfer_account_number ||
+        settings.transfer_qr_url)
+  );
+
   return (
     <main className="min-h-screen bg-[#f7f4ed] text-[#34282b] pb-24">
-      <header className="bg-gradient-to-br from-[#48101e] via-[#751c2f] to-[#9e3943] text-white">
-        <div className="max-w-6xl mx-auto px-5 pt-8 pb-12">
-          <a href="/" className="text-xs text-[#efd69f] font-bold">← Pyinsara Home</a>
-          <div className="mt-8 flex justify-between items-start gap-4">
+      <header className="bg-gradient-to-br from-[#541522] via-[#791e30] to-[#9e3943] text-white">
+        <div className="max-w-6xl mx-auto px-4 sm:px-5 pt-6 sm:pt-8 pb-10 sm:pb-12">
+          <a href="/" className="text-xs text-[#efd69f] font-bold">← ပင်မစာမျက်နှာ</a>
+          <div className="mt-6 sm:mt-8 flex justify-between items-start gap-4">
             <div>
-              <div className="text-[10px] tracking-[.35em] text-[#edcf8c]">YOUR MONEY · YOUR CONTROL</div>
+              <div className="text-[10px] tracking-[.35em] text-[#edcf8c]">သင့်ငွေ · သင့်ထိန်းချုပ်မှု</div>
               <h1 className="text-3xl sm:text-4xl font-black mt-2">Pyinsara <span className="text-[#edcf8c]">Wallet</span></h1>
               <p className="text-white/65 text-sm mt-2">သင့်ငွေကြေးကို တစ်နေရာတည်းတွင် စီမံခန့်ခွဲပါ။</p>
             </div>
             <div className="w-14 h-14 rounded-2xl bg-white/10 border border-white/20 text-[#f0d18d] text-3xl flex items-center justify-center">♧</div>
           </div>
-          <div className="mt-8 max-w-xl rounded-3xl p-6 sm:p-8 border border-[#e9cc8c]/40 bg-gradient-to-br from-[#8b3440] via-[#70202f] to-[#4d1423] shadow-2xl relative overflow-hidden">
+          <div className="mt-6 sm:mt-8 max-w-xl rounded-[1.75rem] p-5 sm:p-8 border border-[#e2c17d]/50 ring-1 ring-white/10 bg-gradient-to-br from-[#8b3440] via-[#791e30] to-[#541522] shadow-2xl relative overflow-hidden">
             <div className="absolute -right-10 -top-14 w-48 h-48 rounded-full border border-[#edcf8c]/20" />
             <div className="absolute -right-2 -top-6 w-32 h-32 rounded-full border border-[#edcf8c]/20" />
             <div className="relative">
               <div className="flex justify-between items-center">
-                <span className="text-xs tracking-[.2em] text-[#efd69f]">AVAILABLE BALANCE</span>
+                <span className="rounded-full border border-[#e2c17d]/50 bg-white/10 px-3 py-1 text-[11px] font-bold tracking-widest text-[#efd69f]">လက်ကျန်ငွေ</span>
                 <span className="text-[#edcf8c] text-2xl">✦</span>
               </div>
-              <div className="text-3xl sm:text-4xl font-black mt-5 break-words">{money(balance)}</div>
-              <div className="flex justify-between items-end mt-8">
+              <div className="text-[2rem] leading-tight sm:text-5xl font-black mt-4 sm:mt-5 break-words tabular-nums">{money(balance)}</div>
+              <div className="flex justify-between items-end gap-3 mt-6 sm:mt-8 border-t border-white/15 pt-4">
                 <div>
-                  <div className="text-[10px] text-white/50">WALLET HOLDER</div>
-                  <div className="font-bold mt-1">Pyinsara Customer</div>
+                  <div className="text-[10px] text-white/50">ပိုင်ရှင်</div>
+                  <div className="font-bold mt-1 truncate">{holderName || "Pyinsara ဖောက်သည်"}</div>
                 </div>
                 <div className="text-[#edcf8c] font-black tracking-widest text-sm">PYINSARA</div>
               </div>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3 max-w-xl mt-4">
-            <button onClick={() => { setType("topup"); setTab("request"); }} className="rounded-2xl bg-[#edcf8c] text-[#531526] py-4 font-black shadow-lg">＋ ငွေဖြည့်ရန်</button>
-            <button onClick={() => { setType("withdraw"); setTab("request"); }} className="rounded-2xl bg-white/10 border border-white/25 text-white py-4 font-bold">↗ ငွေထုတ်ရန်</button>
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 max-w-xl mt-4">
+            <button onClick={() => { setType("topup"); setTab("request"); }} className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-2xl bg-gradient-to-b from-[#f0d79b] to-[#e2c17d] text-[#541522] px-2 py-3.5 sm:py-4 text-[13px] sm:text-base font-black shadow-lg transition hover:brightness-105 active:scale-[.98]"><span className="text-base sm:text-lg leading-none">＋</span>ငွေဖြည့်ရန်</button>
+            <button onClick={() => { setType("withdraw"); setTab("request"); }} className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-2xl bg-white/10 border border-white/25 text-white px-2 py-3.5 sm:py-4 text-[13px] sm:text-base font-bold backdrop-blur transition hover:bg-white/20 active:scale-[.98]"><span className="text-base sm:text-lg leading-none">↗</span>ငွေထုတ်ရန်</button>
+            <button onClick={() => setTab("transfer")} className="flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 rounded-2xl bg-white/10 border border-white/25 text-white px-2 py-3.5 sm:py-4 text-[13px] sm:text-base font-bold backdrop-blur transition hover:bg-white/20 active:scale-[.98]"><span className="text-base sm:text-lg leading-none">⇄</span>ငွေလွှဲရန်</button>
           </div>
         </div>
       </header>
 
       <div className="max-w-6xl mx-auto px-4 sm:px-5 -mt-5">
-        {notice && <div className="mb-4 rounded-2xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-900">{notice}</div>}
+        {notice && <div className="mb-4 rounded-2xl bg-[#fff8ea] border border-[#e2c17d]/70 p-4 text-sm leading-6 text-[#6b4e12] shadow-sm">{notice}</div>}
 
-        <nav className="bg-white rounded-2xl border border-[#eee5d6] shadow-lg p-2 flex gap-2">
-          <button onClick={() => setTab("history")} className={`flex-1 py-3 rounded-xl text-sm font-bold ${tab === "history" ? "bg-[#791e30] text-white" : "text-gray-500 hover:bg-[#faf5ed]"}`}>မှတ်တမ်း</button>
-          <button onClick={() => setTab("request")} className={`flex-1 py-3 rounded-xl text-sm font-bold ${tab === "request" ? "bg-[#791e30] text-white" : "text-gray-500 hover:bg-[#faf5ed]"}`}>ငွေဖြည့် / ထုတ်</button>
+        <nav className="sticky top-3 z-10 bg-white/95 backdrop-blur rounded-2xl border border-[#e9dfd0] shadow-lg shadow-[#541522]/5 p-1.5 flex gap-1.5">
+          <button onClick={() => setTab("history")} className={`flex-1 py-2.5 sm:py-3 rounded-xl text-[13px] sm:text-sm font-bold transition ${tab === "history" ? "bg-[#791e30] text-white" : "text-gray-500 hover:bg-[#faf5ed]"}`}>မှတ်တမ်း</button>
+          <button onClick={() => setTab("request")} className={`flex-1 py-2.5 sm:py-3 rounded-xl text-[13px] sm:text-sm font-bold transition ${tab === "request" ? "bg-[#791e30] text-white" : "text-gray-500 hover:bg-[#faf5ed]"}`}>ငွေဖြည့် / ထုတ်</button>
+          <button onClick={() => setTab("transfer")} className={`flex-1 py-2.5 sm:py-3 rounded-xl text-[13px] sm:text-sm font-bold transition ${tab === "transfer" ? "bg-[#791e30] text-white" : "text-gray-500 hover:bg-[#faf5ed]"}`}>ငွေလွှဲ</button>
         </nav>
 
-        {tab === "request" ? (
-          <section className="max-w-2xl mx-auto mt-6 bg-white rounded-3xl border border-[#eee5d6] shadow-sm p-5 sm:p-7">
+        {tab === "transfer" ? (
+          <section className="max-w-2xl mx-auto mt-6 bg-white rounded-[1.75rem] border border-[#eee5d6] shadow-sm shadow-[#541522]/5 p-5 sm:p-7">
+            <h2 className="text-xl font-black text-[#791e30]">အခြားဖောက်သည်ထံ ငွေလွှဲရန်</h2>
+            <p className="text-xs text-gray-400 mt-2">ငွေလက်ခံမည့်သူ၏ ဖောက်သည်ကုဒ်ဖြင့် ရှာဖွေပါ။ လက်ကျန်ငွေ {money(balance)}</p>
+
+            <div className="mt-6">
+              <label className="block text-sm font-bold mb-2">ဖောက်သည်ကုဒ်</label>
+              <div className="flex gap-2">
+                <input
+                  value={recipientCode}
+                  onChange={e => { setRecipientCode(e.target.value); setRecipient(null); }}
+                  placeholder="ဥပမာ - PYI-0001"
+                  className="min-w-0 flex-1 rounded-xl border border-[#e9dfd0] bg-[#fcfaf6] p-4 outline-none transition focus:border-[#b58b4a] focus:ring-2 focus:ring-[#e2c17d]/40"
+                />
+                <button
+                  type="button"
+                  disabled={searching}
+                  onClick={searchRecipient}
+                  className="shrink-0 rounded-xl bg-[#791e30] px-5 font-bold text-white disabled:opacity-50"
+                >
+                  {searching ? "ရှာနေသည်..." : "ရှာရန်"}
+                </button>
+              </div>
+            </div>
+
+            {recipient && (
+              <form onSubmit={submitTransfer} className="space-y-5 mt-6">
+                <div className="rounded-2xl border border-[#e9cc8c] bg-[#fffaf0] p-4">
+                  <div className="text-xs text-gray-500">ငွေလက်ခံမည့်သူ</div>
+                  <div className="font-black text-[#791e30] mt-1">
+                    {recipient.full_name || recipient.username || "အမည်မရှိ"}
+                  </div>
+                  <div className="text-xs text-gray-500 mt-1">
+                    {recipient.customer_code}
+                    {recipient.username ? ` · @${recipient.username}` : ""}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-bold mb-2">လွှဲမည့်ငွေပမာဏ (ကျပ်)</label>
+                  <input type="number" min="1" step="1" required value={transferAmount} onChange={e => setTransferAmount(e.target.value)} placeholder="ဥပမာ - 10000" className="w-full rounded-xl border border-[#e9dfd0] bg-[#fcfaf6] p-4 outline-none transition focus:border-[#b58b4a] focus:ring-2 focus:ring-[#e2c17d]/40" />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-bold mb-2">မှတ်ချက် (မဖြည့်လည်းရသည်)</label>
+                  <input value={transferNote} onChange={e => setTransferNote(e.target.value)} placeholder="ငွေလွှဲအကြောင်းရင်း" className="w-full rounded-xl border border-[#e9dfd0] bg-[#fcfaf6] p-4 outline-none transition focus:border-[#b58b4a] focus:ring-2 focus:ring-[#e2c17d]/40" />
+                </div>
+
+                <button disabled={transferring} className="w-full rounded-xl bg-gradient-to-r from-[#711b2d] to-[#9a3540] text-white py-4 font-black shadow-lg shadow-[#791e30]/25 transition hover:brightness-110 active:scale-[.99] disabled:opacity-50">
+                  {transferring ? "လွှဲနေသည်..." : "ငွေလွှဲမည်  →"}
+                </button>
+              </form>
+            )}
+          </section>
+        ) : tab === "request" ? (
+          <section className="max-w-2xl mx-auto mt-6 bg-white rounded-[1.75rem] border border-[#eee5d6] shadow-sm shadow-[#541522]/5 p-5 sm:p-7">
             <div className="flex gap-2 mb-6">
               <button onClick={() => setType("topup")} className={`flex-1 py-3 rounded-xl font-bold text-sm ${type === "topup" ? "bg-[#791e30] text-white" : "bg-[#f6f1e8] text-gray-500"}`}>＋ ငွေဖြည့်ရန်</button>
               <button onClick={() => setType("withdraw")} className={`flex-1 py-3 rounded-xl font-bold text-sm ${type === "withdraw" ? "bg-[#791e30] text-white" : "bg-[#f6f1e8] text-gray-500"}`}>↗ ငွေထုတ်ရန်</button>
             </div>
             <h2 className="text-xl font-black text-[#791e30]">{type === "topup" ? "Wallet ငွေဖြည့်ရန်" : "Wallet မှ ငွေထုတ်ရန်"}</h2>
-            <p className="text-xs text-gray-400 mt-2">{type === "topup" ? "ငွေလွှဲပြီး အထောက်အထားပုံနှင့် Request တင်ပါ။" : "ငွေထုတ်ရန် Request ကို Admin မှ စစ်ဆေးအတည်ပြုပါမည်။"}</p>
+            <p className="text-xs text-gray-400 mt-2">{type === "topup" ? "အောက်ပါအကောင့်သို့ ငွေလွှဲပြီး အထောက်အထားပုံနှင့် တောင်းဆိုမှု တင်ပါ။" : "ငွေထုတ်ရန် တောင်းဆိုမှုကို စီမံခန့်ခွဲသူက စစ်ဆေးအတည်ပြုပါမည်။"}</p>
+
+            {type === "topup" && (
+              <div className="mt-5 space-y-3 rounded-2xl border border-[#eadcc5] bg-[#fffaf5] p-4">
+                <h3 className="font-bold text-[#791e30]">ငွေလွှဲရမည့် အချက်အလက်</h3>
+                {hasDestination && settings ? (
+                  <>
+                    {settings.transfer_account_name && (
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs text-gray-500">အကောင့်အမည်</p>
+                          <p className="break-words font-semibold">{settings.transfer_account_name}</p>
+                        </div>
+                        <button type="button" onClick={() => copyText(settings.transfer_account_name)} className="shrink-0 rounded-lg border border-[#b99558] px-3 py-2 text-xs font-bold text-[#791e30]">ကူးယူရန်</button>
+                      </div>
+                    )}
+                    {settings.transfer_account_holder && (
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs text-gray-500">အကောင့်ပိုင်ရှင်</p>
+                          <p className="break-words font-semibold">{settings.transfer_account_holder}</p>
+                        </div>
+                        <button type="button" onClick={() => copyText(settings.transfer_account_holder)} className="shrink-0 rounded-lg border border-[#b99558] px-3 py-2 text-xs font-bold text-[#791e30]">ကူးယူရန်</button>
+                      </div>
+                    )}
+                    {settings.transfer_account_number && (
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs text-gray-500">အကောင့်နံပါတ်</p>
+                          <p className="break-all font-bold text-[#791e30]">{settings.transfer_account_number}</p>
+                        </div>
+                        <button type="button" onClick={() => copyText(settings.transfer_account_number)} className="shrink-0 rounded-lg border border-[#b99558] px-3 py-2 text-xs font-bold text-[#791e30]">ကူးယူရန်</button>
+                      </div>
+                    )}
+                    {settings.transfer_qr_url && (
+                      <div className="rounded-xl border bg-white p-3 text-center">
+                        <p className="mb-2 text-xs font-bold text-gray-500">ငွေလွှဲ QR Code</p>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={settings.transfer_qr_url} alt="ငွေလွှဲ QR Code" className="mx-auto max-h-64 max-w-full object-contain" />
+                      </div>
+                    )}
+                    {settings.transfer_instructions && (
+                      <div className="rounded-lg bg-white p-3 text-sm leading-6">{settings.transfer_instructions}</div>
+                    )}
+                  </>
+                ) : (
+                  <p className="text-sm text-amber-700">ငွေလွှဲအချက်အလက် မသတ်မှတ်ရသေးပါ။ စီမံခန့်ခွဲသူထံ ဆက်သွယ်ပါ။</p>
+                )}
+              </div>
+            )}
 
             <form onSubmit={submitRequest} className="space-y-5 mt-6">
               <div>
-                <label className="block text-sm font-bold mb-2">ငွေပမာဏ (MMK)</label>
-                <input type="number" min="1" step="1" required value={amount} onChange={e => setAmount(e.target.value)} placeholder="ဥပမာ - 10000" className="w-full rounded-xl border border-[#e9dfd0] bg-[#fcfaf6] p-4 outline-none focus:border-[#b58b4a]" />
+                <label className="block text-sm font-bold mb-2">ငွေပမာဏ (ကျပ်)</label>
+                <input type="number" min={MIN_REQUEST_MMK} max={MAX_REQUEST_MMK} step="1" required value={amount} onChange={e => setAmount(e.target.value)} placeholder="ဥပမာ - 10000" className="w-full rounded-xl border border-[#e9dfd0] bg-[#fcfaf6] p-4 outline-none transition focus:border-[#b58b4a] focus:ring-2 focus:ring-[#e2c17d]/40" />
+                <p className="text-xs text-gray-400 mt-2">အနည်းဆုံး {money(MIN_REQUEST_MMK)} · တစ်ကြိမ်လျှင် အများဆုံး {money(MAX_REQUEST_MMK)}</p>
               </div>
 
               <div>
@@ -226,13 +571,26 @@ export default function WalletPage() {
                 <select value={method} onChange={e => setMethod(e.target.value)} className="w-full rounded-xl border border-[#e9dfd0] bg-[#fcfaf6] p-4 outline-none">
                   <option value="KPay">KBZPay</option>
                   <option value="WavePay">WavePay</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
+                  <option value="Bank Transfer">ဘဏ်ငွေလွှဲ</option>
                 </select>
               </div>
 
+              {type === "withdraw" && (
+                <>
+                  <div>
+                    <label className="block text-sm font-bold mb-2">ငွေလက်ခံမည့်သူ အမည်</label>
+                    <input required value={payoutName} onChange={e => setPayoutName(e.target.value)} placeholder="အကောင့်ပိုင်ရှင်အမည်" className="w-full rounded-xl border border-[#e9dfd0] bg-[#fcfaf6] p-4 outline-none transition focus:border-[#b58b4a] focus:ring-2 focus:ring-[#e2c17d]/40" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-bold mb-2">ငွေလက်ခံမည့် နံပါတ်</label>
+                    <input required inputMode="tel" value={payoutNumber} onChange={e => setPayoutNumber(e.target.value)} placeholder="ဖုန်း / အကောင့်နံပါတ်" className="w-full rounded-xl border border-[#e9dfd0] bg-[#fcfaf6] p-4 outline-none transition focus:border-[#b58b4a] focus:ring-2 focus:ring-[#e2c17d]/40" />
+                  </div>
+                </>
+              )}
+
               <div>
-                <label className="block text-sm font-bold mb-2">Reference Number (ရှိပါက)</label>
-                <input value={reference} onChange={e => setReference(e.target.value)} placeholder="ငွေလွှဲနံပါတ်" className="w-full rounded-xl border border-[#e9dfd0] bg-[#fcfaf6] p-4 outline-none focus:border-[#b58b4a]" />
+                <label className="block text-sm font-bold mb-2">ရည်ညွှန်းနံပါတ် (ရှိပါက)</label>
+                <input value={reference} onChange={e => setReference(e.target.value)} placeholder="ငွေလွှဲနံပါတ်" className="w-full rounded-xl border border-[#e9dfd0] bg-[#fcfaf6] p-4 outline-none transition focus:border-[#b58b4a] focus:ring-2 focus:ring-[#e2c17d]/40" />
               </div>
 
               {type === "topup" && (
@@ -246,37 +604,42 @@ export default function WalletPage() {
                   </label>
                   {proof && (
                     <div className="mt-3 rounded-xl border border-[#E5D8C8] bg-white p-3">
-                      <img src={URL.createObjectURL(proof)} alt="Wallet ပြေစာ Preview" className="mx-auto max-h-64 w-auto rounded-lg object-contain" />
+                      <img src={URL.createObjectURL(proof)} alt="Wallet ပြေစာ အကြိုကြည့်ရန်" className="mx-auto max-h-64 w-auto rounded-lg object-contain" />
                       <p className="mt-2 text-center text-xs text-green-700">{proof.name}</p>
                     </div>
                   )}
                 </div>
               )}
 
-              <button disabled={submitting} className="w-full rounded-xl bg-gradient-to-r from-[#711b2d] to-[#9a3540] text-white py-4 font-black shadow-lg disabled:opacity-50">{submitting ? "တင်နေသည်..." : "Request တင်မည်  →"}</button>
+              <button disabled={submitting} className="w-full rounded-xl bg-gradient-to-r from-[#711b2d] to-[#9a3540] text-white py-4 font-black shadow-lg shadow-[#791e30]/25 transition hover:brightness-110 active:scale-[.99] disabled:opacity-50">{submitting ? "တင်နေသည်..." : "တောင်းဆိုမှု တင်မည်  →"}</button>
             </form>
           </section>
         ) : (
           <div className="grid lg:grid-cols-2 gap-5 mt-6">
-            <section className="bg-white rounded-3xl border border-[#eee5d6] shadow-sm p-5">
+            <section className="bg-white rounded-[1.75rem] border border-[#eee5d6] shadow-sm shadow-[#541522]/5 p-4 sm:p-5">
               <div className="flex justify-between items-center mb-5">
                 <div>
-                  <div className="text-[10px] tracking-widest text-[#b18a4c] font-bold">REQUEST ACTIVITY</div>
-                  <h2 className="text-lg font-black text-[#791e30] mt-1">Request မှတ်တမ်း</h2>
+                  <div className="text-[10px] tracking-widest text-[#b18a4c] font-bold">တောင်းဆိုမှုများ</div>
+                  <h2 className="text-lg font-black text-[#791e30] mt-1">တောင်းဆိုမှု မှတ်တမ်း</h2>
                 </div>
                 <span className="text-2xl text-[#bd9856]">◷</span>
               </div>
               <div className="space-y-3">
-                {requests.length === 0 && <p className="text-sm text-gray-400 py-8 text-center">Request မှတ်တမ်း မရှိသေးပါ။</p>}
+                {requests.length === 0 && <p className="text-sm text-gray-400 py-8 text-center">တောင်းဆိုမှု မှတ်တမ်း မရှိသေးပါ။</p>}
                 {requests.map(r => (
-                  <div key={r.id} className="rounded-2xl bg-[#fcfaf6] border border-[#f0e9df] p-4">
+                  <div key={r.id} className="rounded-2xl bg-[#fdfbf7] border border-[#f0e9df] p-4 transition hover:border-[#e2c17d]/70">
                     <div className="flex justify-between gap-3">
                       <div>
-                        <div className="font-bold text-sm">{r.request_type === "topup" ? "＋ ငွေဖြည့် Request" : "↗ ငွေထုတ် Request"}</div>
-                        <div className="text-xs text-gray-400 mt-1">{r.payment_method} · {new Date(r.created_at).toLocaleDateString()}</div>
+                        <div className="font-bold text-sm">{r.request_type === "topup" ? "＋ ငွေဖြည့် တောင်းဆိုမှု" : "↗ ငွေထုတ် တောင်းဆိုမှု"}</div>
+                        <div className="text-xs text-gray-400 mt-1">{methodText[r.payment_method] || r.payment_method} · {new Date(r.created_at).toLocaleDateString()}</div>
+                        {(r.payout_account_name || r.payout_account_number) && (
+                          <div className="text-xs text-gray-500 mt-1">
+                            ငွေလက်ခံသူ - {r.payout_account_name || "-"} / {r.payout_account_number || "-"}
+                          </div>
+                        )}
                       </div>
                       <div className="text-right">
-                        <div className="font-black text-[#791e30]">{money(r.amount_mmk)}</div>
+                        <div className="font-black text-[#791e30] tabular-nums whitespace-nowrap">{money(r.amount_mmk)}</div>
                         <span className={`inline-block text-[10px] mt-2 rounded-full px-3 py-1 font-bold ${r.status === "approved" ? "bg-green-100 text-green-700" : r.status === "rejected" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>{statusText[r.status] || r.status}</span>
                       </div>
                     </div>
@@ -286,26 +649,29 @@ export default function WalletPage() {
               </div>
             </section>
 
-            <section className="bg-white rounded-3xl border border-[#eee5d6] shadow-sm p-5">
+            <section className="bg-white rounded-[1.75rem] border border-[#eee5d6] shadow-sm shadow-[#541522]/5 p-4 sm:p-5">
               <div className="flex justify-between items-center mb-5">
                 <div>
-                  <div className="text-[10px] tracking-widest text-[#b18a4c] font-bold">WALLET ACTIVITY</div>
+                  <div className="text-[10px] tracking-widest text-[#b18a4c] font-bold">ငွေကြေးလှုပ်ရှားမှု</div>
                   <h2 className="text-lg font-black text-[#791e30] mt-1">ငွေကြေး လှုပ်ရှားမှု</h2>
                 </div>
                 <span className="text-2xl text-[#bd9856]">⇄</span>
               </div>
               <div className="space-y-3">
-                {transactions.length === 0 && <p className="text-sm text-gray-400 py-8 text-center">Transaction မရှိသေးပါ။</p>}
+                {transactions.length === 0 && <p className="text-sm text-gray-400 py-8 text-center">ငွေကြေးမှတ်တမ်း မရှိသေးပါ။</p>}
                 {transactions.map(t => {
-                  const incoming = ["topup", "refund", "adjustment"].includes(t.transaction_type);
+                  const amountValue = Number(t.amount_mmk || 0);
+                  const incoming =
+                    ["topup", "refund", "transfer_in"].includes(t.transaction_type) ||
+                    (t.transaction_type === "adjustment" && amountValue >= 0);
                   return (
-                    <div key={t.id} className="rounded-2xl bg-[#fcfaf6] border border-[#f0e9df] p-4 flex justify-between gap-3">
+                    <div key={t.id} className="rounded-2xl bg-[#fdfbf7] border border-[#f0e9df] p-4 flex justify-between gap-3 transition hover:border-[#e2c17d]/70">
                       <div className="min-w-0">
-                        <div className="font-bold text-sm truncate">{t.description || t.transaction_type}</div>
-                        <div className="text-xs text-gray-400 mt-1">{new Date(t.created_at).toLocaleString()}</div>
+                        <div className="font-bold text-sm truncate">{t.description || transactionText[t.transaction_type] || t.transaction_type}</div>
+                        <div className="text-xs text-gray-400 mt-1">{transactionText[t.transaction_type] || t.transaction_type} · {new Date(t.created_at).toLocaleString()}</div>
                         <div className="text-[10px] text-gray-400 mt-1">လက်ကျန် {money(t.balance_after_mmk)}</div>
                       </div>
-                      <div className={`font-black whitespace-nowrap ${incoming ? "text-green-700" : "text-[#a12d3d]"}`}>{incoming ? "+" : "−"}{money(t.amount_mmk)}</div>
+                      <div className={`font-black whitespace-nowrap ${incoming ? "text-green-700" : "text-[#a12d3d]"}`}>{incoming ? "+" : "−"}{money(Math.abs(amountValue))}</div>
                     </div>
                   );
                 })}
@@ -313,7 +679,7 @@ export default function WalletPage() {
             </section>
           </div>
         )}
-        <p className="text-center text-xs text-gray-400 mt-8">Pyinsara Wallet · Secure Manual Verification</p>
+        <p className="text-center text-xs text-gray-400 mt-8">Pyinsara Wallet · လုံခြုံစွာ စစ်ဆေးအတည်ပြုသည်</p>
       </div>
     </main>
   );

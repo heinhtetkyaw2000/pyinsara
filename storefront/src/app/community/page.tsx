@@ -828,14 +828,6 @@ const visibleRooms = useMemo(() => {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <Link
-              href="/community/calls"
-              aria-label="Call မှတ်တမ်း"
-              title="Call မှတ်တမ်း"
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-white/10 text-sm"
-            >
-              📞
-            </Link>
             <button
               type="button"
               onClick={() => void openNotifications()}
@@ -960,7 +952,11 @@ const visibleRooms = useMemo(() => {
           </div>
         </div>
 
-        <div className="mx-auto mt-2.5 grid max-w-2xl grid-cols-3 gap-1 rounded-full bg-white/10 p-1">
+        <div
+          role="tablist"
+          aria-label="ဆက်သွယ်ရေး အမျိုးအစား"
+          className="mx-auto mt-2 grid h-10 max-w-2xl grid-cols-3 gap-0.5 rounded-full bg-white/10 p-0.5 ring-1 ring-inset ring-white/10"
+        >
           {[
             ["chats", "စကားပြော"],
             ["groups", "အုပ်စု"],
@@ -968,11 +964,14 @@ const visibleRooms = useMemo(() => {
           ].map(([value, label]) => (
             <button
               key={value}
+              type="button"
+              role="tab"
+              aria-selected={tab === value}
               onClick={() => setTab(value as typeof tab)}
-              className={`rounded-full py-1.5 text-[13px] font-bold ${
+              className={`flex h-9 min-w-0 items-center justify-center truncate rounded-full px-2 text-sm font-bold leading-none transition-colors ${
                 tab === value
-                  ? "bg-[#e2c17d] text-[#4a1721]"
-                  : "text-white"
+                  ? "bg-[#e2c17d] text-[#4a1721] shadow-sm"
+                  : "text-white/85 hover:bg-white/10 hover:text-white"
               }`}
             >
               {label}

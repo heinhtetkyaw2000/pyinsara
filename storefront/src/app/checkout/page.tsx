@@ -52,6 +52,10 @@ export default function CheckoutPage() {
   const [deliveryFee, setDeliveryFee] = useState(0);
   const [paymentMethod, setPaymentMethod] =
     useState<PaymentMethod>("cod");
+  // Wallet တစ်စိတ်တစ်ပိုင်း သုံးသည့်ပမာဏနှင့် ကျန်ငွေ ပေးချေနည်းလမ်း
+  const [walletAmount, setWalletAmount] = useState(0);
+  const [remainderMethod, setRemainderMethod] =
+    useState<"cod" | "receipt">("cod");
   const [settings, setSettings] =
     useState<PaymentSettings>(defaultSettings);
 
@@ -168,18 +172,37 @@ export default function CheckoutPage() {
     subtotal + deliveryFee - validPoints
   );
 
-  // Wallet ရွေးထားမှ ကျန်ငွေကို Wallet မှ အပြည့်ပေးချေမည်။
+  // Wallet မှ သုံးနိုင်သော အများဆုံးပမာဏ (လက်ကျန်နှင့် စုစုပေါင်းအနက် နည်းရာ)။
+  // place_order_v3 ၏ p_wallet_to_use သည် ပမာဏဖြစ်ပြီး p_external_method
+  // သီးခြားရှိသောကြောင့် တစ်စိတ်တစ်ပိုင်း Wallet + ကျန်ငွေ COD/ငွေလွှဲကို
+  // ထောက်ပံ့သည်ဟု ယူဆသည်။
+  const maxWallet = Math.min(walletBalance, totalBeforeWallet);
   const validWallet =
-    paymentMethod === "wallet" ? totalBeforeWallet : 0;
+    paymentMethod === "wallet"
+      ? Math.min(Math.max(0, Math.floor(walletAmount || 0)), maxWallet)
+      : 0;
 
   const externalDue = Math.max(
     0,
     totalBeforeWallet - validWallet
   );
 
+  const needsReceipt =
+    externalDue > 0 &&
+    (paymentMethod === "receipt" ||
+      (paymentMethod === "wallet" && remainderMethod === "receipt"));
+  const remainderIsCod =
+    externalDue > 0 &&
+    (paymentMethod === "cod" ||
+      (paymentMethod === "wallet" && remainderMethod === "cod"));
+
   const money = (value: number) =>
     new Intl.NumberFormat("en-US").format(Math.round(value)) +
     " ကျပ်";
+
+  useEffect(() => {
+    setWalletAmount((prev) => Math.min(prev, maxWallet));
+  }, [maxWallet]);
 
   function useMaximumPoints() {
     setPoints(maxPoints);
@@ -292,8 +315,8 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (paymentMethod === "cod" && !settings.cod_enabled) {
-      setError("COD ကို ယာယီပိတ်ထားပါသည်။");
+    if (remainderIsCod && !settings.cod_enabled) {
+      setError("COD ကို ယာယီပိတ်ထားပါသည်။ အခြားနည်းလမ်းကို ရွေးပါ။");
       return;
     }
 
@@ -303,13 +326,13 @@ export default function CheckoutPage() {
         return;
       }
 
-      if (walletBalance < totalBeforeWallet) {
-        setError("Wallet လက်ကျန်ငွေ မလုံလောက်ပါ။ အခြားနည်းလမ်းကို ရွေးပါ။");
+      if (validWallet <= 0 && totalBeforeWallet > 0) {
+        setError("Wallet မှ သုံးမည့်ငွေပမာဏကို ထည့်ပါ။");
         return;
       }
     }
 
-    if (paymentMethod === "receipt" && !receipt) {
+    if (needsReceipt && !receipt) {
       setError("ငွေလွှဲပြေစာပုံ တင်ပေးပါ။");
       return;
     }
@@ -319,7 +342,7 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (paymentMethod === "receipt" && (
+    if (needsReceipt && (
       !["image/jpeg", "image/png", "image/webp"].includes(receipt?.type || "") ||
       (receipt?.size || 0) > 5 * 1024 * 1024
     )) {
@@ -346,11 +369,7 @@ export default function CheckoutPage() {
       }));
 
       const externalMethod =
-        externalDue <= 0
-          ? "cod"
-          : paymentMethod === "receipt"
-            ? "bank_transfer"
-            : "cod";
+        externalDue <= 0 ? "cod" : needsReceipt ? "bank_transfer" : "cod";
 
       const { data, error: orderError } = await supabase.rpc(
         "place_order_v3",
@@ -379,7 +398,7 @@ export default function CheckoutPage() {
         throw new Error("အမှာစာနံပါတ် မရရှိပါ။ Admin ထံ ဆက်သွယ်ပါ။");
       }
 
-      if (paymentMethod === "receipt" && externalDue > 0) {
+      if (needsReceipt) {
         // Order ဖန်တီးပြီးပြီ။ ပြေစာတင်မအောင်မြင်လျှင်
         // အမှာစာအသစ်ထပ်မဖန်တီးဘဲ ဒီ ID ဖြင့် ပြန်တင်နိုင်မည်။
         setPendingOrderId(orderId);
@@ -552,17 +571,24 @@ export default function CheckoutPage() {
 
                   <button
                     type="button"
-                    disabled={!settings.wallet_enabled || walletBalance < totalBeforeWallet}
-                    onClick={() => setPaymentMethod("wallet")}
+                    disabled={!settings.wallet_enabled || walletBalance <= 0}
+                    onClick={() => {
+                      setPaymentMethod("wallet");
+                      setWalletAmount(maxWallet);
+                      if (!settings.cod_enabled) setRemainderMethod("receipt");
+                    }}
                     className={`flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-xl border px-2 py-3 text-center transition ${
                       paymentMethod === "wallet"
                         ? "border-[#791e30] bg-[#791e30] text-white shadow-sm"
                         : "border-[#b99558] bg-[#fffaf0] text-[#302326]"
-                    } ${!settings.wallet_enabled || walletBalance < totalBeforeWallet ? "cursor-not-allowed opacity-40" : ""}`}
+                    } ${!settings.wallet_enabled || walletBalance <= 0 ? "cursor-not-allowed opacity-40" : ""}`}
                   >
                     <span className="text-2xl">👛</span>
                     <span className="text-xs font-bold">Wallet</span>
                     <span className="text-[10px] leading-4">လက်ကျန် {money(walletBalance)}</span>
+                    {walletBalance > 0 && walletBalance < totalBeforeWallet && (
+                      <span className="text-[10px] leading-4">တစ်စိတ်တစ်ပိုင်း သုံးနိုင်သည်</span>
+                    )}
                   </button>
 
                   <button
@@ -579,7 +605,85 @@ export default function CheckoutPage() {
                   </button>
                 </div>
 
-                {paymentMethod === "receipt" && (
+                {paymentMethod === "wallet" && (
+                  <div className="mt-4 space-y-4 rounded-xl border border-[#eadcc5] bg-[#fffaf5] p-4">
+                    <h3 className="font-bold text-[#791e30]">
+                      Wallet မှ သုံးမည့်ငွေပမာဏ
+                    </h3>
+                    <input
+                      type="range"
+                      min="0"
+                      max={maxWallet}
+                      step="100"
+                      value={validWallet}
+                      onChange={(e) => setWalletAmount(Number(e.target.value))}
+                      className="w-full"
+                    />
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min="0"
+                        max={maxWallet}
+                        step="1"
+                        value={walletAmount}
+                        onChange={(e) =>
+                          setWalletAmount(
+                            Math.min(
+                              Math.max(0, Number(e.target.value) || 0),
+                              maxWallet
+                            )
+                          )
+                        }
+                        className="min-w-0 flex-1 rounded-lg border p-3"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setWalletAmount(maxWallet)}
+                        className="shrink-0 rounded-lg bg-amber-100 px-3 py-3 text-sm font-semibold text-amber-900"
+                      >
+                        အများဆုံးသုံးမည်
+                      </button>
+                    </div>
+                    <p className="text-sm text-gray-600">
+                      Wallet မှ {money(validWallet)} သုံးမည်။
+                      {externalDue > 0
+                        ? ` ကျန်ငွေ ${money(externalDue)} ကို အောက်ပါနည်းလမ်းဖြင့် ပေးချေပါ။`
+                        : " ကျန်ငွေ မရှိပါ။"}
+                    </p>
+                    {externalDue > 0 && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={!settings.cod_enabled}
+                          onClick={() => setRemainderMethod("cod")}
+                          className={`rounded-xl border px-3 py-3 text-sm font-bold ${
+                            remainderMethod === "cod"
+                              ? "border-[#791e30] bg-[#791e30] text-white"
+                              : "border-[#b99558] bg-white"
+                          } ${!settings.cod_enabled ? "cursor-not-allowed opacity-40" : ""}`}
+                        >
+                          ကျန်ငွေ COD
+                          {!settings.cod_enabled && (
+                            <span className="block text-[10px]">ယာယီပိတ်ထား</span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRemainderMethod("receipt")}
+                          className={`rounded-xl border px-3 py-3 text-sm font-bold ${
+                            remainderMethod === "receipt"
+                              ? "border-[#791e30] bg-[#791e30] text-white"
+                              : "border-[#b99558] bg-white"
+                          }`}
+                        >
+                          ကျန်ငွေ ငွေလွှဲပြေစာ
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {needsReceipt && (
                   <div className="mt-4 space-y-4 rounded-xl border border-[#eadcc5] bg-[#fffaf5] p-4">
                     <h3 className="font-bold text-[#791e30]">
                       ငွေလွှဲအချက်အလက်
@@ -727,9 +831,19 @@ export default function CheckoutPage() {
                   <span className="text-[#791e30]">{money(externalDue)}</span>
                 </div>
 
-                {paymentMethod === "wallet" && (
+                {paymentMethod === "wallet" && externalDue <= 0 && (
                   <p className="mt-3 rounded-lg bg-green-50 p-3 text-sm font-semibold text-green-700">
                     Wallet မှ အပြည့်ပေးချေမည်။
+                  </p>
+                )}
+                {paymentMethod === "wallet" && externalDue > 0 && (
+                  <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-800">
+                    Wallet မှ {money(validWallet)} ပေးချေပြီး ကျန်ငွေ{" "}
+                    {money(externalDue)} ကို{" "}
+                    {remainderMethod === "receipt"
+                      ? "ငွေလွှဲပြေစာဖြင့်"
+                      : "COD (ပစ္စည်းရောက်ငွေချေ) ဖြင့်"}{" "}
+                    ပေးချေမည်။
                   </p>
                 )}
               </section>

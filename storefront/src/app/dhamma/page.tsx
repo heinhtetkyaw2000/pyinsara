@@ -15,6 +15,7 @@ type Book = {
   author_name?: string | null;
   teacher_name?: string | null;
   download_allowed?: boolean;
+  cover_path?: string | null;
   created_at: string;
 };
 
@@ -73,6 +74,17 @@ function youtubeEmbed(url: string) {
   }
 }
 
+// Admin အဟောင်းက "live"/"replay" သိမ်းခဲ့သည်ကို customer တန်ဖိုးများသို့ ညှိပေးသည်။
+function normalizeMediaType(type: string) {
+  if (type === "live") return "youtube_live";
+  if (type === "replay") return "youtube_replay";
+  return type;
+}
+
+const OFFLINE_CACHE = "pyinsara-dhamma-offline-v1";
+const offlineKey = (itemType: string, itemId: string) =>
+  `${window.location.origin}/__dhamma_offline__/${itemType}-${itemId}`;
+
 export default function DhammaPage() {
   const router = useRouter();
 
@@ -87,6 +99,10 @@ export default function DhammaPage() {
   const [selected, setSelected] = useState<Book | Media | null>(null);
   const [showDownloads, setShowDownloads] = useState(false);
   const [userId, setUserId] = useState("");
+  const [coverUrls, setCoverUrls] = useState<Record<string, string>>({});
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [cachedUrls, setCachedUrls] = useState<Record<string, string>>({});
+  const [shareNotice, setShareNotice] = useState("");
 
   const loadLibrary = useCallback(async () => {
     setLoading(true);
@@ -102,14 +118,27 @@ export default function DhammaPage() {
 
     setUserId(auth.user.id);
 
-    const [bookResult, mediaResult, downloadResult] = await Promise.all([
-      supabase
+    // cover_path ကော်လံ မရှိသေးလျှင် ၎င်းမပါဘဲ ပြန်ဖတ်သည် (tolerant)။
+    const loadBooks = async () => {
+      const withCover = await supabase
+        .from("community_books")
+        .select(
+          "id,title,description,file_path,file_type,category,author_name,teacher_name,download_allowed,cover_path,created_at"
+        )
+        .eq("is_active", true)
+        .order("created_at", { ascending: false });
+      if (!withCover.error) return withCover;
+      return supabase
         .from("community_books")
         .select(
           "id,title,description,file_path,file_type,category,author_name,teacher_name,download_allowed,created_at"
         )
         .eq("is_active", true)
-        .order("created_at", { ascending: false }),
+        .order("created_at", { ascending: false });
+    };
+
+    const [bookResult, mediaResult, downloadResult] = await Promise.all([
+      loadBooks(),
 
       supabase
         .from("dhamma_media")
@@ -133,12 +162,15 @@ export default function DhammaPage() {
 
     if (mediaResult.error) {
       setError(
-        "Media များ ဖတ်မရပါ။ " + mediaResult.error.message
+        "တရားတော်များ ဖတ်မရပါ။ " + mediaResult.error.message
       );
     }
 
     const bookRows = (bookResult.data || []) as Book[];
-    const mediaRows = (mediaResult.data || []) as Media[];
+    const mediaRows = ((mediaResult.data || []) as Media[]).map((item) => ({
+      ...item,
+      media_type: normalizeMediaType(item.media_type),
+    }));
 
     setBooks(bookRows);
     setMedia(mediaRows);
@@ -176,6 +208,59 @@ export default function DhammaPage() {
       )
     );
 
+    // အဖုံးပုံများ (cover) — signed URL မရလျှင် ပုံမပြဘဲ ကျော်သွားသည်။
+    try {
+      const coverRequests = [
+        ...mediaRows
+          .filter((item) => item.cover_path)
+          .map(async (item) => {
+            const { data } = await supabase.storage
+              .from("dhamma-media")
+              .createSignedUrl(item.cover_path!, 3600);
+            return data?.signedUrl
+              ? [`media-${item.id}`, data.signedUrl] as const
+              : null;
+          }),
+        ...bookRows
+          .filter((item) => item.cover_path)
+          .map(async (item) => {
+            const { data } = await supabase.storage
+              .from("community-books")
+              .createSignedUrl(item.cover_path!, 3600);
+            return data?.signedUrl
+              ? [`book-${item.id}`, data.signedUrl] as const
+              : null;
+          }),
+      ];
+      const covers = await Promise.all(coverRequests);
+      setCoverUrls(
+        Object.fromEntries(covers.filter(Boolean) as [string, string][])
+      );
+    } catch {
+      setCoverUrls({});
+    }
+
+    // အော့ဖ်လိုင်း သိမ်းထားသော ဖိုင်များ Cache Storage ထဲတွင် ရှိမရှိ စစ်သည်။
+    try {
+      if ("caches" in window) {
+        const cache = await caches.open(OFFLINE_CACHE);
+        const entries: [string, string][] = [];
+        for (const item of (downloadResult.data || []) as DownloadItem[]) {
+          const hit = await cache.match(offlineKey(item.item_type, item.item_id));
+          if (hit) {
+            const blob = await hit.blob();
+            entries.push([
+              `${item.item_type}-${item.item_id}`,
+              URL.createObjectURL(blob),
+            ]);
+          }
+        }
+        setCachedUrls(Object.fromEntries(entries));
+      }
+    } catch {
+      // Cache မရလျှင် signed URL လမ်းကြောင်းအတိုင်း ဆက်သုံးသည်။
+    }
+
     setLoading(false);
   }, [router]);
 
@@ -189,12 +274,48 @@ export default function DhammaPage() {
     loadLibrary();
   }, [loadLibrary]);
 
+  // အနာဂတ် scheduled_at ရှိသော live မဟုတ်သည့် အကြောင်းအရာများကို မပြသေးပါ။
+  // လာမည့် live ကိုတော့ အချိန်နှင့်တကွ ပြသည်။
+  const visibleMedia = useMemo(() => {
+    const now = Date.now();
+    return media.filter((item) => {
+      if (!item.scheduled_at) return true;
+      const at = new Date(item.scheduled_at).getTime();
+      if (Number.isNaN(at) || at <= now) return true;
+      return item.media_type === "youtube_live" && item.content_status !== "ended";
+    });
+  }, [media]);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of [...visibleMedia, ...books]) {
+      const c = item.category?.trim();
+      if (c) set.add(c);
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [visibleMedia, books]);
+
+  // နေ့စဉ် ဓမ္မ — ရက်စွဲအလိုက် deterministic ရွေးချယ်မှု (တူညီသောနေ့တွင် တူညီသည်)။
+  const dailyItem = useMemo(() => {
+    const pool: (Book | Media)[] = [...visibleMedia, ...books].sort((a, b) =>
+      a.id.localeCompare(b.id)
+    );
+    if (pool.length === 0) return null;
+    const now = new Date();
+    const dayNumber = Math.floor(
+      Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000
+    );
+    return pool[((dayNumber % pool.length) + pool.length) % pool.length];
+  }, [visibleMedia, books]);
+
   const filteredBooks = useMemo(() => {
     const term = search.trim().toLowerCase();
 
     if (tab !== "all" && tab !== "books") return [];
 
     return books.filter((item) => {
+      if (categoryFilter !== "all" && item.category?.trim() !== categoryFilter)
+        return false;
       const text = [
         item.title,
         item.description,
@@ -208,12 +329,14 @@ export default function DhammaPage() {
 
       return !term || text.includes(term);
     });
-  }, [books, search, tab]);
+  }, [books, search, tab, categoryFilter]);
 
   const filteredMedia = useMemo(() => {
     const term = search.trim().toLowerCase();
 
-    return media.filter((item) => {
+    return visibleMedia.filter((item) => {
+      if (categoryFilter !== "all" && item.category?.trim() !== categoryFilter)
+        return false;
       const type = item.media_type;
 
       const matchesTab =
@@ -241,11 +364,33 @@ export default function DhammaPage() {
 
       return matchesTab && (!term || text.includes(term));
     });
-  }, [media, search, tab]);
+  }, [visibleMedia, search, tab, categoryFilter]);
 
   const openItem = (item: Book | Media) => {
     setSelected(item);
   };
+
+  const shareItem = async (item: Book | Media) => {
+    const url = window.location.href;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: item.title, text: item.title, url });
+        return;
+      }
+      throw new Error("share unavailable");
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      try {
+        await navigator.clipboard.writeText(`${item.title}\n${url}`);
+        setShareNotice("လင့်ခ်ကို ကူးယူပြီးပါပြီ။");
+      } catch {
+        setShareNotice(url);
+      }
+    }
+  };
+
+  // အော့ဖ်လိုင်း cache ရှိလျှင် ၎င်းကို၊ မရှိလျှင် signed URL ကို သုံးသည်။
+  const fileUrl = (key: string) => cachedUrls[key] || urls[key] || "";
 
   const saveDownload = async (
     itemType: "book" | "media",
@@ -267,7 +412,7 @@ export default function DhammaPage() {
     const allowed = item?.download_allowed === true;
 
     if (!allowed) {
-      alert("ဒီဖိုင်ကို Download လုပ်ခွင့် မပြုထားပါ။");
+      alert("ဒီဖိုင်ကို ဒေါင်းလုဒ် လုပ်ခွင့် မပြုထားပါ။");
       return;
     }
 
@@ -283,7 +428,7 @@ export default function DhammaPage() {
       );
 
     if (insertError) {
-      alert("Download စာရင်းသိမ်းမရပါ။ " + insertError.message);
+      alert("သိမ်းဆည်းစာရင်း သိမ်းမရပါ။ " + insertError.message);
       return;
     }
 
@@ -305,6 +450,25 @@ export default function DhammaPage() {
       ];
     });
 
+    // အော့ဖ်လိုင်းအတွက် Cache Storage ထဲ သိမ်းရန် ကြိုးစားသည်။
+    // မအောင်မြင်လျှင် (CORS/နေရာမလုံလောက်) signed URL ဖွင့်ခြင်းသာ ဆက်လုပ်သည်။
+    try {
+      if ("caches" in window) {
+        const response = await fetch(url);
+        if (response.ok) {
+          const cache = await caches.open(OFFLINE_CACHE);
+          await cache.put(offlineKey(itemType, itemId), response.clone());
+          const blob = await response.blob();
+          setCachedUrls((old) => ({
+            ...old,
+            [key]: URL.createObjectURL(blob),
+          }));
+        }
+      }
+    } catch {
+      // အော့ဖ်လိုင်း သိမ်းမရသော်လည်း စာရင်းသိမ်းခြင်းမှာ အောင်မြင်ပြီးဖြစ်သည်။
+    }
+
     window.open(url, "_blank", "noopener,noreferrer");
   };
 
@@ -312,8 +476,9 @@ export default function DhammaPage() {
     const { error: deleteError } = await supabase
       .from("dhamma_downloads")
       .delete()
-      .eq("id", download.id)
-      .eq("user_id", userId);
+      .eq("user_id", userId)
+      .eq("item_type", download.item_type)
+      .eq("item_id", download.item_id);
 
     if (deleteError) {
       alert("စာရင်းဖျက်မရပါ။ " + deleteError.message);
@@ -321,6 +486,19 @@ export default function DhammaPage() {
     }
 
     setDownloads((old) => old.filter((x) => x.id !== download.id));
+    try {
+      if ("caches" in window) {
+        const cache = await caches.open(OFFLINE_CACHE);
+        await cache.delete(offlineKey(download.item_type, download.item_id));
+      }
+    } catch {
+      // cache ဖျက်မရလျှင်လည်း စာရင်းဖယ်ရှားမှုကို မထိခိုက်ပါ။
+    }
+    setCachedUrls((old) => {
+      const next = { ...old };
+      delete next[`${download.item_type}-${download.item_id}`];
+      return next;
+    });
   };
 
   const downloadTitle = (item: DownloadItem) => {
@@ -328,11 +506,11 @@ export default function DhammaPage() {
       return books.find((x) => x.id === item.item_id)?.title || "စာအုပ်";
     }
 
-    return media.find((x) => x.id === item.item_id)?.title || "Media";
+    return media.find((x) => x.id === item.item_id)?.title || "တရားတော်";
   };
 
   const downloadUrl = (item: DownloadItem) =>
-    urls[`${item.item_type}-${item.item_id}`] || "";
+    fileUrl(`${item.item_type}-${item.item_id}`);
 
   const isBook = (item: Book | Media): item is Book =>
     "file_type" in item;
@@ -351,7 +529,7 @@ export default function DhammaPage() {
         : "";
 
       return embed ? (
-        <div className="aspect-video overflow-hidden rounded-2xl bg-black">
+        <div className="aspect-video overflow-hidden rounded-2xl bg-black shadow-md ring-1 ring-[#541522]/20">
           <iframe
             src={embed}
             title={item.title}
@@ -362,37 +540,37 @@ export default function DhammaPage() {
           />
         </div>
       ) : (
-        <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-800">
+        <p className="rounded-2xl border border-[#e2c17d]/70 bg-[#fffaf0] p-4 text-sm leading-6 text-[#8a5a12]">
           YouTube Link မှန်ကန်မှုကို စစ်ဆေးပေးပါ။
         </p>
       );
     }
 
     if (item.media_type === "audio") {
-      return urls[`media-${item.id}`] ? (
+      return fileUrl(`media-${item.id}`) ? (
         <audio
           controls
           preload="none"
-          src={urls[`media-${item.id}`]}
-          className="w-full"
+          src={fileUrl(`media-${item.id}`)}
+          className="w-full rounded-full bg-[#f7f1e8] ring-1 ring-[#e2c17d]/60"
         />
       ) : (
-        <p className="text-sm text-amber-800">
+        <p className="rounded-2xl border border-[#e2c17d]/70 bg-[#fffaf0] p-4 text-sm leading-6 text-[#8a5a12]">
           အသံဖိုင်ကို ဖွင့်မရသေးပါ။
         </p>
       );
     }
 
-    return urls[`media-${item.id}`] ? (
+    return fileUrl(`media-${item.id}`) ? (
       <video
         controls
         playsInline
         preload="metadata"
-        src={urls[`media-${item.id}`]}
-        className="aspect-video w-full rounded-2xl bg-black"
+        src={fileUrl(`media-${item.id}`)}
+        className="aspect-video w-full rounded-2xl bg-black shadow-md ring-1 ring-[#541522]/20"
       />
     ) : (
-      <p className="text-sm text-amber-800">
+      <p className="rounded-2xl border border-[#e2c17d]/70 bg-[#fffaf0] p-4 text-sm leading-6 text-[#8a5a12]">
         ဗီဒီယိုဖိုင်ကို ဖွင့်မရသေးပါ။
       </p>
     );
@@ -401,21 +579,21 @@ export default function DhammaPage() {
   const mediaLabel = (item: Media) => {
     if (item.media_type === "audio") return "အသံတရား";
     if (item.media_type === "video") return "ဗီဒီယို";
-    if (item.media_type === "youtube_live") return "YouTube Live";
-    if (item.media_type === "youtube_replay") return "Replay";
-    return "YouTube Video";
+    if (item.media_type === "youtube_live") return "YouTube LIVE တိုက်ရိုက်";
+    if (item.media_type === "youtube_replay") return "ပြန်လည်ကြည့်ရှုရန်";
+    return "YouTube ဗီဒီယို";
   };
 
   const counts = {
     books: books.length,
-    audio: media.filter((x) => x.media_type === "audio").length,
-    video: media.filter(
+    audio: visibleMedia.filter((x) => x.media_type === "audio").length,
+    video: visibleMedia.filter(
       (x) => x.media_type === "video" || x.media_type === "youtube_video"
     ).length,
-    live: media.filter(
+    live: visibleMedia.filter(
       (x) => x.media_type === "youtube_live" && x.content_status !== "ended"
     ).length,
-    replay: media.filter(
+    replay: visibleMedia.filter(
       (x) =>
         x.media_type === "youtube_replay" ||
         (x.media_type === "youtube_live" && x.content_status === "ended")
@@ -440,91 +618,151 @@ export default function DhammaPage() {
   }, [selected]);
 
   return (
-    <main className="min-h-screen bg-[#f7f1e8] text-[#302326]">
-      <section className="relative overflow-hidden bg-gradient-to-br from-[#25050b] via-[#650e20] to-[#941d35] px-5 py-14 text-white md:py-20">
-        <div className="pointer-events-none absolute -right-10 -top-12 text-[240px] text-amber-200/10">
+    <main className="min-h-screen bg-[#f8f1e6] text-[#302326] antialiased">
+      <section className="relative overflow-hidden bg-gradient-to-br from-[#2a0a12] via-[#541522] to-[#791e30] px-4 pb-10 pt-10 text-white sm:px-6 sm:pb-12 sm:pt-14 md:pb-16 md:pt-16">
+        <div className="pointer-events-none absolute -right-8 -top-14 select-none text-[190px] leading-none text-[#e2c17d]/10 sm:text-[240px]">
           ☸
         </div>
+        <div className="pointer-events-none absolute -bottom-24 -left-16 h-56 w-56 rounded-full border border-[#e2c17d]/15" />
+        <div className="pointer-events-none absolute -bottom-16 -left-8 h-40 w-40 rounded-full border border-[#e2c17d]/10" />
 
         <div className="relative mx-auto max-w-6xl">
-          <p className="flex items-center gap-3 text-xs font-bold tracking-[0.3em] text-[#e6c17d]">
-            <span className="h-px w-10 bg-[#e6c17d]" />
-            PYINSARA DHAMMA
+          <p className="flex items-center gap-3 text-[11px] font-bold tracking-[0.28em] text-[#e2c17d] sm:text-xs">
+            <span className="h-px w-10 shrink-0 bg-gradient-to-r from-transparent to-[#e2c17d]" />
+            PYINSARA သစ္စာဓမ္မ
           </p>
 
-          <div className="mt-8 text-5xl text-[#e6c17d]">❀</div>
+          <div className="mt-6 text-4xl leading-none text-[#e2c17d] sm:mt-8 sm:text-5xl">❀</div>
 
-          <h1 className="mt-4 text-4xl font-black tracking-wide md:text-6xl">
+          <h1 className="mt-3 text-[2.55rem] font-black leading-[1.25] tracking-wide sm:text-5xl md:text-6xl">
             သစ္စာဓမ္မ
           </h1>
 
-          <p className="mt-5 max-w-2xl text-sm leading-8 text-rose-100 md:text-base">
+          <p className="mt-4 max-w-2xl text-sm leading-8 text-rose-50/90 md:text-base md:leading-9">
             ဓမ္မစာပေများ ဖတ်ရှုလေ့လာခြင်း၊ တရားတော်များ နားဆင်ခြင်း၊
             ဗီဒီယိုများနှင့် တိုက်ရိုက်တရားပွဲများကို Pyinsara ထဲမှာပင်
             အေးချမ်းစွာ လေ့လာနိုင်ပါသည်။
           </p>
 
-          <div className="mt-8 flex flex-wrap gap-3">
-            <span className="rounded-full border border-amber-300/40 bg-white/10 px-4 py-2 text-sm text-amber-100">
+          <div className="mt-6 flex flex-wrap gap-2 sm:mt-8 sm:gap-3">
+            <span className="rounded-full border border-[#e2c17d]/45 bg-white/10 px-3.5 py-1.5 text-[13px] font-semibold text-[#f3dfae] backdrop-blur-sm sm:px-4 sm:py-2 sm:text-sm">
               ▤ စာအုပ် {counts.books}
             </span>
-            <span className="rounded-full border border-amber-300/40 bg-white/10 px-4 py-2 text-sm text-amber-100">
-              ♫ Audio {counts.audio}
+            <span className="rounded-full border border-[#e2c17d]/45 bg-white/10 px-3.5 py-1.5 text-[13px] font-semibold text-[#f3dfae] backdrop-blur-sm sm:px-4 sm:py-2 sm:text-sm">
+              ♫ အသံတရား {counts.audio}
             </span>
-            <span className="rounded-full border border-amber-300/40 bg-white/10 px-4 py-2 text-sm text-amber-100">
-              ▷ Video {counts.video}
+            <span className="rounded-full border border-[#e2c17d]/45 bg-white/10 px-3.5 py-1.5 text-[13px] font-semibold text-[#f3dfae] backdrop-blur-sm sm:px-4 sm:py-2 sm:text-sm">
+              ▷ ဗီဒီယို {counts.video}
             </span>
-            <span className="rounded-full border border-amber-300/40 bg-white/10 px-4 py-2 text-sm text-amber-100">
-              ● Live {counts.live}
+            <span className="rounded-full border border-[#e2c17d]/45 bg-white/10 px-3.5 py-1.5 text-[13px] font-semibold text-[#f3dfae] backdrop-blur-sm sm:px-4 sm:py-2 sm:text-sm">
+              ● LIVE {counts.live}
             </span>
           </div>
 
-          <div className="mt-10 h-px bg-gradient-to-r from-transparent via-amber-300/60 to-transparent" />
+          <div className="mt-7 h-px bg-gradient-to-r from-transparent via-[#e2c17d]/70 to-transparent sm:mt-9" />
 
-          <p className="mt-5 text-xs tracking-wide text-amber-200/80">
+          <p className="mt-4 text-xs leading-6 tracking-wide text-[#e2c17d]/85">
             ဓမ္မကို လေ့လာခြင်းသည် စိတ်၏အလင်းရောင်
           </p>
         </div>
       </section>
 
-      <div className="mx-auto max-w-6xl space-y-8 px-4 py-8 md:px-8 md:py-12">
-        <section className="rounded-3xl border border-[#e5d5b5] bg-white p-5 shadow-[0_12px_40px_rgba(75,30,15,0.06)] md:p-7">
-          <div className="flex flex-col gap-4 md:flex-row">
+      <div className="mx-auto max-w-6xl space-y-5 px-3.5 py-5 sm:px-5 sm:py-8 md:space-y-8 md:px-8 md:py-11">
+        {dailyItem && !loading && (
+          <section className="overflow-hidden rounded-[1.75rem] border border-[#e2c17d]/60 bg-gradient-to-br from-[#fffaf0] via-white to-[#fdf3df] shadow-[0_14px_40px_rgba(84,21,34,0.10)] ring-1 ring-white/60">
+            <div className="flex flex-col gap-4 p-4 sm:p-5 md:flex-row md:items-center md:gap-6 md:p-7">
+              {coverUrls[`${isBook(dailyItem) ? "book" : "media"}-${dailyItem.id}`] && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={coverUrls[`${isBook(dailyItem) ? "book" : "media"}-${dailyItem.id}`]}
+                  alt=""
+                  className="aspect-[16/9] w-full shrink-0 rounded-2xl object-cover shadow-md ring-1 ring-[#541522]/15 sm:aspect-[16/7] md:aspect-[4/3] md:w-44"
+                  onError={(e) => { e.currentTarget.style.display = "none"; }}
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-2 text-[10px] font-bold tracking-[0.28em] text-[#a07c2c] before:h-px before:w-6 before:bg-[#e2c17d]">
+                  ယနေ့အတွက် ဓမ္မ
+                </p>
+                <h2 className="mt-2 break-words text-xl font-black leading-8 text-[#541522] md:text-2xl md:leading-9">
+                  {dailyItem.title}
+                </h2>
+                {dailyItem.description && (
+                  <p className="mt-2 line-clamp-3 whitespace-pre-wrap text-sm leading-7 text-stone-600">
+                    {dailyItem.description}
+                  </p>
+                )}
+                <p className="mt-2.5 text-xs leading-5 text-[#987b5b]">
+                  {[
+                    dailyItem.category,
+                    isBook(dailyItem)
+                      ? dailyItem.author_name || dailyItem.teacher_name
+                      : dailyItem.teacher_name,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap gap-2 md:min-w-44 md:flex-col">
+                <button
+                  onClick={() => openItem(dailyItem)}
+                  className="min-h-11 flex-1 rounded-xl bg-gradient-to-r from-[#541522] to-[#791e30] px-4 py-3 text-[13px] font-bold leading-5 text-white shadow-md shadow-[#541522]/20 transition hover:brightness-110 active:scale-[0.98] sm:flex-none"
+                >
+                  ဖတ်ရှု / နားဆင်ရန်
+                </button>
+                <button
+                  onClick={() => shareItem(dailyItem)}
+                  className="min-h-11 flex-1 rounded-xl border border-[#e2c17d] bg-[#fffaf0] px-4 py-3 text-[13px] font-bold leading-5 text-[#791e30] transition hover:bg-[#f7ecd4] active:scale-[0.98] sm:flex-none"
+                >
+                  မျှဝေရန်
+                </button>
+              </div>
+            </div>
+            {shareNotice && (
+              <p className="mx-4 mb-4 break-all rounded-xl bg-[#fbf5ea] px-3.5 py-2.5 text-xs leading-5 text-[#8a5a12] sm:mx-5 md:mx-7">
+                {shareNotice}
+              </p>
+            )}
+          </section>
+        )}
+
+        <section className="rounded-[1.75rem] border border-[#e2c17d]/55 bg-white/95 p-4 shadow-[0_12px_36px_rgba(84,21,34,0.08)] sm:p-5 md:p-7">
+          <div className="flex flex-col gap-3 md:flex-row md:gap-4">
             <div className="relative flex-1">
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="စာအုပ်၊ တရားတော်၊ ဆရာတော်အမည် ရှာရန်..."
-                className="w-full rounded-2xl border border-[#B99558]/60 bg-[#F7F1E8] py-4 pl-4 pr-20 text-sm text-[#302326] outline-none transition focus:border-[#861D2B] focus:ring-2 focus:ring-[#B99558]/20"
+                className="min-h-[52px] w-full rounded-2xl border border-[#e2c17d]/80 bg-[#fbf5ea] py-3.5 pl-4 pr-20 text-sm leading-6 text-[#302326] outline-none transition placeholder:text-stone-400 focus:border-[#791e30] focus:bg-white focus:ring-4 focus:ring-[#e2c17d]/25"
               />
               {search && (
                 <button
                   type="button"
                   onClick={() => setSearch("")}
-                  className="absolute right-11 top-1/2 -translate-y-1/2 text-stone-400"
-                  aria-label="Clear search"
+                  className="absolute right-11 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-stone-400 transition hover:bg-[#f1e4c8] hover:text-[#791e30]"
+                  aria-label="ရှာဖွေမှု ရှင်းရန်"
                 >
                   ✕
                 </button>
               )}
-              <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xl text-[#861D2B]">
+              <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-lg text-[#791e30]">
                 🔍
               </span>
             </div>
 
             <button
               onClick={() => setShowDownloads((value) => !value)}
-              className={`rounded-2xl px-5 py-3 text-sm font-bold transition ${
+              className={`min-h-[52px] shrink-0 rounded-2xl px-5 py-3 text-sm font-bold leading-6 transition active:scale-[0.98] ${
                 showDownloads
-                  ? "bg-[#650e20] text-white"
-                  : "border border-[#e5d5b5] bg-[#faf5eb] text-[#650e20]"
+                  ? "bg-gradient-to-r from-[#541522] to-[#791e30] text-white shadow-md shadow-[#541522]/25"
+                  : "border border-[#e2c17d]/80 bg-[#faf5eb] text-[#791e30] hover:bg-[#f7ecd4]"
               }`}
             >
               ♧ ကျွန်ုပ်သိမ်းထားသောဖိုင်များ ({downloads.length})
             </button>
           </div>
 
-          <div className="mt-5 flex gap-2 overflow-x-auto pb-2">
+          <div className="-mx-1 mt-4 flex gap-1.5 overflow-x-auto rounded-2xl bg-[#f7f1e8] p-1.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:mt-5">
             {tabs.map((item) => (
               <button
                 key={item.id}
@@ -532,10 +770,10 @@ export default function DhammaPage() {
                   setTab(item.id);
                   setShowDownloads(false);
                 }}
-                className={`shrink-0 rounded-xl px-5 py-3 text-sm font-bold transition ${
+                className={`min-h-11 shrink-0 rounded-xl px-4 py-2.5 text-[13px] font-bold leading-5 transition active:scale-[0.97] sm:px-5 sm:text-sm ${
                   tab === item.id && !showDownloads
-                    ? "bg-[#650e20] text-white shadow-lg shadow-red-950/15"
-                    : "bg-[#f7f1e8] text-[#704b36] hover:bg-amber-100"
+                    ? "bg-gradient-to-r from-[#541522] to-[#791e30] text-white shadow-md shadow-[#541522]/25"
+                    : "text-[#704b36] hover:bg-white hover:text-[#791e30]"
                 }`}
               >
                 {item.label}
@@ -543,13 +781,34 @@ export default function DhammaPage() {
             ))}
           </div>
 
-          <p className="mt-3 text-xs text-[#987b5b]">
+          {categories.length > 0 && (
+            <div className="-mx-1 mt-3 flex gap-2 overflow-x-auto px-1 pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:px-0">
+              {["all", ...categories].map((c) => (
+                <button
+                  key={c}
+                  onClick={() => {
+                    setCategoryFilter(c);
+                    setShowDownloads(false);
+                  }}
+                  className={`min-h-9 shrink-0 rounded-full px-4 py-2 text-xs font-bold leading-5 transition active:scale-[0.97] ${
+                    categoryFilter === c && !showDownloads
+                      ? "bg-[#791e30] text-[#f3dfae] shadow-sm shadow-[#541522]/25"
+                      : "border border-[#e2c17d]/80 bg-[#fffaf0] text-[#704b36] hover:border-[#e2c17d] hover:bg-[#f7ecd4]"
+                  }`}
+                >
+                  {c === "all" ? "အမျိုးအစား အားလုံး" : c}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <p className="mt-3.5 flex items-center gap-2 text-xs font-semibold text-[#987b5b] before:h-1.5 before:w-1.5 before:rounded-full before:bg-[#e2c17d]">
             ရှာဖွေတွေ့ရှိမှု {showDownloads ? downloads.length : visibleCount} ခု
           </p>
         </section>
 
         {error && (
-          <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm leading-6 text-red-700">
             {error}
           </div>
         )}
@@ -559,18 +818,23 @@ export default function DhammaPage() {
         ) : showDownloads ? (
           <section className="space-y-5">
             <div>
-              <p className="text-[10px] font-bold tracking-[0.3em] text-amber-700">
-                MY DHAMMA COLLECTION
+              <p className="flex items-center gap-2 text-[10px] font-bold tracking-[0.28em] text-[#a07c2c] before:h-px before:w-6 before:bg-[#e2c17d]">
+                ကျွန်ုပ်၏ ဓမ္မစုစည်းမှု
               </p>
-              <h2 className="mt-2 text-2xl font-black text-[#650b18]">
+              <h2 className="mt-2 text-2xl font-black leading-9 text-[#541522]">
                 ကျွန်ုပ်သိမ်းထားသောဖိုင်များ
               </h2>
+              <p className="mt-2 max-w-3xl text-xs leading-6 text-[#987b5b]">
+                အော့ဖ်လိုင်း သိမ်းထားသော ဖိုင်များသည် ဤစက်နှင့်
+                ဤ browser အတွင်း၌သာ ရှိပြီး သိုလှောင်နေရာ ကန့်သတ်ချက်
+                သို့မဟုတ် browser data ရှင်းလင်းမှုကြောင့် ပျောက်သွားနိုင်ပါသည်။
+              </p>
             </div>
 
             {downloads.length === 0 ? (
-              <div className="rounded-3xl border border-dashed border-amber-300 bg-white p-12 text-center">
-                <div className="text-5xl text-amber-500">♧</div>
-                <p className="mt-4 text-sm text-gray-500">
+              <div className="rounded-[1.75rem] border border-dashed border-[#e2c17d] bg-[#fffaf0] px-6 py-12 text-center">
+                <div className="text-5xl leading-none text-[#c99b4a]">♧</div>
+                <p className="mt-4 text-sm leading-6 text-stone-500">
                   သိမ်းထားသောဖိုင် မရှိသေးပါ။
                 </p>
               </div>
@@ -579,34 +843,36 @@ export default function DhammaPage() {
                 {downloads.map((item) => (
                   <article
                     key={item.id}
-                    className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e6d5b5] bg-white p-4"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e2c17d]/55 bg-white p-4 shadow-[0_8px_24px_rgba(84,21,34,0.05)] sm:gap-4"
                   >
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-amber-700">
-                        {item.item_type === "book" ? "စာအုပ်" : "Media"}
+                      <p className="text-xs font-bold leading-5 text-[#a07c2c]">
+                        {item.item_type === "book" ? "စာအုပ်" : "တရားတော်"}
+                        {cachedUrls[`${item.item_type}-${item.item_id}`] &&
+                          " · အော့ဖ်လိုင်း သိမ်းထားပြီး"}
                       </p>
-                      <h3 className="mt-1 break-words font-bold text-[#650b18]">
+                      <h3 className="mt-1 break-words font-bold leading-7 text-[#541522]">
                         {downloadTitle(item)}
                       </h3>
-                      <p className="mt-1 text-xs text-gray-400">
+                      <p className="mt-1 text-xs text-stone-400">
                         {new Date(item.downloaded_at).toLocaleDateString()}
                       </p>
                     </div>
 
-                    <div className="flex gap-2">
+                    <div className="flex w-full gap-2 sm:w-auto">
                       {downloadUrl(item) && (
                         <a
                           href={downloadUrl(item)}
                           target="_blank"
                           rel="noreferrer"
-                          className="rounded-xl bg-[#650e20] px-4 py-2 text-xs font-bold text-white"
+                          className="flex min-h-10 flex-1 items-center justify-center rounded-xl bg-gradient-to-r from-[#541522] to-[#791e30] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:brightness-110 active:scale-[0.98] sm:flex-none"
                         >
                           ဖွင့်ရန် ↗
                         </a>
                       )}
                       <button
                         onClick={() => removeDownload(item)}
-                        className="rounded-xl border border-red-200 px-4 py-2 text-xs font-bold text-red-700"
+                        className="min-h-10 flex-1 rounded-xl border border-red-200 bg-red-50/60 px-4 py-2 text-xs font-bold text-red-700 transition hover:bg-red-50 active:scale-[0.98] sm:flex-none"
                       >
                         ဖယ်ရှား
                       </button>
@@ -619,70 +885,88 @@ export default function DhammaPage() {
         ) : (
           <>
             {filteredMedia.length > 0 && (
-              <section className="space-y-5">
-                <div className="flex items-end justify-between">
+              <section className="space-y-4 sm:space-y-5">
+                <div className="flex items-end justify-between gap-3 px-0.5">
                   <div>
-                    <p className="text-[10px] font-bold tracking-[0.3em] text-amber-700">
-                      LISTEN • WATCH • LEARN
+                    <p className="flex items-center gap-2 text-[10px] font-bold tracking-[0.28em] text-[#a07c2c] before:h-px before:w-6 before:bg-[#e2c17d]">
+                      နားဆင်ရန် • ကြည့်ရှုရန် • လေ့လာရန်
                     </p>
-                    <h2 className="mt-2 text-2xl font-black text-[#650b18] md:text-3xl">
+                    <h2 className="mt-2 text-[1.45rem] font-black leading-9 text-[#541522] sm:text-2xl md:text-3xl md:leading-10">
                       တရားတော်များနှင့် ဗီဒီယိုများ
                     </h2>
                   </div>
-                  <span className="text-2xl text-amber-600">♫</span>
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#e2c17d]/70 bg-[#fffaf0] text-xl text-[#b98a3e]">♫</span>
                 </div>
 
-                <div className="grid gap-5 md:grid-cols-2">
+                <div className="grid gap-4 sm:gap-5 md:grid-cols-2">
                   {filteredMedia.map((item) => (
                     <article
                       key={item.id}
-                      className="overflow-hidden rounded-3xl border border-[#e6d5b5] bg-white shadow-[0_10px_30px_rgba(60,20,10,0.06)]"
+                      className="flex flex-col overflow-hidden rounded-[1.75rem] border border-[#e2c17d]/55 bg-white shadow-[0_10px_30px_rgba(84,21,34,0.07)] transition hover:shadow-[0_16px_38px_rgba(84,21,34,0.12)]"
                     >
-                      <div className="flex items-center gap-4 bg-gradient-to-r from-[#35060d] to-[#851525] p-5 text-white">
-                        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-amber-300/40 bg-white/10 text-2xl text-amber-300">
+                      {coverUrls[`media-${item.id}`] && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={coverUrls[`media-${item.id}`]}
+                          alt=""
+                          className="aspect-[16/9] w-full object-cover"
+                          onError={(e) => { e.currentTarget.style.display = "none"; }}
+                        />
+                      )}
+                      <div className="relative flex items-center gap-3.5 overflow-hidden bg-gradient-to-r from-[#541522] to-[#791e30] p-4 text-white sm:gap-4 sm:p-5">
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#e2c17d]/50 bg-white/10 text-2xl text-[#e2c17d] sm:h-14 sm:w-14">
                           {item.media_type === "audio" ? "♫" : "▷"}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="text-[10px] font-bold tracking-[0.2em] text-amber-300">
+                          <p className="text-[10px] font-bold leading-5 tracking-[0.18em] text-[#e2c17d]">
                             {mediaLabel(item)}
                           </p>
-                          <h3 className="mt-2 break-words text-lg font-bold">
+                          <h3 className="mt-1 break-words text-[1.05rem] font-bold leading-7 sm:text-lg sm:leading-8">
                             {item.title}
                           </h3>
                           {item.teacher_name && (
-                            <p className="mt-1 text-xs text-rose-100">
+                            <p className="mt-0.5 text-xs leading-5 text-rose-100/90">
                               {item.teacher_name}
                             </p>
                           )}
                         </div>
                         {item.media_type === "youtube_live" &&
-                          item.content_status !== "ended" && (
-                            <span className="rounded-full bg-red-600 px-3 py-1 text-[10px] font-black">
+                          item.content_status !== "ended" &&
+                          (item.scheduled_at &&
+                          new Date(item.scheduled_at).getTime() > Date.now() ? (
+                            <span className="shrink-0 rounded-full bg-[#e2c17d] px-3 py-1 text-[10px] font-black leading-4 text-[#541522]">
+                              မကြာမီ
+                            </span>
+                          ) : (
+                            <span className="shrink-0 rounded-full bg-red-600 px-3 py-1 text-[10px] font-black leading-4 shadow-[0_0_0_4px_rgba(220,38,38,0.25)]">
                               LIVE
                             </span>
-                          )}
+                          ))}
                       </div>
 
-                      <div className="space-y-4 p-5">
+                      <div className="flex flex-1 flex-col gap-4 p-4 sm:p-5">
                         {item.description && (
-                          <p className="whitespace-pre-wrap text-sm leading-7 text-gray-600">
+                          <p className="line-clamp-4 whitespace-pre-wrap text-sm leading-7 text-stone-600">
                             {item.description}
                           </p>
                         )}
 
                         {item.scheduled_at && (
-                          <p className="text-xs text-[#987b5b]">
-                            အချိန်ဇယား -{" "}
+                          <p className="rounded-xl bg-[#fbf5ea] px-3.5 py-2.5 text-xs font-bold leading-5 text-[#8a674b]">
+                            {item.media_type === "youtube_live" &&
+                            new Date(item.scheduled_at).getTime() > Date.now()
+                              ? "လာမည့် တိုက်ရိုက်တရားပွဲ - "
+                              : "အချိန်ဇယား - "}
                             {new Date(item.scheduled_at).toLocaleString()}
                           </p>
                         )}
 
                         {renderMediaPlayer(item)}
 
-                        <div className="flex flex-wrap gap-2">
+                        <div className="mt-auto flex flex-wrap gap-2 pt-1">
                           <button
                             onClick={() => openItem(item)}
-                            className="rounded-xl bg-[#650e20] px-4 py-3 text-xs font-bold text-white"
+                            className="min-h-11 flex-1 rounded-xl bg-gradient-to-r from-[#541522] to-[#791e30] px-4 py-3 text-[13px] font-bold leading-5 text-white shadow-md shadow-[#541522]/20 transition hover:brightness-110 active:scale-[0.98] sm:flex-none"
                           >
                             အသေးစိတ်ကြည့်ရန်
                           </button>
@@ -694,9 +978,9 @@ export default function DhammaPage() {
                                 onClick={() =>
                                   saveDownload("media", item.id)
                                 }
-                                className="rounded-xl border border-[#d9c39a] px-4 py-3 text-xs font-bold text-[#650e20]"
+                                className="min-h-11 flex-1 rounded-xl border border-[#e2c17d] bg-[#fffaf0] px-4 py-3 text-[13px] font-bold leading-5 text-[#791e30] transition hover:bg-[#f7ecd4] active:scale-[0.98] sm:flex-none"
                               >
-                                Download
+                                ဒေါင်းလုဒ် သိမ်းမည်
                               </button>
                             )}
                         </div>
@@ -708,62 +992,72 @@ export default function DhammaPage() {
             )}
 
             {filteredBooks.length > 0 && (
-              <section className="space-y-5">
-                <div className="flex items-end justify-between">
+              <section className="space-y-4 sm:space-y-5">
+                <div className="flex items-end justify-between gap-3 px-0.5">
                   <div>
-                    <p className="text-[10px] font-bold tracking-[0.3em] text-amber-700">
-                      DHAMMA KNOWLEDGE
+                    <p className="flex items-center gap-2 text-[10px] font-bold tracking-[0.28em] text-[#a07c2c] before:h-px before:w-6 before:bg-[#e2c17d]">
+                      ဓမ္မဗဟုသုတ
                     </p>
-                    <h2 className="mt-2 text-2xl font-black text-[#650b18] md:text-3xl">
+                    <h2 className="mt-2 text-[1.45rem] font-black leading-9 text-[#541522] sm:text-2xl md:text-3xl md:leading-10">
                       ဓမ္မစာအုပ်များ
                     </h2>
                   </div>
-                  <span className="text-2xl text-amber-600">▤</span>
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#e2c17d]/70 bg-[#fffaf0] text-xl text-[#b98a3e]">▤</span>
                 </div>
 
-                <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid gap-4 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
                   {filteredBooks.map((item) => (
                     <article
                       key={item.id}
-                      className="overflow-hidden rounded-3xl border border-[#e6d5b5] bg-white shadow-[0_10px_30px_rgba(60,20,10,0.06)] transition hover:-translate-y-1 hover:shadow-xl"
+                      className="flex flex-col overflow-hidden rounded-[1.75rem] border border-[#e2c17d]/55 bg-white shadow-[0_10px_30px_rgba(84,21,34,0.07)] transition duration-300 hover:-translate-y-1 hover:shadow-[0_18px_40px_rgba(84,21,34,0.14)]"
                     >
-                      <div className="relative flex h-44 flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-[#35060d] via-[#71101e] to-[#9c2935] text-white">
-                        <div className="absolute -right-4 -top-10 text-[150px] text-amber-200/10">
+                      {coverUrls[`book-${item.id}`] ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={coverUrls[`book-${item.id}`]}
+                          alt=""
+                          className="aspect-[4/3] w-full object-cover"
+                          onError={(e) => { e.currentTarget.style.display = "none"; }}
+                        />
+                      ) : (
+                      <div className="relative flex aspect-[4/3] flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-[#541522] via-[#6d1a2b] to-[#791e30] text-white">
+                        <div className="pointer-events-none absolute -right-4 -top-12 select-none text-[150px] leading-none text-[#e2c17d]/10">
                           ☸
                         </div>
-                        <div className="relative flex h-20 w-16 items-center justify-center rounded-r-xl border-l-4 border-amber-300 bg-gradient-to-r from-[#f5e6c4] to-[#fff8e8] text-4xl text-[#7b1720] shadow-2xl">
+                        <div className="relative flex h-20 w-16 items-center justify-center rounded-r-xl border-l-4 border-[#e2c17d] bg-gradient-to-r from-[#f5e6c4] to-[#fff8e8] text-4xl text-[#791e30] shadow-2xl">
                           ▤
                         </div>
-                        <span className="relative mt-4 rounded-full border border-amber-300/40 px-4 py-1 text-[10px] font-bold tracking-[0.2em] text-amber-200">
-                          {item.file_type.toUpperCase()} DHAMMA BOOK
+                        <span className="relative mt-4 rounded-full border border-[#e2c17d]/50 bg-white/5 px-4 py-1 text-[10px] font-bold leading-5 tracking-[0.18em] text-[#e2c17d]">
+                          {item.file_type.toUpperCase()} ဓမ္မစာအုပ်
                         </span>
                       </div>
+                      )}
 
-                      <div className="space-y-4 p-5">
-                        <h3 className="break-words text-lg font-bold leading-7 text-[#650b18]">
+                      <div className="flex flex-1 flex-col gap-3 p-4 sm:p-5">
+                        <h3 className="break-words text-[1.05rem] font-bold leading-7 text-[#541522] sm:text-lg sm:leading-8">
                           {item.title}
                         </h3>
 
                         {(item.author_name || item.teacher_name) && (
-                          <p className="text-xs text-amber-800">
+                          <p className="text-xs font-semibold leading-5 text-[#a07c2c]">
                             {item.author_name || item.teacher_name}
                           </p>
                         )}
 
                         {item.description && (
-                          <p className="line-clamp-3 whitespace-pre-wrap text-sm leading-6 text-gray-600">
+                          <p className="line-clamp-3 whitespace-pre-wrap text-sm leading-7 text-stone-600">
                             {item.description}
                           </p>
                         )}
 
-                        <p className="text-xs text-[#a28a70]">
+                        <p className="mt-auto pt-1 text-xs text-[#a28a70]">
                           {new Date(item.created_at).toLocaleDateString()}
                         </p>
 
                         <button
                           onClick={() => openItem(item)}
                           disabled={!urls[`book-${item.id}`]}
-                          className="w-full rounded-xl bg-gradient-to-r from-[#650b18] to-[#9b1b2b] px-4 py-3.5 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-50"
+                          className="min-h-12 w-full rounded-xl bg-gradient-to-r from-[#541522] to-[#791e30] px-4 py-3.5 text-sm font-bold leading-6 text-white shadow-md shadow-[#541522]/25 transition hover:brightness-110 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           စာအုပ်ဖတ်ရှုမည် ↗
                         </button>
@@ -772,9 +1066,9 @@ export default function DhammaPage() {
                           <button
                             onClick={() => saveDownload("book", item.id)}
                             disabled={!urls[`book-${item.id}`]}
-                            className="w-full rounded-xl border border-[#d9c39a] px-4 py-3 text-sm font-bold text-[#650b18] disabled:opacity-50"
+                            className="min-h-11 w-full rounded-xl border border-[#e2c17d] bg-[#fffaf0] px-4 py-3 text-sm font-bold leading-6 text-[#791e30] transition hover:bg-[#f7ecd4] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
                           >
-                            Download သိမ်းမည်
+                            ဒေါင်းလုဒ် သိမ်းမည်
                           </button>
                         )}
                       </div>
@@ -785,12 +1079,12 @@ export default function DhammaPage() {
             )}
 
             {visibleCount === 0 && (
-              <div className="rounded-3xl border border-dashed border-amber-300 bg-white px-6 py-16 text-center">
-                <div className="text-6xl text-amber-500">☸</div>
-                <h2 className="mt-5 text-2xl font-bold text-[#710e1d]">
+              <div className="rounded-[1.75rem] border border-dashed border-[#e2c17d] bg-[#fffaf0] px-6 py-14 text-center sm:py-16">
+                <div className="text-6xl leading-none text-[#c99b4a]">☸</div>
+                <h2 className="mt-5 text-2xl font-bold leading-9 text-[#791e30]">
                   ဓမ္မဖိုင် မတွေ့ပါ
                 </h2>
-                <p className="mt-3 text-sm text-gray-500">
+                <p className="mt-2 text-sm leading-6 text-stone-500">
                   ရှာဖွေမှု သို့မဟုတ် အမျိုးအစားကို ပြောင်းကြည့်ပါ။
                 </p>
               </div>
@@ -798,8 +1092,8 @@ export default function DhammaPage() {
           </>
         )}
 
-        <footer className="border-t border-[#e5d5b5] py-8 text-center">
-          <div className="text-2xl text-amber-600">❁</div>
+        <footer className="border-t border-[#e2c17d]/50 py-8 text-center">
+          <div className="text-2xl leading-none text-[#b98a3e]">❁</div>
           <p className="mt-2 text-xs font-bold tracking-[0.25em] text-[#8a674b]">
             PYINSARA • သစ္စာဓမ္မ
           </p>
@@ -811,37 +1105,37 @@ export default function DhammaPage() {
 
       {selected && (
         <div
-          className="fixed inset-0 z-50 flex flex-col bg-black/85 p-3 md:p-6"
+          className="fixed inset-0 z-50 flex flex-col bg-[#1c050b]/90 p-2.5 backdrop-blur-sm sm:p-4 md:p-6"
           role="dialog"
           aria-modal="true"
         >
-          <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between gap-3 bg-[#4a0710] px-5 py-4 text-white">
+          <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col overflow-hidden rounded-[1.5rem] bg-[#fffaf0] shadow-2xl ring-1 ring-[#e2c17d]/40">
+            <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-[#541522] to-[#791e30] px-4 py-3.5 text-white sm:px-5 sm:py-4">
               <div className="min-w-0">
-                <p className="text-[10px] font-bold tracking-widest text-amber-300">
+                <p className="text-[10px] font-bold leading-5 tracking-[0.2em] text-[#e2c17d]">
                   သစ္စာဓမ္မ စာကြည့်တိုက်
                 </p>
-                <h2 className="truncate font-bold">{selected.title}</h2>
+                <h2 className="truncate font-bold leading-7">{selected.title}</h2>
               </div>
 
               <button
                 onClick={closeViewer}
-                className="shrink-0 rounded-xl border border-amber-300/40 px-4 py-2 text-sm font-bold text-amber-100 hover:bg-white/10"
+                className="min-h-10 shrink-0 rounded-xl border border-[#e2c17d]/50 px-4 py-2 text-sm font-bold text-[#f3dfae] transition hover:bg-white/10 active:scale-[0.97]"
               >
                 ✕ ပိတ်မည်
               </button>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-auto bg-gray-100 p-3 md:p-5">
+            <div className="min-h-0 flex-1 overflow-auto bg-[#f3ead9] p-2.5 sm:p-3 md:p-5">
               {isBook(selected) ? (
-                urls[`book-${selected.id}`] ? (
+                fileUrl(`book-${selected.id}`) ? (
                   <iframe
-                    src={urls[`book-${selected.id}`]}
+                    src={fileUrl(`book-${selected.id}`)}
                     title={selected.title}
-                    className="h-full min-h-[65vh] w-full bg-white"
+                    className="h-full min-h-[62vh] w-full rounded-xl bg-white shadow-sm ring-1 ring-[#541522]/10"
                   />
                 ) : (
-                  <p className="p-8 text-center text-gray-600">
+                  <p className="rounded-2xl border border-[#e2c17d]/60 bg-white p-8 text-center leading-7 text-stone-600">
                     စာအုပ်ဖိုင်ကို ဖွင့်မရသေးပါ။
                   </p>
                 )
@@ -850,13 +1144,19 @@ export default function DhammaPage() {
               ) : null}
             </div>
 
-            <div className="flex flex-wrap justify-end gap-2 border-t p-3">
-              {isBook(selected) && urls[`book-${selected.id}`] && (
+            <div className="flex flex-wrap justify-end gap-2 border-t border-[#e2c17d]/50 bg-white p-3 sm:p-4">
+              <button
+                onClick={() => shareItem(selected)}
+                className="min-h-11 flex-1 rounded-xl border border-[#e2c17d] bg-[#fffaf0] px-5 py-3 text-sm font-bold leading-6 text-[#791e30] transition hover:bg-[#f7ecd4] active:scale-[0.98] sm:flex-none"
+              >
+                မျှဝေရန်
+              </button>
+              {isBook(selected) && fileUrl(`book-${selected.id}`) && (
                 <a
-                  href={urls[`book-${selected.id}`]}
+                  href={fileUrl(`book-${selected.id}`)}
                   target="_blank"
                   rel="noreferrer"
-                  className="rounded-xl bg-[#710e1d] px-5 py-3 text-sm font-bold text-white"
+                  className="flex min-h-11 flex-1 items-center justify-center rounded-xl bg-gradient-to-r from-[#541522] to-[#791e30] px-5 py-3 text-sm font-bold leading-6 text-white shadow-md shadow-[#541522]/20 transition hover:brightness-110 active:scale-[0.98] sm:flex-none"
                 >
                   သီးခြားဖွင့်ရန် ↗
                 </a>
@@ -865,9 +1165,9 @@ export default function DhammaPage() {
               {isBook(selected) && selected.download_allowed && (
                 <button
                   onClick={() => saveDownload("book", selected.id)}
-                  className="rounded-xl border border-[#d9c39a] px-5 py-3 text-sm font-bold text-[#650b18]"
+                  className="min-h-11 flex-1 rounded-xl border border-[#e2c17d] bg-[#fffaf0] px-5 py-3 text-sm font-bold leading-6 text-[#791e30] transition hover:bg-[#f7ecd4] active:scale-[0.98] sm:flex-none"
                 >
-                  Download
+                  ဒေါင်းလုဒ် သိမ်းမည်
                 </button>
               )}
 
@@ -877,9 +1177,9 @@ export default function DhammaPage() {
                 selected.media_type === "audio" && (
                   <button
                     onClick={() => saveDownload("media", selected.id)}
-                    className="rounded-xl border border-[#d9c39a] px-5 py-3 text-sm font-bold text-[#650b18]"
+                    className="min-h-11 flex-1 rounded-xl border border-[#e2c17d] bg-[#fffaf0] px-5 py-3 text-sm font-bold leading-6 text-[#791e30] transition hover:bg-[#f7ecd4] active:scale-[0.98] sm:flex-none"
                   >
-                    Download
+                    ဒေါင်းလုဒ် သိမ်းမည်
                   </button>
                 )}
             </div>

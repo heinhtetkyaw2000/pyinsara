@@ -807,7 +807,7 @@ const visibleRooms = useMemo(() => {
   }
 
   return (
-    <main className="min-h-screen bg-[#fffaf5] pb-24 text-[#302326]">
+    <main className="py-community min-h-screen bg-[#fffaf5] pb-24 text-[#302326]">
       <header className="sticky top-0 z-20 border-b border-[#eadcc8] bg-[#791e30] px-4 pb-4 pt-5 text-white shadow-sm">
         <div className="mx-auto flex max-w-2xl items-center justify-between">
           <div className="flex items-center gap-3">
@@ -826,6 +826,14 @@ const visibleRooms = useMemo(() => {
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2">
+            <Link
+              href="/community/calls"
+              aria-label="Call မှတ်တမ်း"
+              title="Call မှတ်တမ်း"
+              className="rounded-xl border border-white/30 px-3 py-2 text-sm"
+            >
+              📞
+            </Link>
             <button
               type="button"
               onClick={() => void openNotifications()}

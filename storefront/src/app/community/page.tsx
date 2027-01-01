@@ -789,6 +789,10 @@ const visibleRooms = useMemo(() => {
     if (message.message_type === "video") return "🎥 ဗီဒီယို";
     if (message.message_type === "audio") return "🎤 အသံဖိုင်";
     if (message.message_type === "file") return "📎 ဖိုင်";
+    if (
+      message.message_type === "sticker" ||
+      /^\[\[sticker:\/owls\/[a-z]+\.webp\]\]$/.test((message.content || "").trim())
+    ) return "🦉 Sticker";
 
     return message.content || "စာအသစ်";
   }

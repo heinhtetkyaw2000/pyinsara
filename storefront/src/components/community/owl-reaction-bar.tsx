@@ -149,7 +149,7 @@ export default function OwlReactionBar({
   const hasMine = reactions.some((reaction) => reaction.user_id === userId);
 
   return (
-    <div className="relative flex shrink-0 items-center gap-1">
+    <div className="relative flex max-w-[45vw] shrink items-center gap-1">
       {visibleReactions.map((reaction) => (
         <button
           key={reaction.code}
@@ -195,7 +195,7 @@ export default function OwlReactionBar({
       )}
 
       {pickerOpen && (
-        <div className="absolute bottom-full right-0 z-40 mb-2 grid w-max grid-cols-6 gap-0.5 rounded-full border border-[#eadcc8] bg-white/95 px-1.5 py-1 shadow-lg">
+        <div className="absolute bottom-full right-0 z-40 mb-2 grid w-max max-w-[90vw] grid-cols-6 gap-0.5 rounded-full border border-[#eadcc8] bg-white/95 px-1.5 py-1 shadow-lg">
           {reactionDetails.map((reaction) => (
             <button
               key={reaction.code}

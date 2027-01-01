@@ -32,7 +32,10 @@ export default function FriendsPage() {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [qrError, setQrError] = useState("");
+  const [qrFileScanning, setQrFileScanning] = useState(false);
   const scannerRef = useRef<any>(null);
+  const qrGenerationRef = useRef(0);
 
   const loadData = useCallback(async (uid: string) => {
     const { data } = await supabase
@@ -82,8 +85,13 @@ export default function FriendsPage() {
     });
     return () => {
       active = false;
+      qrGenerationRef.current += 1;
       if (scannerRef.current) {
-        scannerRef.current.stop().catch(() => {});
+        const activeScanner = scannerRef.current;
+        scannerRef.current = null;
+        activeScanner.stop().catch(() => {}).finally(() => {
+          try { activeScanner.clear(); } catch {}
+        });
       }
     };
   }, [loadData]);
@@ -145,41 +153,96 @@ export default function FriendsPage() {
     setLoading(false);
   };
 
+  const handleDecodedQr = async (decoded: string) => {
+    const match = decoded.match(/^pyinsara:user:([0-9a-f-]{36})$/i);
+    if (!match) {
+      setMessage("ပဉ္စရာ သူငယ်ချင်း QR မဟုတ်ပါ။");
+      return;
+    }
+    await lookupProfile(match[1]);
+  };
+
   const startScanner = async () => {
+    const generation = ++qrGenerationRef.current;
     try {
       setMessage("");
+      setQrError("");
       const { Html5Qrcode } = await import("html5-qrcode");
+      if (generation !== qrGenerationRef.current) return;
       const scanner = new Html5Qrcode("pyinsara-qr-reader");
       scannerRef.current = scanner;
       await scanner.start(
         { facingMode: "environment" },
         { fps: 10, qrbox: { width: 230, height: 230 } },
         async (decoded: string) => {
-          await scanner.stop();
-          scannerRef.current = null;
+          if (generation !== qrGenerationRef.current) return;
+          qrGenerationRef.current += 1;
+          try { await scanner.stop(); } catch {}
+          try { scanner.clear(); } catch {}
+          if (scannerRef.current === scanner) scannerRef.current = null;
           setScanning(false);
-          const match = decoded.match(/^pyinsara:user:([0-9a-f-]{36})$/i);
-          if (!match) {
-            setMessage("ပဉ္စရာ သူငယ်ချင်း QR မဟုတ်ပါ။");
-            return;
-          }
-          await lookupProfile(match[1]);
+          await handleDecodedQr(decoded);
         },
         () => {}
       );
+      if (generation !== qrGenerationRef.current) {
+        try { await scanner.stop(); } catch {}
+        try { scanner.clear(); } catch {}
+        if (scannerRef.current === scanner) scannerRef.current = null;
+        return;
+      }
       setScanning(true);
     } catch {
-      setMessage("ကင်မရာ ဖွင့်မရပါ။ ဘရောက်ဆာ ကင်မရာ ခွင့်ပြုချက် ပေးပါ။");
-      setScanning(false);
+      if (generation === qrGenerationRef.current) {
+        setQrError("ကင်မရာ ဖွင့်မရပါ။ App ဆက်တင်မှာ ကင်မရာ ခွင့်ပြုချက် ဖွင့်ပေးပါ။ မရသေးရင် QR ပုံတင်ပြီး ဖတ်နိုင်ပါသည်။");
+        setScanning(false);
+      }
     }
   };
 
   const stopScanner = async () => {
+    qrGenerationRef.current += 1;
     if (scannerRef.current) {
-      try { await scannerRef.current.stop(); } catch {}
+      const activeScanner = scannerRef.current;
       scannerRef.current = null;
+      try { await activeScanner.stop(); } catch {}
+      try { activeScanner.clear(); } catch {}
     }
     setScanning(false);
+  };
+
+  const scanQrImage = async (file: File | undefined) => {
+    if (!file || qrFileScanning) return;
+    const generation = ++qrGenerationRef.current;
+    setQrFileScanning(true);
+    setQrError("");
+    setMessage("");
+    setScanning(false);
+    const activeScanner = scannerRef.current;
+    scannerRef.current = null;
+    if (activeScanner) {
+      try { await activeScanner.stop(); } catch {}
+      try { activeScanner.clear(); } catch {}
+    }
+    let scanner: any = null;
+    try {
+      const { Html5Qrcode } = await import("html5-qrcode");
+      if (generation !== qrGenerationRef.current) return;
+      scanner = new Html5Qrcode("pyinsara-qr-reader");
+      scannerRef.current = scanner;
+      const decoded = await scanner.scanFile(file, false);
+      if (generation !== qrGenerationRef.current) return;
+      try { scanner.clear(); } catch {}
+      if (scannerRef.current === scanner) scannerRef.current = null;
+      await handleDecodedQr(decoded);
+    } catch {
+      if (generation === qrGenerationRef.current) {
+        setQrError("QR ပုံထဲမှာ QR ကုဒ် မတွေ့ပါ။ ပုံ ရှင်းရှင်းလင်းလင်း ဖြစ်အောင် ပြန်တင်ကြည့်ပါ။");
+      }
+    } finally {
+      if (scanner && scannerRef.current === scanner) scannerRef.current = null;
+      setQrFileScanning(false);
+    }
   };
 
   const incoming = requests.filter(
@@ -240,11 +303,28 @@ export default function FriendsPage() {
           <section className="mt-6 rounded-2xl border border-[#eadccf] bg-white p-5">
             <h2 className="text-lg font-bold">QR ဖတ်ရန်</h2>
             <div id="pyinsara-qr-reader" className="mt-4 min-h-24 overflow-hidden rounded-xl" />
+            {qrError && (
+              <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{qrError}</p>
+            )}
             {!scanning ? (
               <button onClick={startScanner} className="mt-3 w-full rounded-xl bg-[#791e30] p-3 font-semibold text-white">ကင်မရာ ဖွင့်မယ်</button>
             ) : (
               <button onClick={stopScanner} className="mt-3 w-full rounded-xl border border-[#791e30] p-3 font-semibold text-[#791e30]">ဖတ်ရန် ရပ်မယ်</button>
             )}
+            <label className={`mt-2 block cursor-pointer rounded-xl border border-[#791e30] p-3 text-center font-semibold text-[#791e30] ${qrFileScanning ? "opacity-60" : ""}`}>
+              {qrFileScanning ? "QR ပုံ ဖတ်နေသည်..." : "QR ပုံတင်ပြီး ဖတ်ရန်"}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                disabled={qrFileScanning}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  void scanQrImage(file);
+                }}
+              />
+            </label>
             {scanTarget && (
               <div className="mt-5 rounded-xl bg-[#fffaf5] p-4">
                 <PersonCard profile={scanTarget} />

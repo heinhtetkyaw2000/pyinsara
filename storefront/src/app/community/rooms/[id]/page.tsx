@@ -1415,7 +1415,7 @@ export default function ChatRoomPage() {
   }
 
   return (
-    <main className="py-community flex min-h-screen flex-col overflow-x-hidden bg-[#fffaf5] text-[#302326]">
+    <main className="py-community flex h-[100dvh] max-h-[100dvh] flex-col overflow-hidden bg-[#fffaf5] text-[#302326]">
       <header className="sticky top-0 z-20 flex min-h-14 items-center gap-1.5 bg-[#791e30] px-2 py-2 text-white shadow">
         <Link
           href="/community"
@@ -1626,7 +1626,7 @@ export default function ChatRoomPage() {
       <section
         ref={scrollRef}
         onScroll={handleScroll}
-        className="relative isolate mx-auto w-full max-w-2xl flex-1 overflow-x-hidden overflow-y-auto px-3 py-5"
+        className="relative isolate mx-auto min-h-0 w-full max-w-2xl flex-1 overflow-x-hidden overflow-y-auto px-3 py-4"
       >
         <OwlBackground />
         <div className="relative z-10 space-y-3">
@@ -2019,7 +2019,7 @@ export default function ChatRoomPage() {
         </div>
       )}
 
-      <footer className="sticky bottom-0 border-t border-[#eadcc8] bg-white p-3">
+      <footer className="shrink-0 border-t border-[#eadcc8] bg-white px-2 pb-[max(8px,env(safe-area-inset-bottom))] pt-2">
         {selectedFile && (
           <div className="mx-auto mb-3 w-full max-w-2xl rounded-2xl border border-[#b99558] bg-[#fffaf5] p-3">
             <div className="mb-2 flex items-center justify-between">
@@ -2127,7 +2127,7 @@ export default function ChatRoomPage() {
               </div>
             </div>
           )}
-          <div className="flex items-end gap-2">
+          <div className="flex items-end gap-1.5">
           <input
             ref={galleryInputRef}
             type="file"
@@ -2232,26 +2232,26 @@ export default function ChatRoomPage() {
               onClick={() => setAttachmentMenuOpen((open) => !open)}
               aria-label="Attachment menu"
               aria-expanded={attachmentMenuOpen}
-              className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#b99558] text-2xl font-bold text-[#791e30]"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-[#b99558] text-xl font-bold text-[#791e30]"
             >
               {attachmentMenuOpen ? "×" : "＋"}
             </button>
           </div>
-          <button type="button" onClick={() => setEmojiOpen((open) => !open)} aria-label="Emoji" className="flex h-12 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#b99558] text-xl">😊</button>
-          <button type="button" onClick={() => void startRecording()} disabled={recording || uploading} aria-label="အသံသွင်းရန်" className="flex h-12 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#b99558] text-xl disabled:opacity-40">🎤</button>
+          <button type="button" onClick={() => setEmojiOpen((open) => !open)} aria-label="Emoji" className="flex h-10 w-9 shrink-0 items-center justify-center rounded-full border border-[#b99558] text-lg">😊</button>
+          <button type="button" onClick={() => void startRecording()} disabled={recording || uploading} aria-label="အသံသွင်းရန်" className="flex h-10 w-9 shrink-0 items-center justify-center rounded-full border border-[#b99558] text-lg disabled:opacity-40">🎤</button>
           <textarea
             value={draft}
             onChange={(e) => { setDraft(e.target.value); notifyTyping(); }}
             placeholder="စာရေးပါ..."
             rows={1}
             maxLength={5000}
-            className="max-h-32 min-h-12 flex-1 resize-y rounded-2xl border border-[#eadcc8] bg-[#fffaf5] px-4 py-3 text-sm outline-none focus:border-[#b99558]"
+            className="max-h-28 min-h-10 min-w-0 flex-1 resize-none rounded-full border border-[#eadcc8] bg-[#fffaf5] px-3.5 py-2 text-sm leading-6 outline-none focus:border-[#b99558]"
           />
 
           <button
             type="submit"
             disabled={!draft.trim() || sending}
-            className="h-12 rounded-2xl bg-[#791e30] px-5 font-bold text-[#e2c17d] disabled:opacity-40"
+            className="h-10 shrink-0 rounded-full bg-[#791e30] px-3.5 text-sm font-bold text-[#e2c17d] disabled:opacity-40"
           >
             {sending ? "..." : "ပို့မည်"}
           </button>

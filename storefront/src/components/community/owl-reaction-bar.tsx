@@ -24,6 +24,10 @@ type Props = {
   userId: string;
   /** "mine": bar sits left of own bubble; "other": right of theirs. */
   align?: "mine" | "other" | "channel";
+  /** "overlay": always-open reaction pill for the long-press menu. */
+  variant?: "inline" | "overlay";
+  /** Called after a reaction is added/changed/removed successfully. */
+  onReacted?: () => void;
 };
 
 const PICKER_WIDTH = 248;
@@ -33,6 +37,8 @@ export default function OwlReactionBar({
   targetType,
   userId,
   align = "channel",
+  variant = "inline",
+  onReacted,
 }: Props) {
   const table =
     targetType === "message"
@@ -172,6 +178,7 @@ export default function OwlReactionBar({
 
       await loadReactions();
       setPickerOpen(false);
+      onReacted?.();
     } catch (error) {
       setReactionError(
         error instanceof Error ? error.message : "Reaction ပြောင်းလဲမရပါ။"
@@ -182,6 +189,55 @@ export default function OwlReactionBar({
   }
 
   if (!types.length) return null;
+
+  if (variant === "overlay") {
+    return (
+      <div
+        onPointerDown={(event) => event.stopPropagation()}
+        onContextMenu={(event) => event.stopPropagation()}
+        className="relative shrink-0"
+      >
+        <div
+          role="menu"
+          aria-label="ဇီးကွက် Reaction များ"
+          className="py-reaction-pop flex w-[min(288px,calc(100vw-32px))] items-center justify-between rounded-full bg-[#2b2126]/95 px-3 py-2 shadow-[0_10px_32px_rgba(0,0,0,0.45)] ring-1 ring-white/10 backdrop-blur"
+        >
+          {reactionDetails.map((reaction, index) => (
+            <button
+              key={reaction.code}
+              type="button"
+              role="menuitem"
+              disabled={!!busyCode}
+              onClick={() => void toggleReaction(reaction.code)}
+              title={reaction.label}
+              aria-label={reaction.label}
+              aria-pressed={reaction.mine}
+              style={{ animationDelay: `${index * 25}ms` }}
+              className={`py-reaction-pop flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition duration-150 hover:-translate-y-0.5 hover:scale-125 active:scale-95 ${
+                reaction.mine
+                  ? "bg-[#fff0d0] ring-2 ring-[#b99558]"
+                  : "hover:bg-white/10"
+              } disabled:opacity-50`}
+            >
+              <img
+                src={reaction.sticker_path || ""}
+                alt=""
+                className="h-8 w-8 object-contain"
+              />
+            </button>
+          ))}
+        </div>
+        {reactionError && (
+          <span
+            role="status"
+            className="absolute left-0 top-full z-40 mt-2 max-w-64 rounded-lg bg-red-50 px-2 py-1 text-[11px] text-red-700 shadow"
+          >
+            {reactionError}
+          </span>
+        )}
+      </div>
+    );
+  }
 
   const visibleReactions = reactionDetails.filter(
     (reaction) => reaction.count > 0

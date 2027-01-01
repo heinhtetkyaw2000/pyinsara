@@ -30,12 +30,12 @@ export default function CreateChannelPage() {
     const cleanTitle = title.trim();
 
     if (!cleanTitle) {
-      setError("Channel အမည် ထည့်ပါ။");
+      setError("ချန်နယ် အမည် ထည့်ပါ။");
       return;
     }
 
     if (cleanUsername.length < 3) {
-      setError("Username ကို မြန်မာစာ၊ အင်္ဂလိပ်စာ၊ ဂဏန်း၊ _ ဖြင့် အနည်းဆုံး ၃ လုံး ထည့်ပါ။");
+      setError("အသုံးပြုသူအမည် ကို မြန်မာစာ၊ အင်္ဂလိပ်စာ၊ ဂဏန်း၊ _ ဖြင့် အနည်းဆုံး ၃ လုံး ထည့်ပါ။");
       return;
     }
 
@@ -44,7 +44,7 @@ export default function CreateChannelPage() {
     const { data: auth, error: authError } = await supabase.auth.getUser();
 
     if (authError || !auth.user) {
-      setError("Login ဝင်ပြီးမှ Channel ဖန်တီးနိုင်ပါသည်။");
+      setError("အကောင့်ဝင်ပြီးမှ ချန်နယ် ဖန်တီးနိုင်ပါသည်။");
       setSaving(false);
       return;
     }
@@ -65,8 +65,8 @@ export default function CreateChannelPage() {
     if (createError || !data) {
       setError(
         createError?.code === "23505"
-          ? "ဒီ Username ကို အသုံးပြုပြီးသားပါ။ အခြား Username ရွေးပါ။"
-          : createError?.message || "Channel ဖန်တီးမရပါ။"
+          ? "ဒီ အသုံးပြုသူအမည် ကို အသုံးပြုပြီးသားပါ။ အခြား အသုံးပြုသူအမည် ရွေးပါ။"
+          : createError?.message || "ချန်နယ် ဖန်တီးမရပါ။"
       );
       setSaving(false);
       return;
@@ -87,11 +87,8 @@ export default function CreateChannelPage() {
         </Link>
         <div>
           <h1 className="text-lg font-black text-[#791e30]">
-            Create Channel
+            ချန်နယ်အသစ်
           </h1>
-          <p className="text-xs text-[#927f70]">
-            Community Channel အသစ်ဖန်တီးပါ
-          </p>
         </div>
       </header>
 
@@ -103,28 +100,25 @@ export default function CreateChannelPage() {
           <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-3xl bg-[#f5eadb] text-4xl">
             📢
           </div>
-          <p className="mt-2 text-xs text-[#927f70]">
-            Channel အမည်နဲ့ အချက်အလက်များ ဖြည့်ပါ
-          </p>
         </div>
 
         <div>
           <label className="mb-2 block text-sm font-bold text-[#791e30]">
-            Channel အမည် *
+            ချန်နယ်အမည် *
           </label>
           <input
             required
             maxLength={100}
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            placeholder="ဥပမာ - Pyinsara Community"
+            placeholder="ဥပမာ - ပဉ္စရာ ဆက်သွယ်ရေး"
             className="w-full rounded-xl border border-[#eadcc5] bg-[#fffaf5] px-4 py-3 text-sm outline-none focus:border-[#b99558]"
           />
         </div>
 
         <div>
           <label className="mb-2 block text-sm font-bold text-[#791e30]">
-            Username *
+            အသုံးပြုသူအမည် *
           </label>
           <div className="flex items-center overflow-hidden rounded-xl border border-[#eadcc5] bg-[#fffaf5] focus-within:border-[#b99558]">
             <span className="pl-4 text-sm text-[#b99558]">@</span>
@@ -151,7 +145,7 @@ export default function CreateChannelPage() {
             maxLength={1000}
             value={description}
             onChange={(event) => setDescription(event.target.value)}
-            placeholder="ဒီ Channel အကြောင်း အနည်းငယ် ရေးပါ..."
+            placeholder="ဒီ ချန်နယ် အကြောင်း အနည်းငယ် ရေးပါ..."
             className="w-full resize-none rounded-xl border border-[#eadcc5] bg-[#fffaf5] px-4 py-3 text-sm outline-none focus:border-[#b99558]"
           />
         </div>
@@ -171,9 +165,9 @@ export default function CreateChannelPage() {
               }`}
             >
               <span className="block text-xl">🌐</span>
-              <span className="mt-1 block text-sm font-bold">Public</span>
+              <span className="mt-1 block text-sm font-bold">အများသုံး</span>
               <span className="mt-1 block text-[10px]">
-                လူတိုင်း ရှာဖွေ Subscribe လုပ်နိုင်
+                လူတိုင်း ရှာဖွေ စာရင်းသွင်းရန် လုပ်နိုင်
               </span>
             </button>
 
@@ -187,7 +181,7 @@ export default function CreateChannelPage() {
               }`}
             >
               <span className="block text-xl">🔒</span>
-              <span className="mt-1 block text-sm font-bold">Private</span>
+              <span className="mt-1 block text-sm font-bold">သီးသန့်</span>
               <span className="mt-1 block text-[10px]">
                 ခွင့်ပြုထားသူများသာ ဝင်နိုင်
               </span>
@@ -206,7 +200,7 @@ export default function CreateChannelPage() {
           disabled={saving}
           className="w-full rounded-xl bg-[#791e30] py-3.5 text-sm font-black text-[#f1d493] shadow-md disabled:opacity-50"
         >
-          {saving ? "ဖန်တီးနေသည်..." : "＋ Create Channel"}
+          {saving ? "ဖန်တီးနေသည်..." : "＋ ချန်နယ်ဖန်တီးရန်"}
         </button>
       </form>
     </main>

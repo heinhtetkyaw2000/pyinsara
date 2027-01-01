@@ -1217,7 +1217,7 @@ export default function DhammaPage() {
 
           {libraryTab === "video" && (
           <>
-          {visibleMedia.filter((item) => ["video", "youtube_video", "youtube_live", "youtube_replay"].includes(item.media_type)).length > 0 ? (
+          {visibleMedia.filter((item) => ["video", "youtube_video", "youtube_live", "youtube_replay"].includes(item.media_type)).length > 0 && (
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {visibleMedia
                 .filter((item) => ["video", "youtube_video", "youtube_live", "youtube_replay"].includes(item.media_type))
@@ -1234,36 +1234,56 @@ export default function DhammaPage() {
                   </button>
                 ))}
             </div>
-          ) : (
-            <p className="mt-3 rounded-2xl bg-white/10 px-4 py-6 text-center text-sm font-bold text-[#f3dfae] ring-1 ring-[#e2c17d]/40">
-              🎬 ဗီဒီယိုများ မကြာမီ
-            </p>
           )}
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            {[
-              {
-                href: "https://drsoelwin.laymandhamma.com/dhamma/book/",
-                icon: "📚",
-                label: "ဒေါက်တာစိုးလွင် စာအုပ်များ",
-              },
-              {
-                href: "https://winmetta.org/2021/05/13/daw-khin-hla-tin-abhidhamma-video/amp/",
-                icon: "🎓",
-                label: "ဒေါ်ခင်လှတင် အဘိဓမ္မာ",
-              },
-            ].map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-2xl bg-white/10 px-3 py-3 text-[#f3dfae] ring-1 ring-[#e2c17d]/40 transition hover:bg-white/15 active:scale-[0.98]"
-              >
-                <span className="block text-lg leading-6">{item.icon}</span>
-                <span className="mt-0.5 block text-xs font-bold leading-5">{item.label}</span>
-              </a>
-            ))}
-          </div>
+          {[
+            {
+              person: "ဒေါက်တာစိုးလွင်",
+              videos: [
+                { id: "rgh9M02N0u8", title: "ဥပါဒါန်အကြောင်း" },
+                { id: "ALKCnTF5g_Y", title: "ကံတက်ခြင်းနှင့် အရှိန်သဘောတရား" },
+              ],
+            },
+            {
+              person: "ဒေါ်ခင်လှတင်",
+              videos: [
+                { id: "pszEQdkHXUQ", title: "စိတ်ပိုင်း အပိုင်း ၁" },
+                { id: "i86kaKEejIk", title: "ပကိဏ်းပိုင်း အပိုင်း ၃" },
+              ],
+            },
+            {
+              person: "ဦးဆန်းလွင်",
+              videos: [
+                { id: "EHXJyMVR7Tc", title: "ပဋိစ္စသမုပ္ပါဒ်မှာ ဒိဋ္ဌိဖြတ်နည်း" },
+              ],
+            },
+          ].map((group) => (
+            <div key={group.person} className="mt-4">
+              <h3 className="text-sm font-black leading-6 text-[#f3dfae]">
+                🎬 {group.person}
+              </h3>
+              <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                {group.videos.map((video) => (
+                  <figure
+                    key={video.id}
+                    className="overflow-hidden rounded-2xl bg-[#fffaf0] text-[#541522] ring-1 ring-[#e2c17d]/40"
+                  >
+                    <iframe
+                      src={`https://www.youtube-nocookie.com/embed/${video.id}?rel=0`}
+                      title={`${group.person} — ${video.title}`}
+                      loading="lazy"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                      allowFullScreen
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      className="aspect-video w-full border-0"
+                    />
+                    <figcaption className="px-3 py-2 text-xs font-bold leading-5">
+                      {video.title}
+                    </figcaption>
+                  </figure>
+                ))}
+              </div>
+            </div>
+          ))}
 
           </>
           )}

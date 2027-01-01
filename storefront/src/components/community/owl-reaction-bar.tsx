@@ -209,7 +209,7 @@ export default function OwlReactionBar({
           title={reaction.label}
           aria-label={`${reaction.label} ${reaction.count} ခု${reaction.mine ? "၊ သင် ရွေးထားသည်၊ နှိပ်လျှင် ဖြုတ်မည်" : ""}`}
           aria-pressed={reaction.mine}
-          className={`py-reaction-chip inline-flex h-6 items-center gap-0.5 rounded-full px-1.5 shadow-md ring-1 transition active:scale-90 ${
+          className={`py-reaction-chip inline-flex h-5 items-center gap-0.5 rounded-full px-1.5 shadow-md ring-1 transition active:scale-90 ${
             reaction.mine
               ? "bg-[#fff0d0] ring-[#b99558]"
               : "bg-white ring-black/5"
@@ -218,7 +218,7 @@ export default function OwlReactionBar({
           <img
             src={reaction.sticker_path || ""}
             alt=""
-            className="h-[18px] w-[18px] object-contain"
+            className="h-[14px] w-[14px] object-contain"
           />
           <span className="text-[10px] font-bold leading-none tabular-nums text-[#791e30]">
             {reaction.count}
@@ -233,10 +233,10 @@ export default function OwlReactionBar({
         aria-expanded={pickerOpen}
         aria-label={hasMine ? "Reaction ပြောင်းရန်" : "Reaction ရွေးရန်"}
         title={hasMine ? "Reaction ပြောင်းရန်" : "Reaction ရွေးရန်"}
-        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[13px] font-bold leading-none shadow-md ring-1 transition active:scale-90 ${
+        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold leading-none shadow-sm ring-1 transition active:scale-90 ${
           pickerOpen
             ? "bg-[#791e30] text-[#e2c17d] ring-[#791e30]"
-            : "bg-white/90 text-[#791e30] opacity-80 ring-black/5 hover:opacity-100"
+            : "bg-white/90 text-[#791e30] opacity-60 ring-black/5 hover:opacity-100"
         }`}
       >
         {pickerOpen ? "×" : "+"}

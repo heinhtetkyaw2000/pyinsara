@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
-import { supabase } from "@/lib/supabase";
 
 export default function ForgotPasswordPage() {
   const router = useRouter();
@@ -20,20 +19,25 @@ export default function ForgotPasswordPage() {
     setSuccess(false);
 
     try {
-      const { data, error } = await supabase.rpc(
-        "request_customer_recovery",
-        { p_phone: phone.trim() }
-      );
+      // Via the API route so the request is rate limited server-side.
+      const response = await fetch("/api/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: phone.trim() }),
+      });
+      const data = await response.json().catch(() => null);
 
-      if (error) throw error;
-
-      if (data !== true) {
-        throw new Error("ဖုန်းနံပါတ်ကို စစ်ဆေးပါ။");
+      if (!response.ok || !data?.success) {
+        setMessage(
+          data?.error || "တောင်းဆိုမှု မအောင်မြင်ပါ။ ပြန်ကြိုးစားပါ။"
+        );
+        return;
       }
 
       setSuccess(true);
       setMessage(
-        "Recovery တောင်းဆိုချက် လက်ခံရရှိပါပြီ။ Admin မှ စစ်ဆေးပေးပါမည်။"
+        data.message ||
+          "Recovery တောင်းဆိုချက် လက်ခံရရှိပါပြီ။ Admin မှ စစ်ဆေးပေးပါမည်။"
       );
     } catch {
       setMessage("တောင်းဆိုမှု မအောင်မြင်ပါ။ ပြန်ကြိုးစားပါ။");

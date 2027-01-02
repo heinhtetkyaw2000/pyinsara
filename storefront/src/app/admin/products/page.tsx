@@ -204,7 +204,7 @@ export default function AdminProductsPage() {
   function handleImageChange(file: File | null) {
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
+    if (file.type && !file.type.startsWith("image/") && !/\.(jpe?g|png|webp|gif)$/i.test(file.name)) {
       setMessage("ပုံဖိုင်ကိုသာ ရွေးချယ်ပါ။");
       return;
     }
@@ -215,8 +215,12 @@ export default function AdminProductsPage() {
     }
 
     setImageFile(file);
-    setImagePreview(URL.createObjectURL(file));
     setMessage("");
+    // Data URL preview works in Android WebView where blob: previews can fail.
+    const reader = new FileReader();
+    reader.onload = () => setImagePreview(String(reader.result || ""));
+    reader.onerror = () => setImagePreview(URL.createObjectURL(file));
+    reader.readAsDataURL(file);
   }
 
   function resetVariantForm() {
@@ -228,7 +232,7 @@ export default function AdminProductsPage() {
     setEditing(p.id);
     setSelectedProduct(p.id);
     setImageFile(null);
-    setImagePreview(p.image_url || "");
+    setImagePreview(productImage(p.name_my, p.image_url) || "");
     setForm({
       name_my: p.name_my || "",
       description_my: p.description_my || "",

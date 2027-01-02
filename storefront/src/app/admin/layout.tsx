@@ -5,6 +5,29 @@ import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 
+type AdminCheck = "admin" | "denied" | "error";
+
+// Admin စစ်ဆေးမှုကို is_admin() RPC ဖြင့် လုပ်သည် (ငွေပေးချေမှုဆက်တင်
+// checkAdmin နှင့် တူညီသည်)။ admin_users table ကို fallback အဖြစ်သာ သုံးသည်။
+async function checkAdmin(userId: string): Promise<AdminCheck> {
+  const { data: isAdmin, error: rpcError } =
+    await supabase.rpc("is_admin");
+
+  if (!rpcError && isAdmin === true) return "admin";
+
+  const { data: admin, error: tableError } = await supabase
+    .from("admin_users")
+    .select("user_id")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (!tableError && admin) return "admin";
+
+  if (!rpcError) return "denied";
+  if (!tableError) return "denied";
+  return "error";
+}
+
 export default function AdminLayout({
   children,
 }: {
@@ -13,23 +36,27 @@ export default function AdminLayout({
   const router = useRouter();
   const pathname = usePathname();
   const isPublicAdminPage =
-    pathname === "/admin/login" || pathname === "/admin/setup";
+    pathname === "/admin/login" ||
+    pathname === "/admin/setup" ||
+    pathname === "/admin/recover";
 
-  const [checkingSession, setCheckingSession] = useState(!isPublicAdminPage);
-  const [hasSession, setHasSession] = useState(isPublicAdminPage);
+  const [checking, setChecking] = useState(!isPublicAdminPage);
+  const [isAdmin, setIsAdmin] = useState(false);
 
-  // Admin role ကို Admin Login မှာ တစ်ကြိမ်သာ စစ်ဆေးသည်။
-  // ဒီ Layout မှာ session ရှိ/မရှိသာ စစ်ပြီး is_admin RPC ကို ထပ်မခေါ်ပါ။
+  // စာမျက်နှာ ပြောင်းတိုင်း session + Admin အခွင့်ကို ပြန်စစ်သည်။
+  // စစ်နေစဉ် children ကို မပြပါ။ ငြင်းပယ်ခံရလျှင် / error ဖြစ်လျှင်
+  // signOut မလုပ်ဘဲ Admin Login သို့ ပို့သည် (ပုံမှန် အကောင့် session မပျက်စေရန်)။
   useEffect(() => {
     if (isPublicAdminPage) {
-      setHasSession(true);
-      setCheckingSession(false);
+      setChecking(false);
       return;
     }
 
     let active = true;
+    setChecking(true);
+    setIsAdmin(false);
 
-    async function checkSession() {
+    async function check() {
       const { data, error } = await supabase.auth.getSession();
       if (!active) return;
 
@@ -38,19 +65,27 @@ export default function AdminLayout({
         return;
       }
 
-      setHasSession(true);
-      setCheckingSession(false);
+      const result = await checkAdmin(data.session.user.id);
+      if (!active) return;
+
+      if (result !== "admin") {
+        router.replace("/admin/login");
+        return;
+      }
+
+      setIsAdmin(true);
+      setChecking(false);
     }
 
-    void checkSession();
+    void check();
     return () => {
       active = false;
     };
-  }, [isPublicAdminPage, router]);
+  }, [isPublicAdminPage, pathname, router]);
 
   if (isPublicAdminPage) return <>{children}</>;
 
-  if (checkingSession || !hasSession) {
+  if (checking || !isAdmin) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#f7f1e8]">
         <p className="font-bold text-[#791e30]">

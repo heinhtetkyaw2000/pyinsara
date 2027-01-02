@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { productImage } from "@/lib/product-image";
+import { isPowderProduct, POWDER_CATEGORY, productImage } from "@/lib/product-image";
 import OwlLoader from "@/components/owl-loader";
 
 type Product = {
@@ -19,7 +19,7 @@ type Product = {
 };
 
 const categories = [
-  { name: "အမှုန့်များ", icon: "powder", color: "from-amber-100 to-orange-50" },
+  { name: POWDER_CATEGORY, icon: "powder", color: "from-amber-100 to-orange-50" },
   { name: "ငါးပိငါးခြောက်", icon: "fish", color: "from-rose-100 to-orange-50" },
   { name: "သောက်စရာ", icon: "drink", color: "from-emerald-100 to-teal-50" },
   { name: "စားစရာ", icon: "food", color: "from-yellow-100 to-amber-50" },
@@ -127,10 +127,13 @@ export default function HomePage() {
   const filtered = products.filter(p => {
     const name = p.name_my || p.name || "";
     const matchesSearch = name.toLowerCase().includes(search.toLowerCase());
-    const matchesCategory = category === "အားလုံး" || name.includes(category) ||
+    const matchesCategory = category === "အားလုံး" ||
+      (category === POWDER_CATEGORY && isPowderProduct(name)) ||
+      name.includes(category) ||
       String(p.category_id || "").includes(category);
     return matchesSearch && matchesCategory;
-  });
+  }).sort((a, b) =>
+    Number(Number(b.stock_qty || 0) > 0) - Number(Number(a.stock_qty || 0) > 0));
 
   return (
     <main className="min-h-screen bg-[#F7F1E8] text-[#302326] pb-24">

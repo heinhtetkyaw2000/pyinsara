@@ -19,6 +19,14 @@ const PRODUCT_IMAGES: Record<string, string> = {
   "နနွင်းမှုန့်": "/products/turmeric.jpg",
 };
 
+export const POWDER_CATEGORY = "အမှုန့်စုံ";
+
+export function isPowderProduct(name?: string | null): boolean {
+  if (!name) return false;
+  const clean = name.trim();
+  return Object.keys(PRODUCT_IMAGES).some((key) => clean.includes(key));
+}
+
 export function productImage(
   name?: string | null,
   imageUrl?: string | null

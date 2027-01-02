@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { QRCodeSVG } from "qrcode.react";
 import { saveReceiptImage } from "@/lib/receipt-image";
-import { productImage } from "@/lib/product-image";
+import { isPowderProduct, POWDER_CATEGORY, productImage } from "@/lib/product-image";
 
 type Product = {
   id: string; name_my: string; sku: string | null; barcode?: string | null;
@@ -186,8 +186,10 @@ export default function AdminPOSPage() {
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) =>
-      (!categoryId || p.category_id === categoryId) &&
-      (!q || `${p.name_my} ${p.sku || ""} ${p.barcode || ""}`.toLowerCase().includes(q)));
+      (!categoryId ||
+        (categoryId === POWDER_CATEGORY ? isPowderProduct(p.name_my) : p.category_id === categoryId)) &&
+      (!q || `${p.name_my} ${p.sku || ""} ${p.barcode || ""}`.toLowerCase().includes(q)))
+      .sort((a, b) => Number(Number(b.stock_qty || 0) > 0) - Number(Number(a.stock_qty || 0) > 0));
   }, [products, search, categoryId]);
 
   const linePrice = (line: CartLine) => {
@@ -847,10 +849,11 @@ export default function AdminPOSPage() {
             </div>
           )}
 
-          {categories.length > 0 && (
+          {(
             <div className="flex max-w-full gap-1.5 overflow-x-auto overscroll-x-contain pb-1 [-webkit-overflow-scrolling:touch]">
               <button onClick={() => setCategoryId("")} className={chipCls(!categoryId)}>အားလုံး</button>
-              {categories.map((c) => (
+              <button onClick={() => setCategoryId(POWDER_CATEGORY)} className={chipCls(categoryId === POWDER_CATEGORY)}>{POWDER_CATEGORY}</button>
+              {categories.filter((c) => c.name_my !== POWDER_CATEGORY).map((c) => (
                 <button key={c.id} onClick={() => setCategoryId(c.id)} className={chipCls(categoryId === c.id)}>{c.name_my}</button>
               ))}
             </div>

@@ -147,6 +147,8 @@ export default function ChannelDetailPage() {
   const albumRef = useRef<HTMLInputElement>(null);
   const [bans, setBans] = useState<ChannelBan[]>([]);
   const [bannedSelf, setBannedSelf] = useState(false);
+  // private / pending / banned ဖြစ်လျှင် အကြောင်းအရာများကို မဖတ်ဘဲ ပိတ်ထားသည်။
+  const [gate, setGate] = useState<"" | "private" | "pending" | "banned">("");
   const [joinApproval, setJoinApproval] = useState<boolean | null>(null);
   const [memberStatus, setMemberStatus] = useState("");
   const [showAnalytics, setShowAnalytics] = useState(false);
@@ -278,6 +280,7 @@ export default function ChannelDetailPage() {
         .maybeSingle();
       setJoinApproval(jaError ? null : !!(ja as { join_approval?: boolean } | null)?.join_approval);
     } catch { setJoinApproval(null); }
+    let memberStatusLocal = "";
     try {
       const { data: st, error: stError } = await supabase
         .from("py_community_channel_members")
@@ -285,8 +288,10 @@ export default function ChannelDetailPage() {
         .eq("channel_id", channelId)
         .eq("user_id", currentUserId)
         .maybeSingle();
-      setMemberStatus(stError ? "" : ((st as { status?: string } | null)?.status || ""));
+      memberStatusLocal = stError ? "" : ((st as { status?: string } | null)?.status || "");
+      setMemberStatus(memberStatusLocal);
     } catch { setMemberStatus(""); }
+    let bannedLocal = false;
     try {
       const { data: banRow, error: banError } = await supabase
         .from("py_community_channel_bans")
@@ -294,8 +299,34 @@ export default function ChannelDetailPage() {
         .eq("channel_id", channelId)
         .eq("user_id", currentUserId)
         .maybeSingle();
-      setBannedSelf(!banError && !!banRow);
+      bannedLocal = !banError && !!banRow;
+      setBannedSelf(bannedLocal);
     } catch { setBannedSelf(false); }
+
+    // Gate: banned / pending / private non-member ဖြစ်လျှင် posts, comments,
+    // polls, members အသေးစိတ်ကို လုံးဝ မဖတ်ဘဲ lock/pending/banned ပြသည်။
+    // pending သည် အကြောင်းအရာ ကြည့်ခွင့်အတွက် joined မဟုတ်ပါ။
+    const isOwnerLocal = currentChannel.owner_id === currentUserId;
+    const joinedLocal =
+      isOwnerLocal || (!!membership?.role && memberStatusLocal !== "pending");
+    const gateLocal: "" | "private" | "pending" | "banned" =
+      bannedLocal && !isOwnerLocal ? "banned"
+      : memberStatusLocal === "pending" && !ownerOrAdmin ? "pending"
+      : currentChannel.visibility === "private" && !joinedLocal ? "private"
+      : "";
+    setGate(gateLocal);
+    if (gateLocal) {
+      setPosts([]);
+      setComments({});
+      setPolls([]);
+      setPollVotes({});
+      setChannelMembers([]);
+      setChannelInvites([]);
+      setBans([]);
+      setLoading(false);
+      hasLoadedOnce.current = true;
+      return;
+    }
     try {
       const { data: pollRows, error: pollError } = await supabase
         .from("py_community_channel_polls")
@@ -423,9 +454,18 @@ export default function ChannelDetailPage() {
     }
 
     const rows = (postData || []) as Post[];
+    // အနာဂတ် scheduled posts ကို owner/admin မဟုတ်လျှင် signed URL
+    // မထုတ်မီကတည်းက ဖယ်ထားသည်။
+    const visibleRows = ownerOrAdmin
+      ? rows
+      : rows.filter(
+          (post) =>
+            !post.scheduled_at ||
+            new Date(post.scheduled_at).getTime() <= Date.now()
+        );
 
     const postsWithMedia = await Promise.all(
-      rows.map(async (post) => {
+      visibleRows.map(async (post) => {
         if (!post.media_path) return { ...post, media_url: null };
 
         const { data } = await supabase.storage
@@ -460,11 +500,11 @@ export default function ChannelDetailPage() {
       } catch { setAnalyticsViews(null); }
     }
 
-    if (rows.length) {
+    if (visibleRows.length) {
       const { data: commentRows, error: commentError } = await supabase
         .from("py_community_channel_comments")
         .select("id,post_id,user_id,content,created_at")
-        .in("post_id", rows.map((post) => post.id))
+        .in("post_id", visibleRows.map((post) => post.id))
         .order("created_at", { ascending: true });
 
       if (commentError) {
@@ -547,6 +587,11 @@ export default function ChannelDetailPage() {
 
   async function subscribe() {
     if (!userId || busy || !channel) return;
+
+    if (channel.visibility === "private" && !isOwner) {
+      setError("သီးသန့်ချန်နယ်ဖြစ်သောကြောင့် တိုက်ရိုက် စာရင်းသွင်းမရပါ။");
+      return;
+    }
 
     setBusy(true);
     setError("");
@@ -1149,9 +1194,8 @@ export default function ChannelDetailPage() {
     return { mediaPath, mediaName: file.name, mediaMime };
   }
 
-  // Insert a channel post. When a schedule time is set it is included in the
-  // insert; if that fails (e.g. scheduled_at column not created yet) retry
-  // once without it so posting never breaks pre-SQL.
+  // Insert a channel post. Scheduled insert ကျရှုံးလျှင် unscheduled အဖြစ်
+  // ပြန်မတင်ပါ (ချက်ချင်း ထုတ်ပြန်မိမည် စိုးသောကြောင့်) — error သာ ပြန်ပေးသည်။
   async function insertChannelPost(row: {
     content: string | null;
     media_path: string | null;
@@ -1164,13 +1208,9 @@ export default function ChannelDetailPage() {
       const scheduledInsert = await supabase
         .from("py_community_channel_posts")
         .insert({ ...base, scheduled_at: scheduledIso });
-      if (!scheduledInsert.error) return { error: null, scheduledApplied: true };
-      const retry = await supabase
-        .from("py_community_channel_posts")
-        .insert(base);
       return {
-        error: retry.error ? retry.error.message : null,
-        scheduledApplied: false,
+        error: scheduledInsert.error ? scheduledInsert.error.message : null,
+        scheduledApplied: !scheduledInsert.error,
       };
     }
     const plainInsert = await supabase
@@ -1199,6 +1239,10 @@ export default function ChannelDetailPage() {
       const when = new Date(scheduledAt);
       if (Number.isNaN(when.getTime())) {
         setError("အချိန်သတ်မှတ်ချက် မှားယွင်းနေပါတယ်။");
+        return;
+      }
+      if (when.getTime() <= Date.now()) {
+        setError("အချိန်သတ်မှတ်ချက်သည် အနာဂတ်အချိန် ဖြစ်ရပါမည်။");
         return;
       }
       scheduledIso = when.toISOString();
@@ -1732,7 +1776,7 @@ export default function ChannelDetailPage() {
                 <span className="text-3xl">📢</span>
               </div>
 
-              {channel.description && (
+              {channel.description && gate !== "private" && (
                 <p className="mt-3 whitespace-pre-wrap text-sm text-[#6e5b50]">
                   {channel.description}
                 </p>
@@ -1784,10 +1828,19 @@ export default function ChannelDetailPage() {
             )}
             {isPending && (
               <div className="rounded-2xl border border-[#eadcc5] bg-[#fff6e8] p-4 text-sm font-bold text-[#791e30]">
-                ⏳ ဝင်ခွင့်တောင်းဆိုထားပါသည်။ Channel Owner/Admin အတည်ပြုပြီးမှ မှတ်ချက်ရေးနိုင်ပါမည်။
+                ⏳ ဝင်ခွင့်တောင်းဆိုထားပါသည်။ Channel Owner/Admin အတည်ပြုပြီးမှ ချန်နယ် အကြောင်းအရာများကို ကြည့်နိုင်ပါမည်။
               </div>
             )}
 
+            {gate === "private" && (
+              <div className="rounded-2xl border border-[#eadcc5] bg-white p-6 text-center">
+                <div className="text-4xl">🔒</div>
+                <p className="mt-3 font-bold text-[#791e30]">သီးသန့်ချန်နယ် ဖြစ်သည်</p>
+                <p className="mt-1 text-sm text-[#927f70]">အဖွဲ့ဝင်များသာ အကြောင်းအရာများကို ကြည့်နိုင်ပါသည်။ ဖိတ်ခေါ်လင့်ခ်ဖြင့် ဝင်ပါ။</p>
+              </div>
+            )}
+
+            {!gate && (<>
             {(polls.length > 0 || canPost) && (
               <section className="rounded-2xl border border-[#eadcc5] bg-white p-4">
                 <div className="flex items-center justify-between gap-2">
@@ -2505,6 +2558,7 @@ export default function ChannelDetailPage() {
                 </article>
               ))
             )}
+            </>)}
           </>
         )}
       </section>

@@ -482,19 +482,26 @@ const loadCommunity = useCallback(async () => {
         .eq("user_id", uid)
         .limit(100);
       if (!readError && readRows) {
+        const readMap = (() => { try { return JSON.parse(localStorage.getItem("pyinsara-read-rooms") || "{}"); } catch { return {}; } })();
         const counts = await Promise.all(readRows.map(async (row: any) => {
+          // Effective read time = latest of server last_read_at and the
+          // local mark written when the room was opened. Local mark has
+          // no expiry: server update can fail (RLS / receipts off), and
+          // the badge must still stay cleared after returning.
+          const local = readMap[row.room_id] ? new Date(readMap[row.room_id]).getTime() : 0;
+          const server = row.last_read_at ? new Date(row.last_read_at).getTime() : 0;
+          const effective = Math.max(local, server);
           let query = supabase
             .from("py_community_messages")
             .select("id", { count: "exact", head: true })
             .eq("room_id", row.room_id)
             .neq("sender_id", uid)
             .eq("is_deleted", false);
-          if (row.last_read_at) query = query.gt("created_at", row.last_read_at);
+          if (effective) query = query.gt("created_at", new Date(effective).toISOString());
           const { count, error: countError } = await query;
           return [row.room_id, countError ? 0 : (count || 0)] as const;
         }));
-        const readMap = (() => { try { return JSON.parse(localStorage.getItem("pyinsara-read-rooms") || "{}"); } catch { return {}; } })();
-        setUnreadCounts(Object.fromEntries(counts.map(([rid, c]) => [rid, readMap[rid] && Date.now() - new Date(readMap[rid]).getTime() < 60000 ? 0 : c])));
+        setUnreadCounts(Object.fromEntries(counts));
       } else {
         setUnreadCounts({});
       }
@@ -1216,24 +1223,24 @@ const visibleRooms = useMemo(() => {
           <div className="mx-auto mt-3 max-w-2xl rounded-2xl bg-white p-3 text-[#302326]">
             <p className="mb-2 text-sm font-bold text-[#791e30]">⚙️ ဆက်တင်</p>
             <label className="flex items-center gap-2 border-b border-[#f1e8dd] py-2">
-              <span className="flex-1 text-sm">🦉 ဇီးကွက်အသံ</span>
-              <input
-                type="checkbox"
-                checked={owlSoundEnabled}
-                onChange={toggleOwlSound}
-                aria-label="ဇီးကွက်အသံ ဖွင့်/ပိတ်"
-                className="h-5 w-5 accent-[#791e30]"
-              />
-            </label>
-            <label className="flex items-center gap-2 border-b border-[#f1e8dd] py-2">
-              <span className="flex-1 text-sm">🔔 ဖုန်း အသိပေးချက်</span>
+              <span className="min-w-0 flex-1 text-sm leading-snug">🔔 ဖုန်း အသိပေးချက်</span>
               <input
                 type="checkbox"
                 checked={pushOn}
                 disabled={pushBusy}
                 onChange={() => void togglePush()}
                 aria-label="ဖုန်း အသိပေးချက် ဖွင့်/ပိတ်"
-                className="h-5 w-5 accent-[#791e30]"
+                className="h-5 w-5 shrink-0 accent-[#791e30]"
+              />
+            </label>
+            <label className="flex items-center gap-2 border-b border-[#f1e8dd] py-2">
+              <span className="min-w-0 flex-1 text-sm leading-snug">🦉 ဇီးကွက်အသံ</span>
+              <input
+                type="checkbox"
+                checked={owlSoundEnabled}
+                onChange={toggleOwlSound}
+                aria-label="ဇီးကွက်အသံ ဖွင့်/ပိတ်"
+                className="h-5 w-5 shrink-0 accent-[#791e30]"
               />
             </label>
             {pushNote && <p className="py-1 text-xs text-stone-500">{pushNote}</p>}
@@ -1243,8 +1250,8 @@ const visibleRooms = useMemo(() => {
               ["show_profile_photo", "ကိုယ်ပိုင်ဓာတ်ပုံ ပြရန်"],
             ] as [keyof typeof privacy, string][]).map(([field, label]) => (
               <label key={field} className="flex items-center gap-2 border-b border-[#f1e8dd] py-2 last:border-0">
-                <span className="flex-1 text-sm">{label}</span>
-                <input type="checkbox" checked={privacy[field]} onChange={() => void togglePrivacy(field)} className="h-5 w-5 accent-[#791e30]" />
+                <span className="min-w-0 flex-1 text-sm leading-snug">{label}</span>
+                <input type="checkbox" checked={privacy[field]} onChange={() => void togglePrivacy(field)} className="h-5 w-5 shrink-0 accent-[#791e30]" />
               </label>
             ))}
             <p className="mb-1 mt-3 text-sm font-bold text-[#791e30]">🚫 ပိတ်ဆို့ထားသူများ ({blockedUsers.length})</p>
@@ -1359,6 +1366,7 @@ const visibleRooms = useMemo(() => {
                         onClick={(e) => {
                           if (Date.now() < suppressClickUntil.current) { e.preventDefault(); return; }
                           setUnreadCounts((prev) => ({ ...prev, [room.id]: 0 }));
+                          try { const k = "pyinsara-read-rooms"; const m = JSON.parse(localStorage.getItem(k) || "{}"); m[room.id] = new Date().toISOString(); localStorage.setItem(k, JSON.stringify(m)); } catch {}
                         }}
                         className="flex min-w-0 flex-1 items-center gap-3"
                       >

@@ -179,10 +179,16 @@ function loadPdfJs(): Promise<any> {
 function PdfViewer({
   title,
   url,
+  minimized,
+  onMinimize,
+  onPageChange,
   onClose,
 }: {
   title: string;
   url: string;
+  minimized: boolean;
+  onMinimize: () => void;
+  onPageChange: (page: number, total: number) => void;
   onClose: () => void;
 }) {
   const [numPages, setNumPages] = useState(0);
@@ -226,6 +232,7 @@ function PdfViewer({
         if (cancelled) return;
         pdfRef.current = pdf;
         setNumPages(pdf.numPages);
+        onPageChange(1, pdf.numPages);
         setProgress(null);
       } catch {
         if (!cancelled)
@@ -237,7 +244,7 @@ function PdfViewer({
       pdfRef.current = null;
       loadingTask?.destroy?.().catch(() => undefined);
     };
-  }, [url, reloadKey]);
+  }, [url, reloadKey, onPageChange]);
 
   const renderPage = useCallback(async (pageNo: number) => {
     const pdf = pdfRef.current;
@@ -287,6 +294,25 @@ function PdfViewer({
     for (const el of pageEls.current) if (el) observer.observe(el);
     return () => observer.disconnect();
   }, [numPages, zoom, renderPage]);
+
+  const scrollTicking = useRef(false);
+  const handleScroll = () => {
+    if (scrollTicking.current || !numPages) return;
+    scrollTicking.current = true;
+    requestAnimationFrame(() => {
+      scrollTicking.current = false;
+      const box = scrollRef.current;
+      if (!box) return;
+      const mark = box.scrollTop + box.clientHeight / 3;
+      let current = 1;
+      for (let i = 0; i < pageEls.current.length; i += 1) {
+        const el = pageEls.current[i];
+        if (el && el.offsetTop <= mark) current = i + 1;
+        else if (el) break;
+      }
+      onPageChange(current, numPages);
+    });
+  };
 
   const save = async () => {
     if (saving !== undefined) return;
@@ -356,12 +382,13 @@ function PdfViewer({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex flex-col bg-[#f3ead9]"
+      className={`fixed inset-0 z-[60] flex flex-col bg-[#f3ead9] ${minimized ? "invisible pointer-events-none" : ""}`}
       role="dialog"
-      aria-modal="true"
+      aria-modal={!minimized}
+      aria-hidden={minimized}
       aria-label={title}
     >
-      <div className="flex items-center gap-1.5 bg-gradient-to-r from-[#541522] to-[#791e30] px-2 py-2.5 text-white">
+      <div className="sticky top-0 z-10 flex shrink-0 items-center gap-1.5 bg-gradient-to-r from-[#541522] to-[#791e30] px-2 py-2.5 text-white">
         <h2 className="min-w-0 flex-1 truncate text-sm font-bold leading-6">{title}</h2>
         {numPages > 0 && (
           <span className="shrink-0 text-[11px] font-bold text-[#f3dfae]">
@@ -409,6 +436,14 @@ function PdfViewer({
         </button>
         <button
           type="button"
+          onClick={onMinimize}
+          aria-label="အပေါ်မှာ သိမ်းထားရန်"
+          className="h-8 shrink-0 whitespace-nowrap rounded-full border border-[#e2c17d]/50 px-2 text-[10px] font-black text-[#f3dfae] active:scale-[0.97]"
+        >
+          ⌄ သိမ်း
+        </button>
+        <button
+          type="button"
           onClick={onClose}
           aria-label="ပိတ်ရန်"
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#e2c17d]/50 font-bold text-[#f3dfae] active:scale-[0.97]"
@@ -417,7 +452,7 @@ function PdfViewer({
         </button>
       </div>
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto px-0 py-1">
+      <div ref={scrollRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-auto px-0 py-1">
         {error ? (
           <div className="mx-auto mt-16 max-w-xs text-center">
             <p className="text-sm font-bold leading-6 text-[#541522]">{error}</p>
@@ -646,8 +681,26 @@ export default function DhammaPage() {
   const [videoAuthor, setVideoAuthor] = useState("all");
   const [videoSearch, setVideoSearch] = useState("");
   const [pdfViewer, setPdfViewer] = useState<{ title: string; url: string } | null>(null);
+  const [pdfMinimized, setPdfMinimized] = useState(false);
+  const [pdfPage, setPdfPage] = useState<{ page: number; total: number }>({ page: 1, total: 0 });
+  const handlePdfPage = useCallback((page: number, total: number) => {
+    setPdfPage((old) => (old.page === page && old.total === total ? old : { page, total }));
+  }, []);
+  const openPdf = (title: string, url: string) => {
+    setPdfViewer({ title, url });
+    setPdfMinimized(false);
+    setPdfPage({ page: 1, total: 0 });
+  };
   const [libraryTab, setLibraryTab] = useState<"books" | "audio" | "video">("books");
   const [savingFile, setSavingFile] = useState<Record<string, number | null>>({});
+  // အပေါ်မှာ ကပ်နေသော mini-player (အသံ/ရေဒီယို/ဗီဒီယို) — scroll လုပ်လည်း play/pause လွယ်သည်။
+  const [nowPlaying, setNowPlaying] = useState<{
+    type: "audio" | "youtube" | "video";
+    title: string;
+    subtitle?: string;
+    src: string;
+  } | null>(null);
+  const [miniPlaying, setMiniPlaying] = useState(false);
 
   const saveToPhone = async (key: string, url: string, title: string, ext: string) => {
     if (key in savingFile) return;
@@ -1125,6 +1178,30 @@ export default function DhammaPage() {
   const isMedia = (item: Book | Media): item is Media =>
     "media_type" in item;
 
+  const playInTop = (item: Media) => {
+    const subtitle = item.teacher_name || mediaLabel(item);
+    if (item.media_type.startsWith("youtube")) {
+      const embed = item.youtube_url ? youtubeEmbed(item.youtube_url) : "";
+      if (!embed) return;
+      setNowPlaying({
+        type: "youtube",
+        title: item.title,
+        subtitle,
+        src: `${embed}${embed.includes("?") ? "&" : "?"}autoplay=1&rel=0`,
+      });
+    } else {
+      const src = fileUrl(`media-${item.id}`);
+      if (!src) return;
+      setNowPlaying({
+        type: item.media_type === "audio" ? "audio" : "video",
+        title: item.title,
+        subtitle,
+        src,
+      });
+    }
+    closeViewer();
+  };
+
   const renderMediaPlayer = (item: Media) => {
     if (
       item.media_type === "youtube_live" ||
@@ -1223,14 +1300,15 @@ export default function DhammaPage() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         closeViewer();
-        setPdfViewer(null);
+        if (pdfViewer && !pdfMinimized) setPdfMinimized(true);
+        else { setPdfViewer(null); setPdfMinimized(false); }
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
 
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selected, pdfViewer]);
+  }, [selected, pdfViewer, pdfMinimized]);
 
   return (
     <main className="min-h-screen bg-[#f8f1e6] text-[#302326] antialiased">
@@ -1261,6 +1339,81 @@ export default function DhammaPage() {
       </section>
 
       <div className="mx-auto max-w-6xl space-y-5 px-3.5 py-5 sm:px-5 sm:py-8 md:space-y-8 md:px-8 md:py-11">
+        {nowPlaying && (
+          <section className="sticky top-2 z-40 overflow-hidden rounded-2xl bg-[#2a0a12] text-white shadow-[0_14px_40px_rgba(42,10,18,0.35)] ring-1 ring-[#e2c17d]/60">
+            <div className="flex items-center gap-2 px-3 py-2">
+              <span className="shrink-0 text-base leading-none">
+                {nowPlaying.type === "audio" ? "🎧" : "🎬"}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-bold leading-5">{nowPlaying.title}</p>
+                {nowPlaying.subtitle && (
+                  <p className="truncate text-[11px] leading-4 text-[#e2c17d]">{nowPlaying.subtitle}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => { setNowPlaying(null); setMiniPlaying(false); }}
+                aria-label="ပိတ်ရန်"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-sm font-bold active:scale-95"
+              >
+                ✕
+              </button>
+            </div>
+            {nowPlaying.type === "audio" ? (
+              <audio
+                key={nowPlaying.src}
+                controls
+                autoPlay
+                src={nowPlaying.src}
+                onPlay={() => setMiniPlaying(true)}
+                onPause={() => setMiniPlaying(false)}
+                onEnded={() => setMiniPlaying(false)}
+                className="h-10 w-full px-2 pb-2"
+              />
+            ) : nowPlaying.type === "youtube" ? (
+              <iframe
+                key={nowPlaying.src}
+                src={nowPlaying.src}
+                title={nowPlaying.title}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowFullScreen
+                referrerPolicy="strict-origin-when-cross-origin"
+                className="aspect-video max-h-[42vh] w-full border-0 bg-black"
+              />
+            ) : (
+              <video
+                key={nowPlaying.src}
+                controls
+                autoPlay
+                playsInline
+                src={nowPlaying.src}
+                onPlay={() => setMiniPlaying(true)}
+                onPause={() => setMiniPlaying(false)}
+                className="aspect-video max-h-[42vh] w-full bg-black"
+              />
+            )}
+          </section>
+        )}
+        {pdfViewer && pdfMinimized && (
+          <section className="sticky top-2 z-40 overflow-hidden rounded-2xl bg-[#2a0a12] text-white shadow-[0_14px_40px_rgba(42,10,18,0.35)] ring-1 ring-[#e2c17d]/60">
+            <div className="flex items-center gap-2 px-3 py-2">
+              <span className="shrink-0 text-base leading-none">📚</span>
+              <button type="button" onClick={() => setPdfMinimized(false)} className="min-w-0 flex-1 text-left active:scale-[0.99]">
+                <p className="truncate text-xs font-bold leading-5">{pdfViewer.title}</p>
+                <p className="truncate text-[11px] leading-4 text-[#e2c17d]">
+                  {pdfPage.total > 0 ? `စာမျက်နှာ ${pdfPage.page} / ${pdfPage.total} · ဆက်ဖတ်ရန် နှိပ်ပါ` : "ဆက်ဖတ်ရန် နှိပ်ပါ"}
+                </p>
+              </button>
+              <button type="button" onClick={() => setPdfMinimized(false)} className="h-8 shrink-0 whitespace-nowrap rounded-full bg-[#e2c17d] px-3 text-[11px] font-black text-[#541522] active:scale-95">
+                ဆက်ဖတ်ရန်
+              </button>
+              <button type="button" onClick={() => { setPdfViewer(null); setPdfMinimized(false); }} aria-label="စာအုပ် ပိတ်ရန်" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-sm font-bold active:scale-95">
+                ✕
+              </button>
+            </div>
+          </section>
+        )}
         {dailyItem && !loading && (
           <section className="overflow-hidden rounded-[1.75rem] border border-[#e2c17d]/60 bg-gradient-to-br from-[#fffaf0] via-white to-[#fdf3df] shadow-[0_14px_40px_rgba(84,21,34,0.10)] ring-1 ring-white/60">
             <div className="flex flex-col gap-4 p-4 sm:p-5 md:flex-row md:items-center md:gap-6 md:p-7">
@@ -1352,12 +1505,20 @@ export default function DhammaPage() {
             <p className="text-sm font-bold leading-6 text-[#f3dfae]">
               📻 ၂၄နာရီ ဓမ္မရေဒီယို
             </p>
-            <audio
-              controls
-              preload="none"
-              src="https://radio.thitsarparami.org/listen/radio/radio.mp3"
-              className="mt-2 w-full"
-            />
+            <button
+              type="button"
+              onClick={() =>
+                setNowPlaying({
+                  type: "audio",
+                  title: "၂၄နာရီ ဓမ္မရေဒီယို",
+                  subtitle: "သစ္စာပါရမီ ဓမ္မအလှူ",
+                  src: "https://radio.thitsarparami.org/listen/radio/radio.mp3",
+                })
+              }
+              className="mt-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-[#e2c17d] px-4 py-2.5 text-sm font-bold text-[#541522] active:scale-[0.98]"
+            >
+              {nowPlaying?.src.includes("radio.thitsarparami") && miniPlaying ? "⏸ ရေဒီယို ဖွင့်နေသည် (အပေါ်မှာ ရပ်နိုင်သည်)" : "▶ ရေဒီယို ဖွင့်ရန်"}
+            </button>
           </div>
 
           </>
@@ -1424,7 +1585,7 @@ export default function DhammaPage() {
                   <div className="mt-auto flex gap-1.5 pt-2">
                     <button
                       type="button"
-                      onClick={() => setPdfViewer({ title: book.title, url: book.pdf })}
+                      onClick={() => openPdf(book.title, book.pdf)}
                       className="flex h-8 min-w-0 flex-1 items-center justify-center whitespace-nowrap rounded-full bg-[#541522] px-1 text-center text-xs font-bold leading-4 text-[#f3dfae] active:scale-[0.98]"
                     >
                       ဖတ်ရန်
@@ -1491,12 +1652,26 @@ export default function DhammaPage() {
                     {talk.author} · {talk.album}
                   </p>
                   <div className="mt-2 flex items-center gap-2">
-                    <audio
-                      controls
-                      preload="none"
-                      src={talk.mp3}
-                      className="h-9 min-w-0 flex-1"
-                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNowPlaying({
+                          type: "audio",
+                          title: talk.title,
+                          subtitle: `${talk.author} · ${talk.album}`,
+                          src: talk.mp3,
+                        })
+                      }
+                      className={`flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-bold active:scale-[0.98] ${
+                        nowPlaying?.src === talk.mp3
+                          ? "bg-[#541522] text-[#f3dfae]"
+                          : "bg-[#f7ecd4] text-[#541522] ring-1 ring-[#e2c17d]"
+                      }`}
+                    >
+                      {nowPlaying?.src === talk.mp3
+                        ? miniPlaying ? "⏸ ဖွင့်နေသည်" : "▶ အပေါ်မှာ ဆက်ဖွင့်ရန်"
+                        : "▶ နားထောင်ရန်"}
+                    </button>
                     <button
                       type="button"
                       disabled={talk.mp3 in savingFile}
@@ -1583,15 +1758,32 @@ export default function DhammaPage() {
                     key={video.id}
                     className="overflow-hidden rounded-2xl bg-[#fffaf0] text-[#541522] ring-1 ring-[#e2c17d]/40"
                   >
-                    <iframe
-                      src={`https://www.youtube-nocookie.com/embed/${video.id}?rel=0`}
-                      title={`${group.person} — ${video.title}`}
-                      loading="lazy"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                      allowFullScreen
-                      referrerPolicy="strict-origin-when-cross-origin"
-                      className="aspect-video w-full border-0"
-                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNowPlaying({
+                          type: "youtube",
+                          title: video.title,
+                          subtitle: group.person,
+                          src: `https://www.youtube-nocookie.com/embed/${video.id}?rel=0&autoplay=1`,
+                        })
+                      }
+                      className="relative block aspect-video w-full overflow-hidden bg-black active:scale-[0.99]"
+                      aria-label={`${video.title} ဖွင့်ရန်`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={`https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`}
+                        alt=""
+                        loading="lazy"
+                        className="h-full w-full object-cover"
+                      />
+                      <span className="absolute inset-0 grid place-items-center">
+                        <span className="grid h-12 w-12 place-items-center rounded-full bg-[#541522]/85 text-lg text-[#f3dfae] ring-2 ring-[#e2c17d]">
+                          {nowPlaying?.src.includes(video.id) ? "⏸" : "▶"}
+                        </span>
+                      </span>
+                    </button>
                     <figcaption className="px-3 py-2 text-xs font-bold leading-5">
                       {video.title}
                     </figcaption>
@@ -1750,7 +1942,7 @@ export default function DhammaPage() {
                           <button
                             type="button"
                             onClick={() =>
-                              setPdfViewer({ title: downloadTitle(item), url: downloadUrl(item) })
+                              openPdf(downloadTitle(item), downloadUrl(item))
                             }
                             className="flex min-h-10 flex-1 items-center justify-center rounded-xl bg-gradient-to-r from-[#541522] to-[#791e30] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:brightness-110 active:scale-[0.98] sm:flex-none"
                           >
@@ -1860,6 +2052,12 @@ export default function DhammaPage() {
                         {renderMediaPlayer(item)}
 
                         <div className="mt-auto flex flex-wrap gap-2 pt-1">
+                          <button
+                            onClick={() => playInTop(item)}
+                            className="min-h-11 flex-1 rounded-xl bg-[#e2c17d] px-4 py-3 text-[13px] font-bold leading-5 text-[#541522] transition active:scale-[0.98] sm:flex-none"
+                          >
+                            ▶ အပေါ်မှာဖွင့်ရန်
+                          </button>
                           <button
                             onClick={() => openItem(item)}
                             className="min-h-11 flex-1 rounded-xl bg-gradient-to-r from-[#541522] to-[#791e30] px-4 py-3 text-[13px] font-bold leading-5 text-white shadow-md shadow-[#541522]/20 transition hover:brightness-110 active:scale-[0.98] sm:flex-none"
@@ -2031,10 +2229,7 @@ export default function DhammaPage() {
                   <button
                     type="button"
                     onClick={() =>
-                      setPdfViewer({
-                        title: selected.title,
-                        url: fileUrl(`book-${selected.id}`),
-                      })
+                      openPdf(selected.title, fileUrl(`book-${selected.id}`))
                     }
                     className="grid min-h-[40vh] w-full place-items-center rounded-xl bg-white shadow-sm ring-1 ring-[#541522]/10 active:scale-[0.99]"
                   >
@@ -2056,6 +2251,14 @@ export default function DhammaPage() {
             </div>
 
             <div className="flex flex-wrap justify-end gap-2 border-t border-[#e2c17d]/50 bg-white p-3 sm:p-4">
+              {isMedia(selected) && (
+                <button
+                  onClick={() => playInTop(selected)}
+                  className="min-h-11 flex-1 rounded-xl bg-[#e2c17d] px-5 py-3 text-sm font-bold leading-6 text-[#541522] transition active:scale-[0.98] sm:flex-none"
+                >
+                  ▶ အပေါ်မှာဖွင့်ရန်
+                </button>
+              )}
               <button
                 onClick={() => shareItem(selected)}
                 className="min-h-11 flex-1 rounded-xl border border-[#e2c17d] bg-[#fffaf0] px-5 py-3 text-sm font-bold leading-6 text-[#791e30] transition hover:bg-[#f7ecd4] active:scale-[0.98] sm:flex-none"
@@ -2100,9 +2303,13 @@ export default function DhammaPage() {
 
       {pdfViewer && (
         <PdfViewer
+          key={pdfViewer.url}
           title={pdfViewer.title}
           url={pdfViewer.url}
-          onClose={() => setPdfViewer(null)}
+          minimized={pdfMinimized}
+          onMinimize={() => setPdfMinimized(true)}
+          onPageChange={handlePdfPage}
+          onClose={() => { setPdfViewer(null); setPdfMinimized(false); }}
         />
       )}
     </main>

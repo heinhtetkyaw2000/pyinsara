@@ -16,7 +16,20 @@ type Channel = {
   created_at: string;
   member_count?: number;
   is_joined?: boolean;
+  member_status?: string | null;
 };
+
+// RPC မရှိသေးလျှင် (SQL မပြေးရသေးလျှင်) PostgREST က ပြန်ပေးသော အမှား
+function isMissingRpc(error: { code?: string; message?: string } | null) {
+  if (!error) return false;
+  const message = (error.message || "").toLowerCase();
+  return (
+    error.code === "PGRST202" ||
+    error.code === "42883" ||
+    message.includes("could not find the function") ||
+    message.includes("schema cache")
+  );
+}
 
 export default function ChannelsPage() {
   const [channels, setChannels] = useState<Channel[]>([]);
@@ -57,26 +70,37 @@ export default function ChannelsPage() {
     const channelRows = (data || []) as Channel[];
     const ids = channelRows.map((channel) => channel.id);
 
-    let memberships: { channel_id: string }[] = [];
+    let memberships: { channel_id: string; status?: string | null }[] = [];
     let counts: { channel_id: string }[] = [];
 
     if (ids.length) {
-      const [memberResult, countResult] = await Promise.all([
-        supabase
+      // status column မရှိသေးလျှင် ၎င်းမပါဘဲ ပြန်ဖတ်သည် (tolerant)။
+      const memberWithStatus = await supabase
+        .from("py_community_channel_members")
+        .select("channel_id,status")
+        .eq("user_id", currentUserId)
+        .in("channel_id", ids);
+      if (!memberWithStatus.error) {
+        memberships = (memberWithStatus.data || []) as typeof memberships;
+      } else {
+        const memberPlain = await supabase
           .from("py_community_channel_members")
           .select("channel_id")
           .eq("user_id", currentUserId)
-          .in("channel_id", ids),
-        supabase
-          .from("py_community_channel_members")
-          .select("channel_id")
-          .in("channel_id", ids),
-      ]);
+          .in("channel_id", ids);
+        memberships = memberPlain.data || [];
+      }
 
-      memberships = memberResult.data || [];
+      const countResult = await supabase
+        .from("py_community_channel_members")
+        .select("channel_id")
+        .in("channel_id", ids);
       counts = countResult.data || [];
     }
 
+    const statusByChannel = new Map(
+      memberships.map((item) => [item.channel_id, item.status || "active"])
+    );
     const joinedIds = new Set(memberships.map((item) => item.channel_id));
     const countMap = new Map<string, number>();
 
@@ -84,12 +108,16 @@ export default function ChannelsPage() {
       countMap.set(item.channel_id, (countMap.get(item.channel_id) || 0) + 1);
     });
 
+    // သီးသန့်ချန်နယ်များကို အဖွဲ့ဝင် (pending အပါအဝင်) မဟုတ်လျှင် စာရင်းတွင် မပြပါ။
     setChannels(
-      channelRows.map((channel) => ({
-        ...channel,
-        is_joined: channel.owner_id === currentUserId || joinedIds.has(channel.id),
-        member_count: countMap.get(channel.id) || 0,
-      }))
+      channelRows
+        .map((channel) => ({
+          ...channel,
+          is_joined: channel.owner_id === currentUserId || joinedIds.has(channel.id),
+          member_status: statusByChannel.get(channel.id) || null,
+          member_count: countMap.get(channel.id) || 0,
+        }))
+        .filter((channel) => channel.visibility !== "private" || channel.is_joined)
     );
 
     setLoading(false);
@@ -108,29 +136,97 @@ export default function ChannelsPage() {
   async function joinChannel(channel: Channel) {
     if (!userId || busyId) return;
 
-    if (channel.owner_id === userId) {
+    if (channel.owner_id === userId || channel.is_joined) {
       window.location.href = `/community/channels/${channel.id}`;
+      return;
+    }
+
+    // သီးသန့်ချန်နယ်ကို ဖိတ်ခေါ်ချက်ဖြင့်သာ ဝင်နိုင်သည်။
+    if (channel.visibility === "private") {
+      setError("သီးသန့်ချန်နယ်ဖြစ်သောကြောင့် တိုက်ရိုက် စာရင်းသွင်းမရပါ။");
       return;
     }
 
     setBusyId(channel.id);
     setError("");
 
-    const { error: joinError } = await supabase
-      .from("py_community_channel_members")
-      .insert({
+    try {
+      // Ban ခံထားရသူ ပြန်ဝင်မရပါ (ban table မရှိသေးလျှင် tolerant)။
+      try {
+        const { data: banRow, error: banError } = await supabase
+          .from("py_community_channel_bans")
+          .select("user_id")
+          .eq("channel_id", channel.id)
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (!banError && banRow) {
+          setError("သင်သည် ဒီ ချန်နယ် မှ ပိတ်ပင် ခံထားရသောကြောင့် ပြန်ဝင်မရပါ။");
+          return;
+        }
+      } catch { /* bans table may not exist yet */ }
+
+      const { error: rpcError } = await supabase.rpc(
+        "py_community_join_channel",
+        { p_channel_id: channel.id }
+      );
+
+      if (!rpcError) {
+        await loadChannels();
+        return;
+      }
+
+      if (!isMissingRpc(rpcError)) {
+        if (rpcError.message.toLowerCase().includes("duplicate")) {
+          await loadChannels();
+        } else {
+          setError("စာရင်းသွင်းမရပါ။ " + rpcError.message);
+        }
+        return;
+      }
+
+      // RPC မရှိသေးမှသာ တိုက်ရိုက် insert လုပ်သည်။ join_approval ကို
+      // tolerant ဖတ်ပြီး ဖွင့်ထားလျှင် pending status ဖြင့် သွင်းသည်။
+      let joinApproval = false;
+      try {
+        const { data: ja, error: jaError } = await supabase
+          .from("py_community_channels")
+          .select("join_approval")
+          .eq("id", channel.id)
+          .maybeSingle();
+        joinApproval = !jaError && !!(ja as { join_approval?: boolean } | null)?.join_approval;
+      } catch { joinApproval = false; }
+
+      const baseRow = {
         channel_id: channel.id,
         user_id: userId,
         role: "subscriber",
-      });
+      };
+      let joinError: { message: string } | null = null;
+      if (joinApproval) {
+        const pendingInsert = await supabase
+          .from("py_community_channel_members")
+          .insert({ ...baseRow, status: "pending" });
+        if (pendingInsert.error) {
+          const retry = await supabase
+            .from("py_community_channel_members")
+            .insert(baseRow);
+          joinError = retry.error;
+        }
+      } else {
+        const plainInsert = await supabase
+          .from("py_community_channel_members")
+          .insert(baseRow);
+        joinError = plainInsert.error;
+      }
 
-    if (joinError && !joinError.message.toLowerCase().includes("duplicate")) {
-      setError(joinError.message);
-    } else {
-      await loadChannels();
+      if (joinError && !joinError.message.toLowerCase().includes("duplicate")) {
+        setError("စာရင်းသွင်းမရပါ။ " + joinError.message);
+      } else {
+        await loadChannels();
+      }
+    } finally {
+      setBusyId("");
     }
-
-    setBusyId("");
   }
 
   async function leaveChannel(channel: Channel) {
@@ -254,7 +350,21 @@ export default function ChannelsPage() {
               </div>
 
               <div className="flex shrink-0 flex-col gap-2">
-                {channel.is_joined ? (
+                {channel.is_joined && channel.member_status === "pending" && channel.owner_id !== userId ? (
+                  <>
+                    <span className="rounded-xl bg-[#fff6e8] px-3 py-2 text-center text-xs font-bold text-[#791e30]">
+                      ⏳ အတည်ပြုရန် စောင့်နေသည်
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busyId === channel.id}
+                      onClick={() => void leaveChannel(channel)}
+                      className="rounded-xl border border-[#eadcc5] px-3 py-2 text-xs font-bold text-[#927f70] disabled:opacity-50"
+                    >
+                      တောင်းဆိုမှု ဖျက်ရန်
+                    </button>
+                  </>
+                ) : channel.is_joined ? (
                   <>
                     <Link
                       href={`/community/channels/${channel.id}`}

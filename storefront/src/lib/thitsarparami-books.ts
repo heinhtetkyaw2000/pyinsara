@@ -111,6 +111,18 @@ export const thitsarparamiBooks: ThitsarparamiBook[] = [
     cover: "",
   },
   {
+    title: "နိဗ္ဗာန်ဆိုတာ ဘယ်လိုပါလိမ့် (၁၈-၆-၆၂)",
+    author: "မိုးကုတ်ဆရာတော်",
+    pdf: "/books/mogok-11.pdf",
+    cover: "",
+  },
+  {
+    title: "အဖြူအမည်းမရောတဲ့ကံ (၁၇-၈-၆၁)",
+    author: "မိုးကုတ်ဆရာတော်",
+    pdf: "/books/mogok-12.pdf",
+    cover: "",
+  },
+  {
     title: "ဂါထာ ပါဠိမြန်မာပြန်",
     author: "သစ္စာရွှေစည် ဆရာတော် အရှင်ဥတ္တမ",
     pdf: "https://fileapi.thitsarparami.org/storage/ebook/cl1b0zllj092et0v7427e2nkn/6a5f7721-8422-4636-a8a5-0069eea5e76c.pdf",

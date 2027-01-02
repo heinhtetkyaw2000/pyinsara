@@ -1,7 +1,6 @@
-/* Pyinsara service worker — Web Push scaffold only.
+/* Pyinsara service worker — Web Push receiver.
  * Deliberately no fetch caching: the app must never serve a stale shell.
- * Push sending (VAPID keys + a sender) is not wired up yet; this worker
- * only receives and displays notifications once subscriptions exist.
+ * Sender: /api/push/send (src/lib/push-server.ts), needs VAPID env vars.
  * Payload JSON shape: { title, body, url, icon, badge, tag }.
  */
 

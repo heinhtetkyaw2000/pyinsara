@@ -83,7 +83,6 @@ const router = useRouter();
 const [channelsLoading, setChannelsLoading] = useState(false);
 
 
-  const [tab, setTab] = useState<"chats" | "groups" | "channels">("chats");
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -295,7 +294,9 @@ const loadCommunity = useCallback(async () => {
         setBlockedUsers(ids.map((id: string) => ({ id, name: nameById.get(id) || "အမည်မရှိ" })));
       } else if (!blockError) setBlockedUsers([]);
     } catch {}
-    await loadChannels(uid);
+    const { data: profileData } = await supabase
+      .from("profiles").select("customer_code").eq("id", uid).maybeSingle();
+    setCustomerCode(profileData?.customer_code || "");
 
     const { data: myMembers, error: memberError } = await supabase
       .from("py_community_members")
@@ -621,10 +622,6 @@ const visibleRooms = useMemo(() => {
         if (hiddenRoomIds.includes(room.id)) return false;
         if (member.is_archived !== showArchived) return false;
 
-        if (tab === "groups" && room.room_type !== "group") return false;
-        if (tab === "chats" && room.room_type !== "direct") return false;
-        if (tab === "channels") return false;
-
         const otherMember = allRoomMembers.find(
           (m) => m.room_id === room.id && m.user_id !== userId
         );
@@ -645,6 +642,9 @@ const visibleRooms = useMemo(() => {
         const aMember = members.find((m) => m.room_id === a.id);
         const bMember = members.find((m) => m.room_id === b.id);
 
+        if (a.room_type !== b.room_type) {
+          return a.room_type === "direct" ? -1 : 1;
+        }
         if (aMember?.is_pinned !== bMember?.is_pinned) {
           return aMember?.is_pinned ? -1 : 1;
         }
@@ -666,7 +666,6 @@ const visibleRooms = useMemo(() => {
     profiles,
     allRoomMembers,
     userId,
-    tab,
     search,
     showArchived,
     latestMessages,
@@ -715,7 +714,6 @@ const visibleRooms = useMemo(() => {
     setGroupName("");
     setGroupDescription("");
     setShowCreate(false);
-    setTab("groups");
 
     await loadCommunity();
     setSaving(false);
@@ -1095,32 +1093,6 @@ const visibleRooms = useMemo(() => {
           </div>
         </div>
 
-        <div
-          role="tablist"
-          aria-label="ဆက်သွယ်ရေး အမျိုးအစား"
-          className="mx-auto mt-2 grid h-10 max-w-2xl grid-cols-3 gap-0.5 rounded-full bg-white/10 p-0.5 ring-1 ring-inset ring-white/10"
-        >
-          {[
-            ["chats", "စကားပြော"],
-            ["groups", "အုပ်စု"],
-            ["channels", "ချန်နယ်"],
-          ].map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              role="tab"
-              aria-selected={tab === value}
-              onClick={() => setTab(value as typeof tab)}
-              className={`flex h-9 min-w-0 items-center justify-center truncate rounded-full px-2 text-sm font-bold leading-none transition-colors ${
-                tab === value
-                  ? "bg-[#e2c17d] text-[#4a1721] shadow-sm"
-                  : "text-white/85 hover:bg-white/10 hover:text-white"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
       </header>
 
       <div className="mx-auto max-w-2xl px-4 pt-4">
@@ -1135,53 +1107,7 @@ const visibleRooms = useMemo(() => {
           </div>
         )}
 
-        {tab === "channels" ? (
-      <section className="space-y-3">
-        <div className="flex items-center justify-end">
-          <span className="text-xs text-stone-500">{visibleChannels.length} ခု</span>
-        </div>
-
-        {channelsLoading ? (
-          <div className="rounded-2xl bg-white p-8 text-center">ချန်နယ်များ ရယူနေသည်...</div>
-        ) : visibleChannels.length === 0 ? (
-          <div className="rounded-2xl border border-[#eadcc8] bg-white p-8 text-center">
-            <div className="text-4xl">📢</div>
-            <p className="mt-3 font-bold text-[#791e30]">ချန်နယ် မရှိသေးပါ</p>
-            <p className="mt-1 text-sm text-stone-500">အောက်ဘက်ရှိ + ခလုတ်မှ ချန်နယ်အသစ် ဖန်တီးနိုင်ပါတယ်။</p>
-          </div>
-        ) : visibleChannels.map((channel) => (
-          <div key={channel.id} className="flex items-center gap-3 rounded-2xl border border-[#eadcc8] bg-white p-3">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#791e30] text-2xl text-[#e2c17d]">
-              {channel.avatar_path ? (
-                <img src={channel.avatar_path} alt="" className="h-full w-full object-cover" />
-              ) : "📢"}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-bold">{channel.title}</p>
-              <p className="truncate text-xs text-stone-500">@{channel.username}</p>
-              {channel.description && <p className="mt-1 line-clamp-2 text-xs text-stone-500">{channel.description}</p>}
-              <p className="mt-1 text-xs text-stone-500">
-                👥 {channel.member_count} · {channel.visibility === "private" ? "🔒 သီးသန့်" : "အများသုံး"}
-              </p>
-            </div>
-            <div className="flex shrink-0 flex-col gap-2">
-              {channel.is_joined ? (
-                <>
-                  <Link href={`/community/channels/${channel.id}`} className="rounded-lg bg-[#791e30] px-3 py-2 text-center text-xs font-bold text-white">ဖွင့်ရန်</Link>
-                  {channel.owner_id !== userId && (
-                    <button type="button" onClick={() => void leaveChannel(channel)} className="rounded-lg border px-3 py-2 text-xs">ထွက်ရန်</button>
-                  )}
-                </>
-              ) : channel.visibility === "public" ? (
-                <button type="button" onClick={() => void joinChannel(channel)} className="rounded-lg bg-[#e2c17d] px-3 py-2 text-xs font-bold text-[#4a1721]">စာရင်းသွင်းရန်</button>
-              ) : (
-                <span className="rounded-lg bg-stone-100 px-3 py-2 text-xs text-stone-500">သီးသန့်</span>
-              )}
-            </div>
-          </div>
-        ))}
-      </section>
-    ) : (
+        {(
           <>
             <div className="mb-3 flex items-center justify-end">
               <span className="text-xs text-stone-500">
@@ -1203,16 +1129,22 @@ const visibleRooms = useMemo(() => {
               </div>
             ) : (
               <div className="overflow-hidden rounded-2xl border border-[#eadcc8] bg-white">
-                {visibleRooms.map((room) => {
+                {visibleRooms.map((room, index) => {
                   const member = members.find(
                     (m) => m.room_id === room.id
                   );
 
                   const message = latestMessages.get(room.id);
 
+                  const showHeading = index === 0 || visibleRooms[index - 1].room_type !== room.room_type;
                   return (
+                    <div key={room.id} className="contents">
+                    {showHeading && (
+                      <p className="border-b border-[#f1e8dd] bg-[#fffaf5] px-3 py-1.5 text-xs font-bold text-[#791e30]">
+                        {room.room_type === "group" ? "👥 အုပ်စု" : "💬 စကားပြော"}
+                      </p>
+                    )}
                     <div
-                      key={room.id}
                       onPointerDown={() => startLongPress(room.id)}
                       onPointerUp={cancelLongPress}
                       onPointerLeave={cancelLongPress}
@@ -1264,6 +1196,7 @@ const visibleRooms = useMemo(() => {
                           )}
                         </div>
                       </div>
+                    </div>
                     </div>
                   );
                 })}
@@ -1511,23 +1444,14 @@ const visibleRooms = useMemo(() => {
                 type="button"
                 onClick={() => {
                   setShowCreateMenu(false);
-                  setTab("groups");
                   setShowCreate(true);
                 }}
-                className="flex w-full items-center gap-3 border-b border-[#f1e8dd] px-4 py-3 text-left font-semibold text-[#302326] active:bg-[#fffaf5]"
+                className="flex w-full items-center gap-3 px-4 py-3 text-left font-semibold text-[#302326] active:bg-[#fffaf5]"
               >
                 <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f7f1e8] text-xl">👥</span>
                 <span>အုပ်စုအသစ်</span>
               </button>
 
-              <Link
-                href="/community/channels/create"
-                onClick={() => setShowCreateMenu(false)}
-                className="flex items-center gap-3 px-4 py-3 font-semibold text-[#302326] active:bg-[#fffaf5]"
-              >
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f7f1e8] text-xl">📢</span>
-                <span>ချန်နယ်အသစ်</span>
-              </Link>
             </div>
           )}
 
@@ -1535,7 +1459,7 @@ const visibleRooms = useMemo(() => {
             type="button"
             onClick={() => setShowCreateMenu(!showCreateMenu)}
             className="fixed bottom-[96px] right-4 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-[#791e30] text-2xl font-light text-[#e2c17d] shadow-lg ring-2 ring-[#e2c17d]"
-            aria-label="စကားပြော၊ အုပ်စု သို့မဟုတ် ချန်နယ် အသစ်ဖန်တီးရန်"
+            aria-label="စကားပြော သို့မဟုတ် အုပ်စု အသစ်ဖန်တီးရန်"
           >
             {showCreateMenu ? "×" : "+"}
           </button>

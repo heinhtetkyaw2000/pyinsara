@@ -55,7 +55,7 @@ const tabs: { id: Tab; label: string }[] = [
   { id: "replay", label: "ပြန်လည်ကြည့်ရှုရန်" },
 ];
 
-function youtubeEmbed(url: string) {
+function youtubeId(url: string) {
   try {
     const parsed = new URL(url);
     let id = "";
@@ -66,13 +66,36 @@ function youtubeEmbed(url: string) {
       id = parsed.pathname.split("/live/")[1]?.split("/")[0] || "";
     } else if (parsed.pathname.includes("/shorts/")) {
       id = parsed.pathname.split("/shorts/")[1]?.split("/")[0] || "";
+    } else if (parsed.pathname.includes("/embed/")) {
+      id = parsed.pathname.split("/embed/")[1]?.split("/")[0] || "";
     } else {
       id = parsed.searchParams.get("v") || "";
     }
 
-    return id ? `https://www.youtube.com/embed/${id}` : "";
+    return id.split(/[?&#/]/)[0] || "";
   } catch {
     return "";
+  }
+}
+
+function youtubeEmbed(url: string) {
+  const id = youtubeId(url);
+  return id ? `https://www.youtube.com/embed/${id}` : "";
+}
+
+// ပိုင်ရှင်က embed ပိတ်ထားသော YouTube ဗီဒီယိုများကို app က အလိုအလျောက် ဖျောက်သည်။
+// oEmbed စစ်ဆေးမှုရလဒ်ကို localStorage တွင် ၇ ရက် cache သိမ်းသည်။
+const YOUTUBE_EMBED_CACHE_KEY = "pyinsara-youtube-embed-v1";
+const YOUTUBE_EMBED_CACHE_TTL = 7 * 24 * 60 * 60 * 1000;
+type YoutubeEmbedCache = Record<string, { ok: boolean; at: number }>;
+
+function readYoutubeEmbedCache(): YoutubeEmbedCache {
+  try {
+    const raw = window.localStorage.getItem(YOUTUBE_EMBED_CACHE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as YoutubeEmbedCache) : {};
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
   }
 }
 
@@ -701,6 +724,16 @@ export default function DhammaPage() {
     src: string;
   } | null>(null);
   const [miniPlaying, setMiniPlaying] = useState(false);
+  // embed ပိတ်ထားသည်ဟု စစ်တွေ့သော YouTube id များ (cache ရှိလျှင် ချက်ချင်းဖျောက်သည်)။
+  const [hiddenYoutubeIds, setHiddenYoutubeIds] = useState<ReadonlySet<string>>(() => {
+    if (typeof window === "undefined") return new Set();
+    const now = Date.now();
+    return new Set(
+      Object.entries(readYoutubeEmbedCache())
+        .filter(([, v]) => v && !v.ok && now - v.at < YOUTUBE_EMBED_CACHE_TTL)
+        .map(([id]) => id),
+    );
+  });
 
   const saveToPhone = async (key: string, url: string, title: string, ext: string) => {
     if (key in savingFile) return;
@@ -904,17 +937,112 @@ export default function DhammaPage() {
     return () => document.removeEventListener("play", onPlay, true);
   }, []);
 
+  // YouTube embed ရမရ နောက်ကွယ်မှာ စစ်သည် — ပထမ render ကို မပိတ်ပါ။
+  // 401/403/404 ဆိုလျှင် ဖျောက်သည်။ network အမှားဆိုလျှင် fail-open (ဆက်ပြသည်)။
+  useEffect(() => {
+    const ids = new Set<string>();
+    for (const group of dhammaVideoGroups) {
+      for (const video of group.videos) ids.add(video.id);
+    }
+    for (const item of media) {
+      if (item.media_type.startsWith("youtube") && item.youtube_url) {
+        const id = youtubeId(item.youtube_url);
+        if (id) ids.add(id);
+      }
+    }
+    const cache = readYoutubeEmbedCache();
+    const now = Date.now();
+    const pending = [...ids].filter((id) => {
+      const hit = cache[id];
+      return !hit || now - hit.at >= YOUTUBE_EMBED_CACHE_TTL;
+    });
+    if (pending.length === 0) return;
+
+    let cancelled = false;
+    let cursor = 0;
+    const persistCache = () => {
+      try {
+        window.localStorage.setItem(
+          YOUTUBE_EMBED_CACHE_KEY,
+          JSON.stringify(cache),
+        );
+      } catch {
+        // cache သိမ်းမရလျှင်လည်း app ဆက်အလုပ်လုပ်သည်။
+      }
+    };
+    const checkOne = async (id: string) => {
+      try {
+        const response = await fetch(
+          `https://www.youtube.com/oembed?url=${encodeURIComponent(
+            `https://www.youtube.com/watch?v=${id}`,
+          )}&format=json`,
+        );
+        if (cancelled) return;
+        if (response.ok) {
+          cache[id] = { ok: true, at: Date.now() };
+          persistCache();
+        } else if ([401, 403, 404].includes(response.status)) {
+          cache[id] = { ok: false, at: Date.now() };
+          persistCache();
+          setHiddenYoutubeIds((old) =>
+            old.has(id) ? old : new Set(old).add(id),
+          );
+        }
+        // တခြား status ဆိုလျှင် fail-open — cache မသိမ်းဘဲ နောက်တစ်ခါ ပြန်စစ်သည်။
+      } catch {
+        // network အမှား — fail-open၊ ဗီဒီယို ဆက်ပြထားသည်။
+      }
+    };
+    const worker = async () => {
+      while (!cancelled && cursor < pending.length) {
+        await checkOne(pending[cursor++]);
+      }
+    };
+    void Promise.all(
+      Array.from({ length: Math.min(6, pending.length) }, () => worker()),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [media]);
+
+  // ဖွင့်နေဆဲ/ဖွင့်ထားသော ဗီဒီယို embed ပိတ်ထားသည်ဟု တွေ့လျှင် ပိတ်လိုက်သည်။
+  useEffect(() => {
+    if (
+      nowPlaying?.type === "youtube" &&
+      hiddenYoutubeIds.has(youtubeId(nowPlaying.src))
+    ) {
+      setNowPlaying(null);
+    }
+    if (
+      selected &&
+      "media_type" in selected &&
+      selected.media_type.startsWith("youtube") &&
+      selected.youtube_url &&
+      hiddenYoutubeIds.has(youtubeId(selected.youtube_url))
+    ) {
+      setSelected(null);
+    }
+  }, [hiddenYoutubeIds, nowPlaying, selected]);
+
   // အနာဂတ် scheduled_at ရှိသော live မဟုတ်သည့် အကြောင်းအရာများကို မပြသေးပါ။
   // လာမည့် live ကိုတော့ အချိန်နှင့်တကွ ပြသည်။
   const visibleMedia = useMemo(() => {
     const now = Date.now();
     return media.filter((item) => {
+      if (
+        item.media_type.startsWith("youtube") &&
+        item.youtube_url &&
+        hiddenYoutubeIds.has(youtubeId(item.youtube_url))
+      ) {
+        return false;
+      }
       if (!item.scheduled_at) return true;
       const at = new Date(item.scheduled_at).getTime();
       if (Number.isNaN(at) || at <= now) return true;
       return item.media_type === "youtube_live" && item.content_status !== "ended";
     });
-  }, [media]);
+  }, [media, hiddenYoutubeIds]);
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -926,7 +1054,9 @@ export default function DhammaPage() {
   }, [visibleMedia, books]);
 
   const videoAuthors = useMemo(() => {
-    const names = dhammaVideoGroups.map((g) => g.person);
+    const names = dhammaVideoGroups
+      .filter((g) => g.videos.some((v) => !hiddenYoutubeIds.has(v.id)))
+      .map((g) => g.person);
     for (const item of visibleMedia) {
       if (!["video", "youtube_video", "youtube_live", "youtube_replay"].includes(item.media_type)) continue;
       for (const name of [item.teacher_name?.trim(), item.category?.trim()]) {
@@ -934,7 +1064,7 @@ export default function DhammaPage() {
       }
     }
     return names;
-  }, [visibleMedia]);
+  }, [visibleMedia, hiddenYoutubeIds]);
 
   const dbVideos = useMemo(() => {
     const term = videoSearch.trim().toLowerCase();
@@ -952,7 +1082,7 @@ export default function DhammaPage() {
       .filter((g) => videoAuthor === "all" || g.person === videoAuthor)
       .reduce((sum, g) => {
         const term = videoSearch.trim().toLowerCase();
-        return sum + g.videos.filter((v) => !term || `${g.person} ${v.title}`.toLowerCase().includes(term)).length;
+        return sum + g.videos.filter((v) => !hiddenYoutubeIds.has(v.id) && (!term || `${g.person} ${v.title}`.toLowerCase().includes(term))).length;
       }, 0);
 
   // နေ့စဉ် ဓမ္မ — ရက်စွဲအလိုက် deterministic ရွေးချယ်မှု (တူညီသောနေ့တွင် တူညီသည်)။
@@ -1742,6 +1872,7 @@ export default function DhammaPage() {
             .map((group) => ({
               ...group,
               videos: group.videos.filter((video) => {
+                if (hiddenYoutubeIds.has(video.id)) return false;
                 const term = videoSearch.trim().toLowerCase();
                 return !term || `${group.person} ${video.title}`.toLowerCase().includes(term);
               }),

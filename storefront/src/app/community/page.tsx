@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabase";
 import OwlLoader from "@/components/owl-loader";
 import { QRCodeSVG } from "qrcode.react";
 import { notificationUrl } from "@/lib/notification-link";
+import { getPushState, subscribeToPush, unsubscribeFromPush } from "@/lib/push";
 import { useRouter } from "next/navigation";
 
 type Room = {
@@ -119,6 +120,9 @@ const [channelsLoading, setChannelsLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [showCreateMenu, setShowCreateMenu] = useState(false);
   const [owlSoundEnabled, setOwlSoundEnabled] = useState(true);
+  const [pushOn, setPushOn] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushNote, setPushNote] = useState("");
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
   const [notifications, setNotifications] = useState<any[]>([]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -671,6 +675,33 @@ const loadCommunity = useCallback(async () => {
     return () => window.removeEventListener("keydown", onKey);
   }, [menuRoomId]);
 
+  useEffect(() => {
+    void getPushState().then((state) => setPushOn(state.subscribed));
+  }, []);
+
+  async function togglePush() {
+    if (pushBusy) return;
+    setPushBusy(true); setPushNote("");
+    if (pushOn) {
+      await unsubscribeFromPush();
+      setPushOn(false);
+      setPushNote("ဖုန်း အသိပေးချက် ပိတ်ထားပါပြီ။");
+    } else {
+      const result = await subscribeToPush();
+      if (result.ok) {
+        setPushOn(true);
+        setPushNote("ဖုန်း အသိပေးချက် ဖွင့်ထားပါပြီ။");
+      } else if (result.reason === "permission-denied") {
+        setPushNote("ဖုန်း ဆက်တင်မှာ အသိပေးချက် ခွင့်ပြုချက် ဖွင့်ပေးပါ။");
+      } else if (result.reason === "not-configured" || result.reason === "not-ready") {
+        setPushNote("အသိပေးချက် စနစ် ပြင်ဆင်နေဆဲပါ။ ခဏနေမှ ပြန်စမ်းပါ။");
+      } else {
+        setPushNote("ဒီဖုန်း/ဘရောက်ဆာမှာ အသိပေးချက် မရသေးပါ။");
+      }
+    }
+    setPushBusy(false);
+  }
+
   function toggleOwlSound() {
     const next = !owlSoundEnabled;
     setOwlSoundEnabled(next);
@@ -1194,6 +1225,18 @@ const visibleRooms = useMemo(() => {
                 className="h-5 w-5 accent-[#791e30]"
               />
             </label>
+            <label className="flex items-center gap-2 border-b border-[#f1e8dd] py-2">
+              <span className="flex-1 text-sm">🔔 ဖုန်း အသိပေးချက်</span>
+              <input
+                type="checkbox"
+                checked={pushOn}
+                disabled={pushBusy}
+                onChange={() => void togglePush()}
+                aria-label="ဖုန်း အသိပေးချက် ဖွင့်/ပိတ်"
+                className="h-5 w-5 accent-[#791e30]"
+              />
+            </label>
+            {pushNote && <p className="py-1 text-xs text-stone-500">{pushNote}</p>}
             {([
               ["show_last_seen", "လိုင်းပေါ်ရှိမှု ပြရန်"],
               ["show_read_receipts", "ဖတ်ပြီးကြောင်း ✓✓ ပြရန်"],

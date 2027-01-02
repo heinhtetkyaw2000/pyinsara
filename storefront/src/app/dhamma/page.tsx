@@ -754,6 +754,47 @@ export default function DhammaPage() {
     src: string;
   } | null>(null);
   const [miniPlaying, setMiniPlaying] = useState(false);
+  const miniMediaRef = useRef<HTMLMediaElement | null>(null);
+
+  // ဖုန်း notification / lock screen မှာ ဓမ္မ play/pause/seek controls ပေါ်ရန်။
+  useEffect(() => {
+    if (!("mediaSession" in navigator)) return;
+    const session = navigator.mediaSession;
+    if (!nowPlaying) {
+      session.metadata = null;
+      session.playbackState = "none";
+      return;
+    }
+    try {
+      session.metadata = new MediaMetadata({
+        title: nowPlaying.title,
+        artist: nowPlaying.subtitle || "ပဉ္စရာ ဓမ္မ",
+        album: "သစ္စာဓမ္မ",
+        artwork: [
+          { src: "/pyinsara-logo.jpg", sizes: "512x512", type: "image/jpeg" },
+        ],
+      });
+    } catch { /* MediaMetadata မရသော browser */ }
+    session.playbackState = miniPlaying ? "playing" : "paused";
+    const el = () => miniMediaRef.current;
+    const handlers: [MediaSessionAction, MediaSessionActionHandler | null][] = [
+      ["play", () => { void el()?.play().catch(() => null); }],
+      ["pause", () => el()?.pause()],
+      ["seekbackward", (d) => { const m = el(); if (m) m.currentTime = Math.max(0, m.currentTime - (d.seekOffset || 10)); }],
+      ["seekforward", (d) => { const m = el(); if (m) m.currentTime = Math.min(m.duration || Infinity, m.currentTime + (d.seekOffset || 10)); }],
+      ["seekto", (d) => { const m = el(); if (m && d.seekTime != null) m.currentTime = d.seekTime; }],
+      ["stop", () => { el()?.pause(); setNowPlaying(null); setMiniPlaying(false); }],
+    ];
+    // YouTube iframe ကို အပြင်က ထိန်းမရလို့ metadata ပဲ ပြသည်။
+    for (const [action, handler] of handlers) {
+      try { session.setActionHandler(action, nowPlaying.type === "youtube" ? null : handler); } catch { /* unsupported action */ }
+    }
+    return () => {
+      for (const [action] of handlers) {
+        try { session.setActionHandler(action, null); } catch { /* ignore */ }
+      }
+    };
+  }, [nowPlaying, miniPlaying]);
   // embed ပိတ်ထားသည်ဟု စစ်တွေ့သော YouTube id များ (cache ရှိလျှင် ချက်ချင်းဖျောက်သည်)။
   const [hiddenYoutubeIds, setHiddenYoutubeIds] = useState<ReadonlySet<string>>(() => {
     if (typeof window === "undefined") return new Set();
@@ -764,6 +805,17 @@ export default function DhammaPage() {
         .map(([id]) => id),
     );
   });
+
+  function updateMediaPosition(el: HTMLMediaElement) {
+    if (!("mediaSession" in navigator) || !Number.isFinite(el.duration) || el.duration <= 0) return;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: el.duration,
+        playbackRate: el.playbackRate,
+        position: Math.min(el.currentTime, el.duration),
+      });
+    } catch { /* live radio စသည်တွင် position မရပါ */ }
+  }
 
   const saveToPhone = async (key: string, url: string, title: string, ext: string) => {
     if (key in savingFile) return;
@@ -1523,12 +1575,14 @@ export default function DhammaPage() {
             {nowPlaying.type === "audio" ? (
               <audio
                 key={nowPlaying.src}
+                ref={(node) => { miniMediaRef.current = node; }}
                 controls
                 autoPlay
                 src={nowPlaying.src}
                 onPlay={() => setMiniPlaying(true)}
                 onPause={() => setMiniPlaying(false)}
                 onEnded={() => setMiniPlaying(false)}
+                onTimeUpdate={(e) => updateMediaPosition(e.currentTarget)}
                 className="h-10 w-full px-2 pb-2"
               />
             ) : nowPlaying.type === "youtube" ? (
@@ -1544,12 +1598,15 @@ export default function DhammaPage() {
             ) : (
               <video
                 key={nowPlaying.src}
+                ref={(node) => { miniMediaRef.current = node; }}
                 controls
                 autoPlay
                 playsInline
                 src={nowPlaying.src}
                 onPlay={() => setMiniPlaying(true)}
                 onPause={() => setMiniPlaying(false)}
+                onEnded={() => setMiniPlaying(false)}
+                onTimeUpdate={(e) => updateMediaPosition(e.currentTarget)}
                 className="aspect-video max-h-[42vh] w-full bg-black"
               />
             )}

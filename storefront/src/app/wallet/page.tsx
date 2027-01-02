@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { triggerPush } from "@/lib/push";
 import OwlLoader from "@/components/owl-loader";
 
 type Request = {
@@ -334,6 +335,7 @@ export default function WalletPage() {
       if (proofPath) await supabase.storage.from("wallet-proofs").remove([proofPath]);
       setNotice(error.message || "တောင်းဆိုမှု တင်မရပါ။ ထပ်ကြိုးစားပါ။");
     } else {
+      if (!alreadyRecorded) triggerPush({ kind: "wallet-request" });
       requestIdemRef.current = null;
       setNotice(alreadyRecorded
         ? "ဤတောင်းဆိုမှုကို တင်ထားပြီးဖြစ်သည်။ စီမံခန့်ခွဲသူ စစ်ဆေးပေးပါမည်။"

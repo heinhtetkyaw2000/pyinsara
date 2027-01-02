@@ -3,6 +3,7 @@
 import OwlLoader from "@/components/owl-loader";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { triggerPush } from "@/lib/push";
 
 type Request = {
   id: string;
@@ -199,6 +200,7 @@ export default function AdminWalletPage() {
         `${approve ? "အတည်ပြုပြီးပါပြီ" : "ငြင်းပယ်ပြီးပါပြီ"}။ Wallet လက်ကျန် ${money(data.balance_mmk)}`
       );
       await notifyCustomer(request, approve);
+      triggerPush({ kind: "wallet-review", requestId: request.id });
       await loadRequests();
     } else {
       setMessage("တောင်းဆိုမှုကို အတည်ပြုမရပါ။");

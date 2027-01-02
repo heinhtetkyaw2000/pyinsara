@@ -5,6 +5,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { triggerPush } from "@/lib/push";
 import OwlBackground from "@/components/community/owl-background";
 import CallPanel from "@/components/community/call-panel";
 import OwlReactionBar from "@/components/community/owl-reaction-bar";
@@ -739,7 +740,7 @@ export default function ChatRoomPage() {
     setDraft(""); setReplyTo(null);
     const { data, error: sendError } = await supabase.from("py_community_messages").insert({ room_id: roomId, sender_id: userId, message_type: "text", content, reply_to: replyId }).select("*").single();
     if (sendError) { setMessages((prev) => prev.filter((m) => m.id !== tempId)); setDraft(content); setError("စာပို့မရပါ။ " + sendError.message); }
-    else if (data) setMessages((prev) => prev.map((m) => m.id === tempId ? (data as Message) : m));
+    else if (data) { setMessages((prev) => prev.map((m) => m.id === tempId ? (data as Message) : m)); triggerPush({ kind: "chat", messageId: (data as Message).id }); }
   }
 
   async function sendSticker(sticker: (typeof STICKERS)[number]) {
@@ -749,7 +750,7 @@ export default function ChatRoomPage() {
     setError("");
     // Live DB rejects message_type "sticker": send as text with a marker
     // that stickerSrcOf() renders back as a large sticker image.
-    const { error: sendError } = await supabase
+    const { data: stickerRow, error: sendError } = await supabase
       .from("py_community_messages")
       .insert({
         room_id: roomId,
@@ -757,12 +758,13 @@ export default function ChatRoomPage() {
         message_type: "text",
         content: stickerMarker(sticker.src),
         reply_to: replyTo?.id || null,
-      });
+      }).select("id").single();
     if (sendError) {
       setError("စတစ်ကာ ပို့မရပါ။ " + sendError.message);
       setSending(false);
       return;
     }
+    if (stickerRow?.id) triggerPush({ kind: "chat", messageId: stickerRow.id });
     setEmojiOpen(false);
     setReplyTo(null);
     void loadRoom();
@@ -878,7 +880,7 @@ export default function ChatRoomPage() {
           ? "audio"
           : "file";
 
-    const { error: messageError } = await supabase
+    const { data: mediaRow, error: messageError } = await supabase
       .from("py_community_messages")
       .insert({
         room_id: roomId,
@@ -890,7 +892,7 @@ export default function ChatRoomPage() {
         media_mime: file.type,
         media_size: file.size,
         reply_to: replyTo?.id || null,
-      });
+      }).select("id").single();
 
     if (messageError) {
       setError("ဖိုင်တင်ပြီးပါပြီ။ စာ မသိမ်းနိုင်ပါ။ " + messageError.message);
@@ -899,6 +901,7 @@ export default function ChatRoomPage() {
       setPreviewUrl("");
       setSelectedFile(null);
       setReplyTo(null);
+      if (mediaRow?.id) triggerPush({ kind: "chat", messageId: mediaRow.id });
       await loadRoom();
     }
 

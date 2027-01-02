@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
@@ -24,9 +24,10 @@ type PaymentSettings = {
   transfer_instructions: string;
 };
 
+// Fail-closed until store_settings has loaded successfully.
 const defaultSettings: PaymentSettings = {
-  cod_enabled: true,
-  wallet_enabled: true,
+  cod_enabled: false,
+  wallet_enabled: false,
   transfer_account_name: "",
   transfer_account_holder: "",
   transfer_account_number: "",
@@ -35,6 +36,21 @@ const defaultSettings: PaymentSettings = {
 };
 
 type PaymentMethod = "cod" | "wallet" | "receipt";
+
+const PENDING_KEY = "pyinsara-checkout-pending";
+
+function isMissingColumn(error: { code?: string; message?: string } | null) {
+  if (!error) return false;
+  const m = (error.message || "").toLowerCase();
+  return error.code === "42703" || error.code === "PGRST204" ||
+    m.includes("could not find") || m.includes("schema cache") ||
+    (m.includes("column") && m.includes("does not exist"));
+}
+function hashIntent(value: string) {
+  let h = 5381;
+  for (let i = 0; i < value.length; i++) h = ((h << 5) + h + value.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -58,6 +74,11 @@ export default function CheckoutPage() {
     useState<"cod" | "receipt">("cod");
   const [settings, setSettings] =
     useState<PaymentSettings>(defaultSettings);
+  const [settingsState, setSettingsState] =
+    useState<"loading" | "ready" | "error">("loading");
+  const submitGuard = useRef(false);
+  const idemKeyRef = useRef("");
+  const idemStorageKeyRef = useRef("");
 
   const [receipt, setReceipt] = useState<File | null>(null);
   const [pendingOrderId, setPendingOrderId] = useState("");
@@ -78,6 +99,16 @@ export default function CheckoutPage() {
       }
     }
 
+    try {
+      const pending = JSON.parse(localStorage.getItem(PENDING_KEY) || "null");
+      if (pending?.orderId && pending?.userId) {
+        setPendingOrderId(String(pending.orderId));
+        setPendingUserId(String(pending.userId));
+        idemKeyRef.current = String(pending.idemKey || "");
+        idemStorageKeyRef.current = String(pending.idemStorageKey || "");
+      }
+    } catch {}
+
     async function loadCustomer() {
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
       const currentUser = sessionData.session?.user;
@@ -88,15 +119,25 @@ export default function CheckoutPage() {
         return;
       }
 
+      // Drop a restored pending order belonging to a different user.
+      try {
+        const pending = JSON.parse(localStorage.getItem(PENDING_KEY) || "null");
+        if (pending?.userId && pending.userId !== currentUser.id) {
+          localStorage.removeItem(PENDING_KEY);
+          setPendingOrderId("");
+          setPendingUserId("");
+        }
+      } catch {}
+
       const [
         { data: profile },
         { data: pointData },
         { data: walletData },
-        { data: storeSettings },
+        { data: storeSettings, error: settingsError },
       ] = await Promise.all([
         supabase
           .from("profiles")
-          .select("*")
+          .select("full_name,phone,address")
           .eq("id", currentUser.id)
           .maybeSingle(),
 
@@ -131,9 +172,15 @@ export default function CheckoutPage() {
       setWalletBalance(Number(walletData?.balance_mmk || 0));
       setDeliveryFee(Number(storeSettings?.delivery_fee_mmk || 0));
 
+      if (settingsError || !storeSettings) {
+        setSettingsState("error");
+        setError("ငွေပေးချေမှု ဆက်တင် ရယူမရပါ။ ပြန်လည်ကြိုးစားရန် နှိပ်ပြီး ထပ်စမ်းပါ။");
+        return;
+      }
+
       const loadedSettings: PaymentSettings = {
-        cod_enabled: storeSettings?.cod_enabled ?? true,
-        wallet_enabled: storeSettings?.wallet_enabled ?? true,
+        cod_enabled: storeSettings?.cod_enabled ?? false,
+        wallet_enabled: storeSettings?.wallet_enabled ?? false,
         transfer_account_name:
           storeSettings?.transfer_account_name || "",
         transfer_account_holder:
@@ -146,7 +193,15 @@ export default function CheckoutPage() {
       };
 
       setSettings(loadedSettings);
-      setPaymentMethod(loadedSettings.cod_enabled ? "cod" : "receipt");
+      setSettingsState("ready");
+      // Normalize to an enabled method; receipt needs a transfer number.
+      const receiptOk = Boolean(loadedSettings.transfer_account_number.trim());
+      setPaymentMethod(
+        loadedSettings.cod_enabled ? "cod" : receiptOk ? "receipt" : "wallet"
+      );
+      setRemainderMethod(
+        loadedSettings.cod_enabled ? "cod" : "receipt"
+      );
     }
 
     void loadCustomer();
@@ -204,6 +259,29 @@ export default function CheckoutPage() {
     setWalletAmount((prev) => Math.min(prev, maxWallet));
   }, [maxWallet]);
 
+  const receiptBlocked =
+    settingsState === "ready" && !settings.transfer_account_number.trim();
+  useEffect(() => {
+    if (settingsState !== "ready") return;
+    if (!settings.cod_enabled && remainderMethod === "cod") setRemainderMethod("receipt");
+    if (receiptBlocked && remainderMethod === "receipt" && settings.cod_enabled)
+      setRemainderMethod("cod");
+    if (receiptBlocked && paymentMethod === "receipt" && settings.cod_enabled)
+      setPaymentMethod("cod");
+    if (!settings.cod_enabled && paymentMethod === "cod")
+      setPaymentMethod(receiptBlocked ? "wallet" : "receipt");
+    if (!settings.wallet_enabled && paymentMethod === "wallet")
+      setPaymentMethod(settings.cod_enabled ? "cod" : "receipt");
+  }, [settingsState, settings, receiptBlocked, remainderMethod, paymentMethod]);
+
+  function clearCheckoutKeys() {
+    localStorage.removeItem("pyinsara-cart");
+    localStorage.removeItem(PENDING_KEY);
+    if (idemStorageKeyRef.current) localStorage.removeItem(idemStorageKeyRef.current);
+    idemKeyRef.current = "";
+    idemStorageKeyRef.current = "";
+  }
+
   function useMaximumPoints() {
     setPoints(maxPoints);
   }
@@ -220,10 +298,24 @@ export default function CheckoutPage() {
   }
 
   async function submitReceipt(orderId: string, userId: string) {
+    // Already-recorded proof (e.g. earlier attempt succeeded) -> done.
+    const { data: existingProofs, error: checkError } = await supabase
+      .from("payment_proofs")
+      .select("id")
+      .eq("order_id", orderId)
+      .limit(1);
+    if (checkError) {
+      throw new Error("ပြေစာအခြေအနေ စစ်ဆေးမရပါ။ " + checkError.message);
+    }
+    if (existingProofs && existingProofs.length > 0) {
+      clearCheckoutKeys();
+      router.push(`/orders/${orderId}`);
+      return;
+    }
+
     if (!receipt) {
       throw new Error("ငွေလွှဲပြေစာပုံ ရွေးချယ်ပေးပါ။");
     }
-
     if (
       !["image/jpeg", "image/png", "image/webp"].includes(receipt.type) ||
       receipt.size > 5 * 1024 * 1024
@@ -232,56 +324,41 @@ export default function CheckoutPage() {
     }
 
     const ext = receipt.name.split(".").pop()?.toLowerCase() || "jpg";
-    const filePath = `${userId}/${orderId}/${crypto.randomUUID()}.${ext}`;
+    const filePath = `${userId}/${orderId}/${idemKeyRef.current || crypto.randomUUID()}.${ext}`;
 
     const { error: uploadError } = await supabase.storage
       .from("payment-proofs")
-      .upload(filePath, receipt, {
-        contentType: receipt.type,
-        upsert: false,
-      });
-
+      .upload(filePath, receipt, { contentType: receipt.type, upsert: true });
     if (uploadError) {
       throw new Error("ပြေစာ Upload မအောင်မြင်ပါ။ " + uploadError.message);
     }
 
-    // Network error ဖြစ်ပြီး Insert အောင်မြင်သွားခဲ့ပါက
-    // ထပ်မံ proof တင်မိခြင်းကို ကာကွယ်ရန် စစ်ဆေးသည်။
-    const { data: existingProof, error: checkError } = await supabase
+    const row = {
+      order_id: orderId,
+      method: "Receipt",
+      transaction_reference: null,
+      proof_image_url: filePath,
+      status: "pending_verification",
+    };
+    let { error: insertError } = await supabase
       .from("payment_proofs")
-      .select("id")
-      .eq("order_id", orderId)
-      .maybeSingle();
-
-    if (checkError) {
+      .insert((idemKeyRef.current ? { ...row, idempotency_key: idemKeyRef.current } : row) as never);
+    if (insertError && isMissingColumn(insertError)) {
+      const retry = await supabase.from("payment_proofs").insert(row);
+      insertError = retry.error;
+    }
+    if (insertError && insertError.code !== "23505") {
       await supabase.storage.from("payment-proofs").remove([filePath]);
-      throw new Error("ပြေစာအခြေအနေ စစ်ဆေးမရပါ။ " + checkError.message);
+      throw new Error("ပြေစာတင်မရပါ။ " + insertError.message);
     }
 
-    if (!existingProof) {
-      const { error: insertError } = await supabase
-        .from("payment_proofs")
-        .insert({
-          order_id: orderId,
-          method: "Receipt",
-          transaction_reference: null,
-          proof_image_url: filePath,
-          status: "pending_verification",
-        });
-
-      if (insertError) {
-        await supabase.storage.from("payment-proofs").remove([filePath]);
-        throw new Error("ပြေစာတင်မရပါ။ " + insertError.message);
-      }
-    }
-
-    localStorage.removeItem("pyinsara-cart");
+    clearCheckoutKeys();
     router.push(`/orders/${orderId}`);
   }
 
   async function retryReceipt() {
-    if (!pendingOrderId || !pendingUserId) return;
-
+    if (!pendingOrderId || !pendingUserId || submitGuard.current) return;
+    submitGuard.current = true;
     setLoading(true);
     setError("");
     setNotice("");
@@ -293,11 +370,13 @@ export default function CheckoutPage() {
         err instanceof Error ? err.message : "ပြေစာတင်ရာတွင် အမှားဖြစ်နေပါသည်။"
       );
     } finally {
+      submitGuard.current = false;
       setLoading(false);
     }
   }
 
   async function placeOrder() {
+    if (submitGuard.current) return;
     setError("");
     setNotice("");
 
@@ -312,6 +391,20 @@ export default function CheckoutPage() {
 
     if (items.length === 0) {
       setError("ဈေးခြင်းတောင်းထဲတွင် ပစ္စည်းမရှိပါ။");
+      return;
+    }
+
+    if (settingsState !== "ready") {
+      setError(
+        settingsState === "error"
+          ? "ငွေပေးချေမှု ဆက်တင် ရယူမရပါ။ ပြန်လည်ကြိုးစားရန် နှိပ်ပြီး ထပ်စမ်းပါ။"
+          : "ငွေပေးချေမှု ဆက်တင် ရယူနေဆဲပါ။ ခဏစောင့်ပါ။"
+      );
+      return;
+    }
+
+    if (needsReceipt && !settings.transfer_account_number.trim()) {
+      setError("ငွေလွှဲအကောင့်နံပါတ် မသတ်မှတ်ထားသဖြင့် ငွေလွှဲပြေစာနည်းလမ်း သုံးမရပါ။ အခြားနည်းလမ်း ရွေးပါ။");
       return;
     }
 
@@ -350,6 +443,7 @@ export default function CheckoutPage() {
       return;
     }
 
+    submitGuard.current = true;
     setLoading(true);
 
     try {
@@ -368,34 +462,70 @@ export default function CheckoutPage() {
         quantity: item.quantity,
       }));
 
-      const externalMethod =
-        externalDue <= 0 ? "cod" : needsReceipt ? "bank_transfer" : "cod";
+      // Zero external due still sends "cod": RPC expectations for a
+      // "wallet" external method are unknown; wallet/points amounts are
+      // separate params, so only receipt/cod labels are used.
+      const externalMethod = needsReceipt ? "bank_transfer" : "cod";
 
-      const { data, error: orderError } = await supabase.rpc(
-        "place_order_v3",
-        {
-          p_customer_name: name.trim(),
-          p_phone: phone.trim(),
-          p_delivery_address: address.trim(),
-          p_township: "",
-          p_city: "",
-          p_note: note.trim(),
-          p_items: orderItems,
-          p_points_to_redeem: validPoints,
-          p_wallet_to_use: validWallet,
-          p_external_method: externalMethod,
-        }
-      );
+      // Persisted idempotency key per cart+intent hash and user, saved
+      // before the RPC so a lost response can be reconciled on retry.
+      const intentHash = hashIntent(JSON.stringify({
+        items: orderItems, name: name.trim(), phone: phone.trim(),
+        address: address.trim(), note: note.trim(),
+        points: validPoints, wallet: validWallet, externalMethod,
+      }));
+      const storageKey = `pyinsara-checkout-idem:${currentUser.id}:${intentHash}`;
+      const idemKey = localStorage.getItem(storageKey) || crypto.randomUUID();
+      localStorage.setItem(storageKey, idemKey);
+      idemKeyRef.current = idemKey;
+      idemStorageKeyRef.current = storageKey;
 
-      if (orderError) throw orderError;
-
-      const orderId =
-        typeof data === "string"
-          ? data
-          : data?.order_id || data?.id || data?.[0]?.order_id;
+      let orderId: string | null = null;
+      const { data: existingOrder, error: existingError } = await supabase
+        .from("orders")
+        .select("id")
+        .eq("client_request_id", idemKey)
+        .eq("user_id", currentUser.id)
+        .maybeSingle();
+      if (existingOrder?.id) {
+        orderId = existingOrder.id;
+      } else if (existingError && !isMissingColumn(existingError)) {
+        throw new Error("အမှာစာ အခြေအနေ စစ်ဆေးမရပါ။ ထပ်ကြိုးစားပါ။ " + existingError.message);
+      }
 
       if (!orderId) {
-        throw new Error("အမှာစာနံပါတ် မရရှိပါ။ Admin ထံ ဆက်သွယ်ပါ။");
+        const { data, error: orderError } = await supabase.rpc(
+          "place_order_v3",
+          {
+            p_customer_name: name.trim(),
+            p_phone: phone.trim(),
+            p_delivery_address: address.trim(),
+            p_township: "",
+            p_city: "",
+            p_note: note.trim(),
+            p_items: orderItems,
+            p_points_to_redeem: validPoints,
+            p_wallet_to_use: validWallet,
+            p_external_method: externalMethod,
+          }
+        );
+        if (orderError) throw orderError;
+
+        orderId =
+          typeof data === "string"
+            ? data
+            : data?.order_id || data?.id || data?.[0]?.order_id;
+
+        if (!orderId) {
+          throw new Error("အမှာစာနံပါတ် မရရှိပါ။ Admin ထံ ဆက်သွယ်ပါ။");
+        }
+
+        // Tolerant: column may not exist yet / RLS may block; order stands.
+        await supabase
+          .from("orders")
+          .update({ client_request_id: idemKey })
+          .eq("id", orderId)
+          .eq("user_id", currentUser.id);
       }
 
       if (needsReceipt) {
@@ -403,10 +533,15 @@ export default function CheckoutPage() {
         // အမှာစာအသစ်ထပ်မဖန်တီးဘဲ ဒီ ID ဖြင့် ပြန်တင်နိုင်မည်။
         setPendingOrderId(orderId);
         setPendingUserId(currentUser.id);
+        localStorage.setItem(PENDING_KEY, JSON.stringify({
+          orderId, userId: currentUser.id,
+          idemKey: idemKeyRef.current,
+          idemStorageKey: idemStorageKeyRef.current,
+        }));
 
         await submitReceipt(orderId, currentUser.id);
       } else {
-        localStorage.removeItem("pyinsara-cart");
+        clearCheckoutKeys();
         router.push(`/orders/${orderId}`);
       }
     } catch (err) {
@@ -416,6 +551,7 @@ export default function CheckoutPage() {
           : "အမှာစာတင်ရာတွင် အမှားဖြစ်နေပါသည်။"
       );
     } finally {
+      submitGuard.current = false;
       setLoading(false);
     }
   }
@@ -474,6 +610,22 @@ export default function CheckoutPage() {
               >
                 {loading ? "ပြေစာတင်နေသည်..." : "ပြေစာပြန်တင်မည်"}
               </button>
+            </section>
+          )}
+
+          {!pendingOrderId && settingsState !== "ready" && (
+            <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
+              <p className="font-semibold text-amber-900">
+                {settingsState === "error"
+                  ? "ငွေပေးချေမှု ဆက်တင် ရယူမရပါ။ အမှာစာ တင်၍ မရသေးပါ။"
+                  : "ငွေပေးချေမှု ဆက်တင် ရယူနေဆဲပါ..."}
+              </p>
+              {settingsState === "error" && (
+                <button type="button" onClick={() => window.location.reload()}
+                  className="mt-2 rounded-lg bg-[#791e30] px-4 py-2 font-bold text-white">
+                  ပြန်လည်ကြိုးစားရန်
+                </button>
+              )}
             </section>
           )}
 
@@ -556,7 +708,7 @@ export default function CheckoutPage() {
                 <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
-                    disabled={!settings.cod_enabled}
+                    disabled={settingsState !== "ready" || !settings.cod_enabled}
                     onClick={() => setPaymentMethod("cod")}
                     className={`flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-xl border px-2 py-3 text-center transition ${
                       paymentMethod === "cod"
@@ -571,7 +723,7 @@ export default function CheckoutPage() {
 
                   <button
                     type="button"
-                    disabled={!settings.wallet_enabled || walletBalance <= 0}
+                    disabled={settingsState !== "ready" || !settings.wallet_enabled || walletBalance <= 0}
                     onClick={() => {
                       setPaymentMethod("wallet");
                       setWalletAmount(maxWallet);
@@ -593,6 +745,7 @@ export default function CheckoutPage() {
 
                   <button
                     type="button"
+                    disabled={settingsState !== "ready" || receiptBlocked}
                     onClick={() => setPaymentMethod("receipt")}
                     className={`flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-xl border px-2 py-3 text-center transition ${
                       paymentMethod === "receipt"
@@ -602,6 +755,7 @@ export default function CheckoutPage() {
                   >
                     <span className="text-2xl">🧾</span>
                     <span className="text-xs font-bold leading-5">ငွေလွှဲ<br/>ပြေစာတင်ရန်</span>
+                    {receiptBlocked && <span className="text-[10px]">အကောင့်နံပါတ် မရှိသေးပါ</span>}
                   </button>
                 </div>
 
@@ -654,7 +808,7 @@ export default function CheckoutPage() {
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
-                          disabled={!settings.cod_enabled}
+                          disabled={settingsState !== "ready" || !settings.cod_enabled}
                           onClick={() => setRemainderMethod("cod")}
                           className={`rounded-xl border px-3 py-3 text-sm font-bold ${
                             remainderMethod === "cod"
@@ -669,6 +823,7 @@ export default function CheckoutPage() {
                         </button>
                         <button
                           type="button"
+                          disabled={settingsState !== "ready" || receiptBlocked}
                           onClick={() => setRemainderMethod("receipt")}
                           className={`rounded-xl border px-3 py-3 text-sm font-bold ${
                             remainderMethod === "receipt"
@@ -677,6 +832,9 @@ export default function CheckoutPage() {
                           }`}
                         >
                           ကျန်ငွေ ငွေလွှဲပြေစာ
+                          {receiptBlocked && (
+                            <span className="block text-[10px]">အကောင့်နံပါတ် မရှိသေးပါ</span>
+                          )}
                         </button>
                       </div>
                     )}
@@ -865,7 +1023,7 @@ export default function CheckoutPage() {
           {!pendingOrderId && (
             <button
               onClick={placeOrder}
-              disabled={loading}
+              disabled={loading || settingsState !== "ready"}
               className="w-full rounded-lg bg-[#791e30] px-5 py-4 font-bold text-white disabled:opacity-50"
             >
               {loading ? "အမှာစာတင်နေပါသည်..." : "အမှာစာအတည်ပြုတင်မည်"}

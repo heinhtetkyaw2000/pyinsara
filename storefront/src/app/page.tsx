@@ -171,7 +171,6 @@ export default function HomePage() {
               <a href={`/product/${p.id}`} key={p.id} className={`group bg-white rounded-2xl sm:rounded-3xl overflow-hidden border border-[#B99558]/50 shadow-md hover:shadow-xl hover:-translate-y-1 transition ${Number(p.stock_qty || 0) <= 0 ? "opacity-70" : ""}`}>
                 <div className="aspect-square bg-[#F7F1E8] relative overflow-hidden">
                   {p.image_url ? <img src={p.image_url} alt={p.name_my || p.name} className={`w-full h-full object-cover transition duration-500 ${Number(p.stock_qty || 0) <= 0 ? "opacity-55 grayscale-[20%]" : "group-hover:scale-105"}`} /> : <div className={`w-full h-full grid place-items-center text-5xl text-[#B99558] ${Number(p.stock_qty || 0) <= 0 ? "opacity-55" : ""}`}>✦</div>}
-                  <span className="absolute top-3 left-3 bg-white/90 text-[#861D2B] rounded-full px-2.5 py-1 text-[9px] font-black">ပဉ္စရာ</span>
                   {Number(p.stock_qty || 0) <= 0 && <span className="absolute inset-x-0 bottom-0 bg-[#302326]/75 text-white text-center py-2 text-xs font-black tracking-wide">ပစ္စည်းပြတ်နေသည်</span>}
                 </div>
                 <div className="p-3 sm:p-4">

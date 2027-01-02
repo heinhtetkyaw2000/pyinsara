@@ -475,6 +475,154 @@ function PdfViewer({
   );
 }
 
+const dhammaVideoGroups: { person: string; videos: { id: string; title: string }[] }[] = [
+  {
+    person: "ဒေါက်တာစိုးလွင်",
+    videos: [
+      { id: "rgh9M02N0u8", title: "ဥပါဒါန်အကြောင်း" },
+      { id: "ALKCnTF5g_Y", title: "ကံတက်ခြင်းနှင့် အရှိန်သဘောတရား" },
+      { id: "URO7XvqzRkg", title: "လောကဓံကို ရင်ဆိုင်ရန် စိတ်ကို လေ့ကျင့်ခြင်း" },
+      { id: "5opxirDf6tk", title: "အတတ်ပညာနှင့် အသိပညာ" },
+      { id: "6FnTvvxt_c0", title: "အတ္တနှင့် အနတ္တ သဘောတရား" },
+      { id: "NnjmqdaHjXU", title: "လူမိုက်နှစ်ထပ်ကွမ်းနှင့် သောတာပန်" },
+      { id: "l15zPc8oqmw", title: "အမှားကို မကြောက်နဲ့၊ အမှားမပြင်ရဲမှာသာ ကြောက်" },
+      { id: "h1r-wHFQiGk", title: "ပဌာန်းရွတ်ခြင်းနှင့် စေတနာ" },
+      { id: "lGfVpL9OHw4", title: "စိတ်စွမ်းအားနှင့် လွတ်မြောက်ခြင်းချမ်းသာ" },
+      { id: "bvW2To3CKSQ", title: "စိတ်ကို နားလည်ခြင်းနှင့် သတိထားနည်း" },
+      { id: "a89AlH1yGmk", title: "စိတ်က ရုပ်ကို ဦးဆောင်ပုံ | Dr. Soe Lwin #Shorts" },
+      { id: "7EuRhHSVmvo", title: "\"အားလုံးကိုကျော်ဖြတ်ကြမယ်\" Dr. Soe Lwin (Mandalay), Zoom Online, ၁-၁-၂၀၂၇" },
+      { id: "iekmiXqSDbs", title: "06＂တရားလည်းစကား၊ စကားလည်းတရား ၃ Q&A＂တရားတော် Dr. Soe Lwin ကမ္ဘောဇဟင်္သာဟိုတယ်၊ ပဲခူးမြို့ ၊ ၃-၇-၂၀၂၆" },
+    ],
+  },
+  {
+    person: "ဒေါ်ခင်လှတင်",
+    videos: [
+      { id: "pszEQdkHXUQ", title: "စိတ်ပိုင်း အပိုင်း ၁" },
+      { id: "i86kaKEejIk", title: "ပကိဏ်းပိုင်း အပိုင်း ၃" },
+      { id: "GFDq0OLS2s0", title: "ဝီထိမုတ္တပိုင်း အပိုင်း (၁၈)" },
+      { id: "-PfAKR3M8Xg", title: "ဝီထိပိုင်း အပိုင်း (၂)" },
+      { id: "CPQa9rWCy3c", title: "ဋီကာကျော် ဒုတိယဆင့် ဝီထိပိုင်း (၂၈-၁၀-၂)" },
+      { id: "f5R_D7upeMU", title: "ပါရာယနဒေသနာသုတ် (၃၈-၃)" },
+      { id: "ebiZ4V4Sgw8", title: "ပဋိစ္စသမုပ္ပါဒ်နှင့်ပဋ္ဌာန်း ဘာကွာသလဲ? ရွတ်ဖတ်ရုံသက်သက်မဟုတ်တဲ့အဘိဓမ္မာအနှစ်သာရ" },
+      { id: "hp_dHk2cFFM", title: "အဘိဓမ္မာဂုဏ်ထူးဆောင် (ဋီကာကျော်) ပထမဆင့် ပကိဏ်းပိုင်းပို့ချချက် (၁၆-၆-၂)" },
+      { id: "2hyj7Oisx_k", title: "ပကိဏ်းပိုင်း အပိုင်း (၆) - အဘိဓမ္မာ ပထမဆင့် ရိုးရိုး (တတိယပိုင်း)" },
+      { id: "BBb-foB1-9U", title: "အဘိဓမ္မာဂုဏ်ထူးဆောင် (ဋီကာကျော်) ပထမဆင့် စိတ်တသိက်ပိုင်း(၁၈) ၏ အပိုင်း (၅)" },
+      { id: "Wiyq-uMJGiU", title: "အဘိဓမ္မာဂုဏ်ထူးဆောင် (ဋီကာကျော်) ပထမဆင့် စိတ်ပိုင်း(၄၁) ၏ အပိုင်း (၄၀)" },
+      { id: "1y9JzsyVrGY", title: "ဋီကာကျော်ဒုတိယဆင့် ၂၀၂၀|ဝီထိပိုင်း (၂၈- ၈ -၁)|ဓမ္မဗျူဟာဒေါ်ခင်လှတင်" },
+      { id: "Gwog6oUyJqo", title: "အဘိဓမ္မာ(ရိုးရိုး)ပထမဆင့် - ပကိဏ်းပိုင်း ၂၀၁၈ - အနီးကပ်ပြန်လည်လေ့ကျင့်ခြင်း အမှတ်စဉ် (၂)" },
+      { id: "yh9jv__0LVM", title: "အဘိဓမ္မာ(ရိုးရိုး)တတိယဆင့် - ၂၀၁၈ - အနီးကပ်ပြန်လည်လေ့ကျင့်ခြင်း အမှတ်စဉ် (၁၀)-သမုစ္စည်းပိုင်း (၄)" },
+    ],
+  },
+  {
+    person: "ဦးဆန်းလွင်",
+    videos: [
+      { id: "EHXJyMVR7Tc", title: "ပဋိစ္စသမုပ္ပါဒ်မှာ ဒိဋ္ဌိဖြတ်နည်း" },
+    ],
+  },
+  {
+    person: "ဦးဆန်းလင်း (ဆည်မြောင်း)",
+    videos: [
+      { id: "Z82NFdjlpjY", title: "နိဗ္ဗာန်ဟာ အဇ္ဈတ္တလား ဗဟိဒ္ဓလား" },
+      { id: "Q-cy6kMIMLU", title: "ငါးပါးသီလမှာ ဘယ်ဟာအပြစ်ကြီးဆုံးလဲ" },
+      { id: "kanTq8EsSZM", title: "ကာမေသုမိစ္ဆာစာရာ (ငါးပါးသီလ)" },
+      { id: "hcCIuEhm3pQ", title: "ပါဠိတော်နဲ့ပတ်သက်ပြီး အစွန်းနှစ်ပါး ပါဠိကိုအထင်ကြီးလွန်းခြင်းရယ် ပါဠိကိုအထင်သေးလွန်းခြင်းရယ်" },
+      { id: "fcp9B8xjNvE", title: "ဝိသုဒ္ဓိမဂ်သည်သီလကိုဦးစားပေးထားသည်ဟုထင်ပါသည် ဆရာရောဘယ်လိုမြင်ပါသလဲ ကျမ်းပြုဆရာသည်ပုထုစဉ်လားရဟန္တာလား" },
+      { id: "dtwxrlJLbQ4", title: "ဘုရားရှင်၏နောက်ဆုံးသာသနာနှင့် ဓာတ်တော်များပါအပြီးကွယ်ချိန်" },
+      { id: "qIoVI2HGYTM", title: "ရေဆွမ်းဆရာတော်ပြောကြားချက်အရ သဲအင်းဂူဆရာတော်ဟာ ရဟန္တာမဟုတ်သလို၊ စာပေအရ ဘုရားငယ်ပ‌ေစ္စကဗုဒ္ဓါမဟုတ်ပါ" },
+      { id: "vhJah1c9q88", title: "ပရိယတ္တိမပါတဲ့ အဟောဟာ အင်မတန် အန္တရာယ်ကြီးပါတယ်။ လူသည် အရိယာဖြစ်တောင် သံဃာစာရင်း မဝင်တာသိစေဖို့..." },
+      { id: "CPWwaIWG9S4", title: "ပညာဝိမုတ္တိ ဦးမောင်မောင်ရဲ့ နိဗ္ဗာန်ဝါဒနဲ့ တရားရနိုင်မရနိုင် ရှင်ရာဟုလာနှင့် နှိုင်းချိန်ရန်" },
+    ],
+  },
+  {
+    person: "မိုးကုတ်ဆရာတော်ကြီး",
+    videos: [
+      { id: "mY3bFUB_Pv0", title: "ဖြစ်ပျက်နှင့်မဂ်မှာ ကိလေသာကြားမခိုပါစေနဲ့ (၁၅-၂-၁၉၆၀)" },
+      { id: "3OTAv-3p_UU", title: "ဒုက္ခခြောက်မျိုး တရားတော်" },
+      { id: "EUqfjZK0fvk", title: "သစ္စာသိမှ နိဗ္ဗာန်ရှိသည် — ကြားစိတ်ကို ဉာဏ်နဲ့သိရင် ဝဋ်ပြတ်ပြီ | မိုးကုတ်ဆရာတော်ဘုရားကြီး တရားတော်" },
+      { id: "P7Z6OkadKTw", title: "သဿတနှင့် ဥစ္ဆေဒဒိဋ္ဌိရှိသူတို့၏ သဘောအလေ့အကျင့် - တရားတော် - မိုးကုတ်ဆရာတော်ဘုရားကြီး" },
+      { id: "M7W3_QCrW7M", title: "တဏှာမာနချုပ် ဒိဋ္ဌိဖြုတ်ရေး တရားတော် - မိုးကုတ်ဆရာတော်ဘုရားကြီး" },
+      { id: "Ahc78N6Hiuk", title: "၀ိပဿနာဉာဏ်နှင့် မဂ်ဉာဏ် ခွဲခြားသိရှိကြရန် - တရားတော် - မိုးကုတ်ဆရာတော်ဘုရားကြီး" },
+      { id: "Q2PbgJ7jNf8", title: "ကတိတို့၏ချုပ်ငြိမ်းရာသိမ်းရာ နိဗ္ဗာန်သို့ထွက်ကြရန် - တရားတော် - မိုးကုတ်ဆရာတော်ဘုရားကြီး" },
+      { id: "uT4gaRoYozM", title: "လောကသုံးပါးလွတ်ရာ နိဗ္ဗာန် တရားတော် - မိုးကုတ်ဆရာတော်ဘုရားကြီး" },
+      { id: "EXSMZk5SjNQ", title: "ခန္ဓာငါးပါး ပေါ်ရာရှုတာ ဝိပဿနာပဲ · မိုးကုတ်ဆရာတော်ကြီး" },
+      { id: "XpP-Im6oOpI", title: "ဝေဒနာပြင်းထန်နေချိန် ဖြစ်ပျက်ကို ဘယ်လို ရှုမှတ်ကြမလဲ? (မိုးကုတ်ဆရာတော်ဘုရားကြီး)" },
+      { id: "gk3PFduTJes", title: "သစ္စာသိဖို့ အရေးကြီးပုံ - တရားတော် - မိုးကုတ်ဆရာတော်ဘုရားကြီး" },
+    ],
+  },
+  {
+    person: "သစ္စာရွှေစည်ဆရာတော်",
+    videos: [
+      { id: "fAyOdeCN03Y", title: "သူလည်းဧည့်သည် ကိုယ်လည်းဧည့်သည်" },
+      { id: "aIm2eIbzZmE", title: "ကိုယ်ချစ်ရသူတွေနဲ့ခွဲခွာရချိန်မှာပူပင်သောကမလောင်ကျွမ်းအောင်ဘယ်လို ဖြတ်ကျော်မလဲ - သစ္စာရွှေစည်ဆရာတော်" },
+      { id: "8MDI6ZHiotU", title: "မလိုချင်တာတွေလည်းရမယ် မဆုံချင်တဲ့သူတွေနဲ့လည်းကြုံရမယ် လက်ခံတတ်တဲ့စိတ်ကိုမွေးပါ - သစ္စာရွှေစည်ဆရာတော်" },
+      { id: "_vUpGVJzIJE", title: "အဆိပ်ပြင်းမြွေကြီး ၄ ကောင်မဖောက်ပြန်ခင် လွတ်အောင်ပြေးပါ" },
+      { id: "ToH3yr3J9aI", title: "မလွဲမသွေ ရင်ဆိုင်ရမည့် အို၊ နာ၊ သေ တရားနှင့် ရုပ်နာမ်သဘာဝ - သစ္စာရွှေစည်ဆရာတော်" },
+      { id: "kwKxVS7RbPs", title: "သစ္စာရွှေစည်ဆရာတော်ဟောကြားတော်မူသော \"မသေခင် ရှာရမဲ့အရာ\" တရားတော်" },
+      { id: "69wDWU7637k", title: "သူလည်း ဧည့်သည် ကိုယ်လည်း ဧည့်သည်ပါပဲ | အချိန်တန်ရင် အားလုံးပြန်ကြရမှာပါ #သစ္စာရွှေစည်ဆရာတော်တရားတော်" },
+      { id: "2QADNOG2Fwo", title: "လူတိုင်းမရနိုင်တဲ့ တရားဆယ်မျိုး ကိုယ့်အလှည့်ရောက်ချိန်မှာ လက်မလွတ်စေဖို့ နာယူပါ" },
+      { id: "YS5iro6kSkk", title: "တစ်ယောက်ထဲ တိတ်ဆိတ်တဲ့အချိန် ဒီတရားကိုနာယူပါ - သစ္စာရွှေစည်ဆရာတော် အရှင်ဥတ္တမ" },
+      { id: "KxQVRtHqPp4", title: "ချမ်းသာခြင်း အကြောင်း ၁၂ ပါး တရားတော် - သစ္စာရွှေစည်ဆရာတော် အရှင်ဥတ္တမ #ဓမ္မဒါနရောင်ခြည်" },
+      { id: "UfT0DraxYhw", title: "သေခြင်းတဖက်သို့  ကျော်လွှားခြင်း - သစ္စာရွှေစည်ဆရာတော်အရှင်ဥတ္တမ" },
+    ],
+  },
+  {
+    person: "မဟာစည်ဆရာတော်",
+    videos: [
+      { id: "aLhirU-3XaE", title: "ဆရာတော်ကြီး တရားပြဖို့ ဘာကြောင့် ဆုံးဖြတ်ခဲ့သလဲ? မဟာစည်ဆရာတော် ရှားပါး ဩဝါဒ ၁၉၇၈" },
+      { id: "5Fpchl4pvL8", title: "ဖောင်းတယ် ပိန်တယ် ဘယ်လို ရှုမှတ်မလဲ - မဟာစည်ဆရာတော် တရားတော် အစအဆုံး" },
+      { id: "qZ5V5PBFqHc", title: "ဝိပဿနာ အလုပ်ပေး တရား (ဒုတိယပိုင်း) - မဟာစည်ဆရာတော်ဘုရားကြီး" },
+      { id: "b-Yh6knYPSw", title: "မနက်ခင်းတိုင်း ဖွင့်ရန် ဘုရားရှိခိုး ဂုဏ်တော်များ (၃ ခေါက်) | မဟာစည်ဆရာတော်ကြီး" },
+      { id: "RBFjYQhiXeM", title: "အဘိဓမ္မာအခါတော်နေ့ တရားတော် - မဟာစည်ဆရာတော်ဘုရားကြီး ဦးသောဘန" },
+      { id: "GYO0B_rWCe0", title: "သစ္စာလေးပါးတရားတော် သတိပဋ္ဌာနသုတ္တံ(၈/၈) - မဟာစည်ဆရာတော်ဘုရားကြီး" },
+      { id: "mIlpF8HFOBQ", title: "အဘိဓမ္မာတရားတော်ကြီး (၀၇/၂၀) - မဟာစည်ဆရာတော်ဘုရားကြီး" },
+      { id: "3UBZAeO16VQ", title: "ဝိပဿနာ အလုပ်ပေးတရားနှင့် ဝိပဿနာ လုပ်ငန်းစဉ်တရား - မဟာစည်ဆရာတော်ဘုရားကြီး" },
+      { id: "FEaBtPYxVs4", title: "ဝိရာဂနုပဿနာ (ပျက်ပြယ်ခြင်း ဟု နှလုံးသွင်းရှု့မှတ်ခြင်း)" },
+      { id: "GJSzLX7rudc", title: "ညောင်းတာ နာတာကို ဘယ်လို ရှုမှတ်မလဲ - မဟာစည်ဆရာတော် ဝိပဿနာ တရားတော် အပိုင်း ၁" },
+      { id: "IzysXICwJXw", title: "ဝိပဿနာအလုပ်ပေးတရားတော် (၃၀မိနစ်) - မဟာစည်ဆရာတော်ဘုရားကြီး" },
+    ],
+  },
+  {
+    person: "မဟာဂန္ဓာရုံဆရာတော် အရှင်ဇနကာဘိဝံသ",
+    videos: [
+      { id: "jhiWEI0RkW4", title: "ဓမ္မစကြာ ဝီရိယခန်း တရားတော် - မဟာဂန္ဓာရုံဆရာတော် အရှင်ဇနကာဘိဝံသ" },
+      { id: "ZDzP_THQEvU", title: "ရဋ္ဌပါလသုတ္တန် တရားတော် - တောင်မြို့ မဟာဂန္ဓာရုံဆရာတော်အရှင်ဇနကာဘိဝံသ" },
+      { id: "2X2_MY_WMBk", title: "အခြေပြု ပဋ္ဌာန်း တရားတော် အပိုင်း - ၆- မဟာဂန္ဓာရုံဆရာတော် အရှင်ဇနကာဘိဝံသ" },
+      { id: "w_5LJ6m6rxk", title: "YABA အသင်းကြီးတွင်ဟောကြားသောတရားတော် အပိုင်း -၇ မဟာဂန္ဓာရုံဆရာတော်အရှင်ဇနကာဘိဝံသ" },
+      { id: "GlcpcaAQ_Os", title: "အခြေပြု ပဋ္ဌာန်း တရားတော် အပိုင်း - ၁ - မဟာဂန္ဓာရုံဆရာတော် အရှင်ဇနကာဘိဝံသ" },
+      { id: "wvWK2-9_1uw", title: "အမေးအဖြေ အပိုင်း - ၂ (နိဂုံးပိုင်း) - မဟာဂန္ဓာရုံဆရာတော် အရှင်ဇနကာဘိဝံသ" },
+      { id: "7jy4vnUCciA", title: "တစ်သက်မှာ တစ်ကြိမ်တော့ မဖြစ်မနေနာယူသင့်သည့် ရဋ္ဌပါလသုတ္တန်တရားတော်မဟာဂန္ဓာရုံ ဆရာတော် အရှင်ဇနကာဘိဝံသ" },
+      { id: "J3dW2jsDspw", title: "အနတ္တလက္ခဏသုတ် အပိုင်း − ၁ - မဟာဂန္ဓာရုံဆရာတော် အရှင်ဇနကာဘိဝံသ" },
+      { id: "yO_o_us6PJE", title: "အခြေပြု ပဋ္ဌာန်း တရားတော် အပိုင်း - ၂ - မဟာဂန္ဓာရုံဆရာတော် အရှင်ဇနကာဘိဝံသ" },
+    ],
+  },
+  {
+    person: "ဒေါက်တာနန္ဒမာလာဘိဝံသ",
+    videos: [
+      { id: "rS5moEY7QnI", title: "ပညာဝိမုတ္တ ရဟန္တာ | ပါမောက္ခချုပ်ဆရာတော် ဒေါက်တာနန္ဒမာလာဘိဝံသ" },
+      { id: "xmjPCf6KYgc", title: "ဘာသာရေးထူးချွန်သူ အမျိုးသားများ (၂/၁၀) တရားတော် - ပါမောက္ခချုပ်ဆရာတော်ကြီး ဒေါက်တာနန္ဒမာလာဘိဝံသ" },
+      { id: "IqPsHtbxmbA", title: "အစွမ်းတန်ခိုးများနှင့် သာသနာ | ဒေါက်တာ နန္ဒမာလာဘိဝံသ" },
+      { id: "b01tFtRJDlQ", title: "စိတ်မဆိုးအောင်၊ ဒေါသမထွက်အောင် နေထိုင်နည်း" },
+      { id: "CRfMMRq_1-U", title: "ပါချုပ်ဆရာတော်ဘုရားကြီး (လူကြီးရွေးပွဲ တရားတော်)" },
+      { id: "NX6OA9QKLFc", title: "ဝိသာခါ၏ အဘိုးအဘွားများနှင့် သူတို့၏ အံ့ဖွယ်အစွမ်းတန်ခိုးများ" },
+      { id: "Zwl0Q78VJl4", title: "စွဲလမ်းမှုကင်း၍ အေးချမ်းစေရန် နေ့တိုင်း နာယူဆင်ခြင်သင့်သော တရားတော် - ပါချုပ်ဆရာတော်" },
+      { id: "6Gb-4Go3Y3E", title: "နှစ်သစ်ကူးတရားတော် 2027 🙏 | နှစ်သစ်မှာကျန်းမာချမ်းသာကြပါစေ| ပါချုပ်ဆရာတော် ဒေါက်တာနန္ဒမာလာဘိဝံသ" },
+      { id: "zs-GwE9CZjI", title: "အတွေးတွေမနိုင်တော့တဲ့အခါ စိတ်ကို သတိနဲ့ ထိန်းသိမ်းနည်း | ပါချုပ်ဆရာတော် တရားတော်" },
+      { id: "BsqLS1woy5U", title: "ဒိဌေဒိဌမတ္တံ ဝိပဿနာတရား | မြင်ရင် မြင်တဲ့အတိုင်း မှန်စွာရှုပွားခြင်း -( ဒေါက်တာ နန္ဒမာလာဘိဝံသ)" },
+      { id: "ITC5UKb8zMk", title: "ဗုဒ္ဓဘာသာကို အသေးစိတ် ခွဲခြမ်းလေ့လာကြည့်ခြင်း ☸️ ပါချုပ်ဆရာတော်ကြီး 🙏 #ပါချုပ်ဆရာတော်ကြီး #တရားတော်" },
+    ],
+  },
+  {
+    person: "မဟာဗောဓိမြိုင်ဆရာတော်",
+    videos: [
+      { id: "_uxDjdayeNU", title: "ညနေဘ၀နေမ၀င်မီတရားတော် ကျေးဇူးတော်ရှင် (မဟာဗောဓိမြိုင်ဆရာတော်ဘုရား) တရားအစဆုံး" },
+      { id: "0La53McmV9g", title: "သားသမီးမြေးတို့၏ထင်းမီးပမာ  - မဟာဗောဓိမြိုင်ဆရာတော်" },
+      { id: "BFZmn3Vd5oI", title: "မဟာဗောဓိမြိုင်ဆရာတော်ကြီး၏ \"နေ့စဥ်ပို့သမေတ္တာဓါတ်\"" },
+      { id: "FBb6mEPrrss", title: "မဟာဗောဓိမြိုင်ဆရာတော်ဘုရားကြီး အဆုံးမ" },
+      { id: "GZTAS-Y8tKk", title: "မဟာဗောဓိမြိုင်ဆရာတော်ကြီး အပ္ပမာဒေန သမ္မာဒေထ" },
+    ],
+  },
+          ];
+
 export default function DhammaPage() {
   const router = useRouter();
 
@@ -496,6 +644,9 @@ export default function DhammaPage() {
   const [bookAuthor, setBookAuthor] = useState("all");
   const [bookSearch, setBookSearch] = useState("");
   const [talkAuthor, setTalkAuthor] = useState("all");
+  const [talkSearch, setTalkSearch] = useState("");
+  const [videoAuthor, setVideoAuthor] = useState("all");
+  const [videoSearch, setVideoSearch] = useState("");
   const [pdfViewer, setPdfViewer] = useState<{ title: string; url: string } | null>(null);
   const [libraryTab, setLibraryTab] = useState<"books" | "audio" | "video">("books");
   const [savingFile, setSavingFile] = useState<Record<string, number | null>>({});
@@ -687,6 +838,21 @@ export default function DhammaPage() {
     loadLibrary();
   }, [loadLibrary]);
 
+  // တစ်ခုဖွင့်လျှင် ကျန်အသံ/ဗီဒီယိုများ အလိုအလျောက် ရပ်သည် (radio + talks + DB audio/video)။
+  useEffect(() => {
+    const onPlay = (event: Event) => {
+      const current = event.target;
+      if (!(current instanceof HTMLMediaElement)) return;
+      document
+        .querySelectorAll<HTMLMediaElement>("audio, video")
+        .forEach((el) => {
+          if (el !== current && !el.paused) el.pause();
+        });
+    };
+    document.addEventListener("play", onPlay, true);
+    return () => document.removeEventListener("play", onPlay, true);
+  }, []);
+
   // အနာဂတ် scheduled_at ရှိသော live မဟုတ်သည့် အကြောင်းအရာများကို မပြသေးပါ။
   // လာမည့် live ကိုတော့ အချိန်နှင့်တကွ ပြသည်။
   const visibleMedia = useMemo(() => {
@@ -707,6 +873,36 @@ export default function DhammaPage() {
     }
     return [...set].sort((a, b) => a.localeCompare(b));
   }, [visibleMedia, books]);
+
+  const videoAuthors = useMemo(() => {
+    const names = dhammaVideoGroups.map((g) => g.person);
+    for (const item of visibleMedia) {
+      if (!["video", "youtube_video", "youtube_live", "youtube_replay"].includes(item.media_type)) continue;
+      for (const name of [item.teacher_name?.trim(), item.category?.trim()]) {
+        if (name && !names.includes(name)) names.push(name);
+      }
+    }
+    return names;
+  }, [visibleMedia]);
+
+  const dbVideos = useMemo(() => {
+    const term = videoSearch.trim().toLowerCase();
+    return visibleMedia.filter((item) => {
+      if (!["video", "youtube_video", "youtube_live", "youtube_replay"].includes(item.media_type)) return false;
+      if (videoAuthor !== "all" && item.teacher_name?.trim() !== videoAuthor && item.category?.trim() !== videoAuthor) return false;
+      const text = [item.title, item.teacher_name, item.category].filter(Boolean).join(" ").toLowerCase();
+      return !term || text.includes(term);
+    });
+  }, [visibleMedia, videoAuthor, videoSearch]);
+
+  const videoCount =
+    dbVideos.length +
+    dhammaVideoGroups
+      .filter((g) => videoAuthor === "all" || g.person === videoAuthor)
+      .reduce((sum, g) => {
+        const term = videoSearch.trim().toLowerCase();
+        return sum + g.videos.filter((v) => !term || `${g.person} ${v.title}`.toLowerCase().includes(term)).length;
+      }, 0);
 
   // နေ့စဉ် ဓမ္မ — ရက်စွဲအလိုက် deterministic ရွေးချယ်မှု (တူညီသောနေ့တွင် တူညီသည်)။
   const dailyItem = useMemo(() => {
@@ -1000,6 +1196,23 @@ export default function DhammaPage() {
   const visibleCount =
     filteredBooks.length + filteredMedia.length;
 
+  const filteredLibraryBooks = thitsarparamiBooks.filter((book) => {
+    const term = bookSearch.trim().toLowerCase();
+    return (
+      (bookAuthor === "all" || book.author === bookAuthor) &&
+      (!term || `${book.title} ${book.author}`.toLowerCase().includes(term))
+    );
+  });
+
+  const filteredTalks = thitsarparamiTalks.filter((talk) => {
+    const term = talkSearch.trim().toLowerCase();
+    return (
+      (talkAuthor === "all" || talk.author === talkAuthor) &&
+      (!term ||
+        `${talk.title} ${talk.author} ${talk.album}`.toLowerCase().includes(term))
+    );
+  });
+
   const showDbSection =
     !loading &&
     (books.length > 0 || visibleMedia.length > 0 || downloads.length > 0);
@@ -1155,12 +1368,12 @@ export default function DhammaPage() {
           {libraryTab === "books" && (
           <>
           <h3 className="mt-4 text-sm font-black leading-6 text-[#f3dfae]">
-            📚 ဓမ္မစာအုပ်များ ({thitsarparamiBooks.length} အုပ်)
+            📚 ဓမ္မစာအုပ်များ ({filteredLibraryBooks.length} အုပ်)
           </h3>
           <input
             value={bookSearch}
             onChange={(event) => setBookSearch(event.target.value)}
-            placeholder="စာအုပ်အမည် ရှာရန်..."
+            placeholder="စာအုပ်အမည်၊ ဆရာတော်အမည် ရှာရန်..."
             className="mt-2 min-h-[44px] w-full rounded-full border border-[#e2c17d]/50 bg-white/10 px-4 py-2.5 text-sm text-white outline-none placeholder:text-[#e2c17d]/70 focus:bg-white/15"
           />
           <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
@@ -1181,14 +1394,13 @@ export default function DhammaPage() {
               ),
             )}
           </div>
+          {filteredLibraryBooks.length === 0 && (
+            <p className="mt-3 rounded-2xl bg-white/10 px-4 py-3 text-center text-xs font-bold leading-5 text-[#f3dfae]">
+              ရှာဖွေမှုနဲ့ ကိုက်ညီတဲ့ စာအုပ် မတွေ့ပါ။
+            </p>
+          )}
           <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {thitsarparamiBooks
-              .filter(
-                (book) =>
-                  (bookAuthor === "all" || book.author === bookAuthor) &&
-                  book.title.includes(bookSearch.trim()),
-              )
-              .map((book) => (
+            {filteredLibraryBooks.map((book) => (
               <div
                 key={book.pdf}
                 className="flex flex-col overflow-hidden rounded-2xl bg-[#fffaf0] text-[#541522]"
@@ -1239,8 +1451,14 @@ export default function DhammaPage() {
           {libraryTab === "audio" && (
           <>
           <h3 className="mt-4 text-sm font-black leading-6 text-[#f3dfae]">
-            🎧 အသံတရားတော်များ ({thitsarparamiTalks.length} ပုဒ်)
+            🎧 အသံတရားတော်များ ({filteredTalks.length} ပုဒ်)
           </h3>
+          <input
+            value={talkSearch}
+            onChange={(event) => setTalkSearch(event.target.value)}
+            placeholder="တရားတော်အမည်၊ ဆရာတော်အမည် ရှာရန်..."
+            className="mt-2 min-h-[44px] w-full rounded-full border border-[#e2c17d]/50 bg-white/10 px-4 py-2.5 text-sm text-white outline-none placeholder:text-[#e2c17d]/70 focus:bg-white/15"
+          />
           <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
             {["all", ...Array.from(new Set(thitsarparamiTalks.map((t) => t.author)))].map(
               (author) => (
@@ -1259,10 +1477,13 @@ export default function DhammaPage() {
               ),
             )}
           </div>
+          {filteredTalks.length === 0 && (
+            <p className="mt-3 rounded-2xl bg-white/10 px-4 py-3 text-center text-xs font-bold leading-5 text-[#f3dfae]">
+              ရှာဖွေမှုနဲ့ ကိုက်ညီတဲ့ အသံတရားတော် မတွေ့ပါ။
+            </p>
+          )}
           <div className="mt-2 space-y-2">
-            {thitsarparamiTalks
-              .filter((talk) => talkAuthor === "all" || talk.author === talkAuthor)
-              .map((talk) => (
+            {filteredTalks.map((talk) => (
                 <div
                   key={talk.mp3}
                   className="rounded-2xl bg-[#fffaf0] p-3 text-[#541522]"
@@ -1296,10 +1517,39 @@ export default function DhammaPage() {
 
           {libraryTab === "video" && (
           <>
-          {visibleMedia.filter((item) => ["video", "youtube_video", "youtube_live", "youtube_replay"].includes(item.media_type)).length > 0 && (
+          <h3 className="mt-4 text-sm font-black leading-6 text-[#f3dfae]">
+            🎬 ဗီဒီယိုများ ({videoCount} ပုဒ်)
+          </h3>
+          <input
+            value={videoSearch}
+            onChange={(event) => setVideoSearch(event.target.value)}
+            placeholder="ဗီဒီယိုအမည်၊ ဆရာတော်အမည် ရှာရန်..."
+            className="mt-2 min-h-[44px] w-full rounded-full border border-[#e2c17d]/50 bg-white/10 px-4 py-2.5 text-sm text-white outline-none placeholder:text-[#e2c17d]/70 focus:bg-white/15"
+          />
+          <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
+            {["all", ...videoAuthors].map((author) => (
+              <button
+                key={author}
+                type="button"
+                onClick={() => setVideoAuthor(author)}
+                className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold leading-5 active:scale-[0.98] ${
+                  videoAuthor === author
+                    ? "bg-[#e2c17d] text-[#541522]"
+                    : "bg-white/10 text-[#f3dfae] ring-1 ring-[#e2c17d]/40"
+                }`}
+              >
+                {author === "all" ? "အားလုံး" : author}
+              </button>
+            ))}
+          </div>
+          {videoCount === 0 && (
+            <p className="mt-3 rounded-2xl bg-white/10 px-4 py-3 text-center text-xs font-bold leading-5 text-[#f3dfae]">
+              ရှာဖွေမှုနဲ့ ကိုက်ညီတဲ့ ဗီဒီယို မတွေ့ပါ။
+            </p>
+          )}
+          {dbVideos.length > 0 && (
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {visibleMedia
-                .filter((item) => ["video", "youtube_video", "youtube_live", "youtube_replay"].includes(item.media_type))
+              {dbVideos
                 .map((item) => (
                   <button
                     key={item.id}
@@ -1314,153 +1564,17 @@ export default function DhammaPage() {
                 ))}
             </div>
           )}
-          {[
-            {
-              person: "ဒေါက်တာစိုးလွင်",
-              videos: [
-                { id: "rgh9M02N0u8", title: "ဥပါဒါန်အကြောင်း" },
-                { id: "ALKCnTF5g_Y", title: "ကံတက်ခြင်းနှင့် အရှိန်သဘောတရား" },
-                { id: "URO7XvqzRkg", title: "လောကဓံကို ရင်ဆိုင်ရန် စိတ်ကို လေ့ကျင့်ခြင်း" },
-                { id: "5opxirDf6tk", title: "အတတ်ပညာနှင့် အသိပညာ" },
-                { id: "6FnTvvxt_c0", title: "အတ္တနှင့် အနတ္တ သဘောတရား" },
-                { id: "NnjmqdaHjXU", title: "လူမိုက်နှစ်ထပ်ကွမ်းနှင့် သောတာပန်" },
-                { id: "l15zPc8oqmw", title: "အမှားကို မကြောက်နဲ့၊ အမှားမပြင်ရဲမှာသာ ကြောက်" },
-                { id: "h1r-wHFQiGk", title: "ပဌာန်းရွတ်ခြင်းနှင့် စေတနာ" },
-                { id: "lGfVpL9OHw4", title: "စိတ်စွမ်းအားနှင့် လွတ်မြောက်ခြင်းချမ်းသာ" },
-                { id: "bvW2To3CKSQ", title: "စိတ်ကို နားလည်ခြင်းနှင့် သတိထားနည်း" },
-                { id: "a89AlH1yGmk", title: "စိတ်က ရုပ်ကို ဦးဆောင်ပုံ | Dr. Soe Lwin #Shorts" },
-                { id: "7EuRhHSVmvo", title: "\"အားလုံးကိုကျော်ဖြတ်ကြမယ်\" Dr. Soe Lwin (Mandalay), Zoom Online, ၁-၁-၂၀၂၇" },
-                { id: "iekmiXqSDbs", title: "06＂တရားလည်းစကား၊ စကားလည်းတရား ၃ Q&A＂တရားတော် Dr. Soe Lwin ကမ္ဘောဇဟင်္သာဟိုတယ်၊ ပဲခူးမြို့ ၊ ၃-၇-၂၀၂၆" },
-              ],
-            },
-            {
-              person: "ဒေါ်ခင်လှတင်",
-              videos: [
-                { id: "pszEQdkHXUQ", title: "စိတ်ပိုင်း အပိုင်း ၁" },
-                { id: "i86kaKEejIk", title: "ပကိဏ်းပိုင်း အပိုင်း ၃" },
-                { id: "GFDq0OLS2s0", title: "ဝီထိမုတ္တပိုင်း အပိုင်း (၁၈)" },
-                { id: "-PfAKR3M8Xg", title: "ဝီထိပိုင်း အပိုင်း (၂)" },
-                { id: "CPQa9rWCy3c", title: "ဋီကာကျော် ဒုတိယဆင့် ဝီထိပိုင်း (၂၈-၁၀-၂)" },
-                { id: "f5R_D7upeMU", title: "ပါရာယနဒေသနာသုတ် (၃၈-၃)" },
-                { id: "ebiZ4V4Sgw8", title: "ပဋိစ္စသမုပ္ပါဒ်နှင့်ပဋ္ဌာန်း ဘာကွာသလဲ? ရွတ်ဖတ်ရုံသက်သက်မဟုတ်တဲ့အဘိဓမ္မာအနှစ်သာရ" },
-                { id: "hp_dHk2cFFM", title: "အဘိဓမ္မာဂုဏ်ထူးဆောင် (ဋီကာကျော်) ပထမဆင့် ပကိဏ်းပိုင်းပို့ချချက် (၁၆-၆-၂)" },
-                { id: "2hyj7Oisx_k", title: "ပကိဏ်းပိုင်း အပိုင်း (၆) - အဘိဓမ္မာ ပထမဆင့် ရိုးရိုး (တတိယပိုင်း)" },
-                { id: "BBb-foB1-9U", title: "အဘိဓမ္မာဂုဏ်ထူးဆောင် (ဋီကာကျော်) ပထမဆင့် စိတ်တသိက်ပိုင်း(၁၈) ၏ အပိုင်း (၅)" },
-                { id: "Wiyq-uMJGiU", title: "အဘိဓမ္မာဂုဏ်ထူးဆောင် (ဋီကာကျော်) ပထမဆင့် စိတ်ပိုင်း(၄၁) ၏ အပိုင်း (၄၀)" },
-                { id: "1y9JzsyVrGY", title: "ဋီကာကျော်ဒုတိယဆင့် ၂၀၂၀|ဝီထိပိုင်း (၂၈- ၈ -၁)|ဓမ္မဗျူဟာဒေါ်ခင်လှတင်" },
-                { id: "Gwog6oUyJqo", title: "အဘိဓမ္မာ(ရိုးရိုး)ပထမဆင့် - ပကိဏ်းပိုင်း ၂၀၁၈ - အနီးကပ်ပြန်လည်လေ့ကျင့်ခြင်း အမှတ်စဉ် (၂)" },
-                { id: "yh9jv__0LVM", title: "အဘိဓမ္မာ(ရိုးရိုး)တတိယဆင့် - ၂၀၁၈ - အနီးကပ်ပြန်လည်လေ့ကျင့်ခြင်း အမှတ်စဉ် (၁၀)-သမုစ္စည်းပိုင်း (၄)" },
-              ],
-            },
-            {
-              person: "ဦးဆန်းလွင်",
-              videos: [
-                { id: "EHXJyMVR7Tc", title: "ပဋိစ္စသမုပ္ပါဒ်မှာ ဒိဋ္ဌိဖြတ်နည်း" },
-              ],
-            },
-            {
-              person: "ဦးဆန်းလင်း (ဆည်မြောင်း)",
-              videos: [
-                { id: "Z82NFdjlpjY", title: "နိဗ္ဗာန်ဟာ အဇ္ဈတ္တလား ဗဟိဒ္ဓလား" },
-                { id: "Q-cy6kMIMLU", title: "ငါးပါးသီလမှာ ဘယ်ဟာအပြစ်ကြီးဆုံးလဲ" },
-                { id: "kanTq8EsSZM", title: "ကာမေသုမိစ္ဆာစာရာ (ငါးပါးသီလ)" },
-                { id: "hcCIuEhm3pQ", title: "ပါဠိတော်နဲ့ပတ်သက်ပြီး အစွန်းနှစ်ပါး ပါဠိကိုအထင်ကြီးလွန်းခြင်းရယ် ပါဠိကိုအထင်သေးလွန်းခြင်းရယ်" },
-                { id: "fcp9B8xjNvE", title: "ဝိသုဒ္ဓိမဂ်သည်သီလကိုဦးစားပေးထားသည်ဟုထင်ပါသည် ဆရာရောဘယ်လိုမြင်ပါသလဲ ကျမ်းပြုဆရာသည်ပုထုစဉ်လားရဟန္တာလား" },
-                { id: "dtwxrlJLbQ4", title: "ဘုရားရှင်၏နောက်ဆုံးသာသနာနှင့် ဓာတ်တော်များပါအပြီးကွယ်ချိန်" },
-                { id: "qIoVI2HGYTM", title: "ရေဆွမ်းဆရာတော်ပြောကြားချက်အရ သဲအင်းဂူဆရာတော်ဟာ ရဟန္တာမဟုတ်သလို၊ စာပေအရ ဘုရားငယ်ပ‌ေစ္စကဗုဒ္ဓါမဟုတ်ပါ" },
-                { id: "vhJah1c9q88", title: "ပရိယတ္တိမပါတဲ့ အဟောဟာ အင်မတန် အန္တရာယ်ကြီးပါတယ်။ လူသည် အရိယာဖြစ်တောင် သံဃာစာရင်း မဝင်တာသိစေဖို့..." },
-                { id: "CPWwaIWG9S4", title: "ပညာဝိမုတ္တိ ဦးမောင်မောင်ရဲ့ နိဗ္ဗာန်ဝါဒနဲ့ တရားရနိုင်မရနိုင် ရှင်ရာဟုလာနှင့် နှိုင်းချိန်ရန်" },
-              ],
-            },
-            {
-              person: "မိုးကုတ်ဆရာတော်ကြီး",
-              videos: [
-                { id: "mY3bFUB_Pv0", title: "ဖြစ်ပျက်နှင့်မဂ်မှာ ကိလေသာကြားမခိုပါစေနဲ့ (၁၅-၂-၁၉၆၀)" },
-                { id: "3OTAv-3p_UU", title: "ဒုက္ခခြောက်မျိုး တရားတော်" },
-                { id: "EUqfjZK0fvk", title: "သစ္စာသိမှ နိဗ္ဗာန်ရှိသည် — ကြားစိတ်ကို ဉာဏ်နဲ့သိရင် ဝဋ်ပြတ်ပြီ | မိုးကုတ်ဆရာတော်ဘုရားကြီး တရားတော်" },
-                { id: "P7Z6OkadKTw", title: "သဿတနှင့် ဥစ္ဆေဒဒိဋ္ဌိရှိသူတို့၏ သဘောအလေ့အကျင့် - တရားတော် - မိုးကုတ်ဆရာတော်ဘုရားကြီး" },
-                { id: "M7W3_QCrW7M", title: "တဏှာမာနချုပ် ဒိဋ္ဌိဖြုတ်ရေး တရားတော် - မိုးကုတ်ဆရာတော်ဘုရားကြီး" },
-                { id: "Ahc78N6Hiuk", title: "၀ိပဿနာဉာဏ်နှင့် မဂ်ဉာဏ် ခွဲခြားသိရှိကြရန် - တရားတော် - မိုးကုတ်ဆရာတော်ဘုရားကြီး" },
-                { id: "Q2PbgJ7jNf8", title: "ကတိတို့၏ချုပ်ငြိမ်းရာသိမ်းရာ နိဗ္ဗာန်သို့ထွက်ကြရန် - တရားတော် - မိုးကုတ်ဆရာတော်ဘုရားကြီး" },
-                { id: "uT4gaRoYozM", title: "လောကသုံးပါးလွတ်ရာ နိဗ္ဗာန် တရားတော် - မိုးကုတ်ဆရာတော်ဘုရားကြီး" },
-                { id: "EXSMZk5SjNQ", title: "ခန္ဓာငါးပါး ပေါ်ရာရှုတာ ဝိပဿနာပဲ · မိုးကုတ်ဆရာတော်ကြီး" },
-                { id: "XpP-Im6oOpI", title: "ဝေဒနာပြင်းထန်နေချိန် ဖြစ်ပျက်ကို ဘယ်လို ရှုမှတ်ကြမလဲ? (မိုးကုတ်ဆရာတော်ဘုရားကြီး)" },
-                { id: "gk3PFduTJes", title: "သစ္စာသိဖို့ အရေးကြီးပုံ - တရားတော် - မိုးကုတ်ဆရာတော်ဘုရားကြီး" },
-              ],
-            },
-            {
-              person: "သစ္စာရွှေစည်ဆရာတော်",
-              videos: [
-                { id: "fAyOdeCN03Y", title: "သူလည်းဧည့်သည် ကိုယ်လည်းဧည့်သည်" },
-                { id: "aIm2eIbzZmE", title: "ကိုယ်ချစ်ရသူတွေနဲ့ခွဲခွာရချိန်မှာပူပင်သောကမလောင်ကျွမ်းအောင်ဘယ်လို ဖြတ်ကျော်မလဲ - သစ္စာရွှေစည်ဆရာတော်" },
-                { id: "8MDI6ZHiotU", title: "မလိုချင်တာတွေလည်းရမယ် မဆုံချင်တဲ့သူတွေနဲ့လည်းကြုံရမယ် လက်ခံတတ်တဲ့စိတ်ကိုမွေးပါ - သစ္စာရွှေစည်ဆရာတော်" },
-                { id: "_vUpGVJzIJE", title: "အဆိပ်ပြင်းမြွေကြီး ၄ ကောင်မဖောက်ပြန်ခင် လွတ်အောင်ပြေးပါ" },
-                { id: "ToH3yr3J9aI", title: "မလွဲမသွေ ရင်ဆိုင်ရမည့် အို၊ နာ၊ သေ တရားနှင့် ရုပ်နာမ်သဘာဝ - သစ္စာရွှေစည်ဆရာတော်" },
-                { id: "kwKxVS7RbPs", title: "သစ္စာရွှေစည်ဆရာတော်ဟောကြားတော်မူသော \"မသေခင် ရှာရမဲ့အရာ\" တရားတော်" },
-                { id: "69wDWU7637k", title: "သူလည်း ဧည့်သည် ကိုယ်လည်း ဧည့်သည်ပါပဲ | အချိန်တန်ရင် အားလုံးပြန်ကြရမှာပါ #သစ္စာရွှေစည်ဆရာတော်တရားတော်" },
-                { id: "2QADNOG2Fwo", title: "လူတိုင်းမရနိုင်တဲ့ တရားဆယ်မျိုး ကိုယ့်အလှည့်ရောက်ချိန်မှာ လက်မလွတ်စေဖို့ နာယူပါ" },
-                { id: "YS5iro6kSkk", title: "တစ်ယောက်ထဲ တိတ်ဆိတ်တဲ့အချိန် ဒီတရားကိုနာယူပါ - သစ္စာရွှေစည်ဆရာတော် အရှင်ဥတ္တမ" },
-                { id: "KxQVRtHqPp4", title: "ချမ်းသာခြင်း အကြောင်း ၁၂ ပါး တရားတော် - သစ္စာရွှေစည်ဆရာတော် အရှင်ဥတ္တမ #ဓမ္မဒါနရောင်ခြည်" },
-                { id: "UfT0DraxYhw", title: "သေခြင်းတဖက်သို့  ကျော်လွှားခြင်း - သစ္စာရွှေစည်ဆရာတော်အရှင်ဥတ္တမ" },
-              ],
-            },
-            {
-              person: "မဟာစည်ဆရာတော်",
-              videos: [
-                { id: "aLhirU-3XaE", title: "ဆရာတော်ကြီး တရားပြဖို့ ဘာကြောင့် ဆုံးဖြတ်ခဲ့သလဲ? မဟာစည်ဆရာတော် ရှားပါး ဩဝါဒ ၁၉၇၈" },
-                { id: "5Fpchl4pvL8", title: "ဖောင်းတယ် ပိန်တယ် ဘယ်လို ရှုမှတ်မလဲ - မဟာစည်ဆရာတော် တရားတော် အစအဆုံး" },
-                { id: "qZ5V5PBFqHc", title: "ဝိပဿနာ အလုပ်ပေး တရား (ဒုတိယပိုင်း) - မဟာစည်ဆရာတော်ဘုရားကြီး" },
-                { id: "b-Yh6knYPSw", title: "မနက်ခင်းတိုင်း ဖွင့်ရန် ဘုရားရှိခိုး ဂုဏ်တော်များ (၃ ခေါက်) | မဟာစည်ဆရာတော်ကြီး" },
-                { id: "RBFjYQhiXeM", title: "အဘိဓမ္မာအခါတော်နေ့ တရားတော် - မဟာစည်ဆရာတော်ဘုရားကြီး ဦးသောဘန" },
-                { id: "GYO0B_rWCe0", title: "သစ္စာလေးပါးတရားတော် သတိပဋ္ဌာနသုတ္တံ(၈/၈) - မဟာစည်ဆရာတော်ဘုရားကြီး" },
-                { id: "mIlpF8HFOBQ", title: "အဘိဓမ္မာတရားတော်ကြီး (၀၇/၂၀) - မဟာစည်ဆရာတော်ဘုရားကြီး" },
-                { id: "3UBZAeO16VQ", title: "ဝိပဿနာ အလုပ်ပေးတရားနှင့် ဝိပဿနာ လုပ်ငန်းစဉ်တရား - မဟာစည်ဆရာတော်ဘုရားကြီး" },
-                { id: "FEaBtPYxVs4", title: "ဝိရာဂနုပဿနာ (ပျက်ပြယ်ခြင်း ဟု နှလုံးသွင်းရှု့မှတ်ခြင်း)" },
-                { id: "GJSzLX7rudc", title: "ညောင်းတာ နာတာကို ဘယ်လို ရှုမှတ်မလဲ - မဟာစည်ဆရာတော် ဝိပဿနာ တရားတော် အပိုင်း ၁" },
-                { id: "IzysXICwJXw", title: "ဝိပဿနာအလုပ်ပေးတရားတော် (၃၀မိနစ်) - မဟာစည်ဆရာတော်ဘုရားကြီး" },
-              ],
-            },
-            {
-              person: "မဟာဂန္ဓာရုံဆရာတော် အရှင်ဇနကာဘိဝံသ",
-              videos: [
-                { id: "jhiWEI0RkW4", title: "ဓမ္မစကြာ ဝီရိယခန်း တရားတော် - မဟာဂန္ဓာရုံဆရာတော် အရှင်ဇနကာဘိဝံသ" },
-                { id: "ZDzP_THQEvU", title: "ရဋ္ဌပါလသုတ္တန် တရားတော် - တောင်မြို့ မဟာဂန္ဓာရုံဆရာတော်အရှင်ဇနကာဘိဝံသ" },
-                { id: "2X2_MY_WMBk", title: "အခြေပြု ပဋ္ဌာန်း တရားတော် အပိုင်း - ၆- မဟာဂန္ဓာရုံဆရာတော် အရှင်ဇနကာဘိဝံသ" },
-                { id: "w_5LJ6m6rxk", title: "YABA အသင်းကြီးတွင်ဟောကြားသောတရားတော် အပိုင်း -၇ မဟာဂန္ဓာရုံဆရာတော်အရှင်ဇနကာဘိဝံသ" },
-                { id: "GlcpcaAQ_Os", title: "အခြေပြု ပဋ္ဌာန်း တရားတော် အပိုင်း - ၁ - မဟာဂန္ဓာရုံဆရာတော် အရှင်ဇနကာဘိဝံသ" },
-                { id: "wvWK2-9_1uw", title: "အမေးအဖြေ အပိုင်း - ၂ (နိဂုံးပိုင်း) - မဟာဂန္ဓာရုံဆရာတော် အရှင်ဇနကာဘိဝံသ" },
-                { id: "7jy4vnUCciA", title: "တစ်သက်မှာ တစ်ကြိမ်တော့ မဖြစ်မနေနာယူသင့်သည့် ရဋ္ဌပါလသုတ္တန်တရားတော်မဟာဂန္ဓာရုံ ဆရာတော် အရှင်ဇနကာဘိဝံသ" },
-                { id: "J3dW2jsDspw", title: "အနတ္တလက္ခဏသုတ် အပိုင်း − ၁ - မဟာဂန္ဓာရုံဆရာတော် အရှင်ဇနကာဘိဝံသ" },
-                { id: "yO_o_us6PJE", title: "အခြေပြု ပဋ္ဌာန်း တရားတော် အပိုင်း - ၂ - မဟာဂန္ဓာရုံဆရာတော် အရှင်ဇနကာဘိဝံသ" },
-              ],
-            },
-            {
-              person: "ဒေါက်တာနန္ဒမာလာဘိဝံသ",
-              videos: [
-                { id: "rS5moEY7QnI", title: "ပညာဝိမုတ္တ ရဟန္တာ | ပါမောက္ခချုပ်ဆရာတော် ဒေါက်တာနန္ဒမာလာဘိဝံသ" },
-                { id: "xmjPCf6KYgc", title: "ဘာသာရေးထူးချွန်သူ အမျိုးသားများ (၂/၁၀) တရားတော် - ပါမောက္ခချုပ်ဆရာတော်ကြီး ဒေါက်တာနန္ဒမာလာဘိဝံသ" },
-                { id: "IqPsHtbxmbA", title: "အစွမ်းတန်ခိုးများနှင့် သာသနာ | ဒေါက်တာ နန္ဒမာလာဘိဝံသ" },
-                { id: "b01tFtRJDlQ", title: "စိတ်မဆိုးအောင်၊ ဒေါသမထွက်အောင် နေထိုင်နည်း" },
-                { id: "CRfMMRq_1-U", title: "ပါချုပ်ဆရာတော်ဘုရားကြီး (လူကြီးရွေးပွဲ တရားတော်)" },
-                { id: "NX6OA9QKLFc", title: "ဝိသာခါ၏ အဘိုးအဘွားများနှင့် သူတို့၏ အံ့ဖွယ်အစွမ်းတန်ခိုးများ" },
-                { id: "Zwl0Q78VJl4", title: "စွဲလမ်းမှုကင်း၍ အေးချမ်းစေရန် နေ့တိုင်း နာယူဆင်ခြင်သင့်သော တရားတော် - ပါချုပ်ဆရာတော်" },
-                { id: "6Gb-4Go3Y3E", title: "နှစ်သစ်ကူးတရားတော် 2027 🙏 | နှစ်သစ်မှာကျန်းမာချမ်းသာကြပါစေ| ပါချုပ်ဆရာတော် ဒေါက်တာနန္ဒမာလာဘိဝံသ" },
-                { id: "zs-GwE9CZjI", title: "အတွေးတွေမနိုင်တော့တဲ့အခါ စိတ်ကို သတိနဲ့ ထိန်းသိမ်းနည်း | ပါချုပ်ဆရာတော် တရားတော်" },
-                { id: "BsqLS1woy5U", title: "ဒိဌေဒိဌမတ္တံ ဝိပဿနာတရား | မြင်ရင် မြင်တဲ့အတိုင်း မှန်စွာရှုပွားခြင်း -( ဒေါက်တာ နန္ဒမာလာဘိဝံသ)" },
-                { id: "ITC5UKb8zMk", title: "ဗုဒ္ဓဘာသာကို အသေးစိတ် ခွဲခြမ်းလေ့လာကြည့်ခြင်း ☸️ ပါချုပ်ဆရာတော်ကြီး 🙏 #ပါချုပ်ဆရာတော်ကြီး #တရားတော်" },
-              ],
-            },
-            {
-              person: "မဟာဗောဓိမြိုင်ဆရာတော်",
-              videos: [
-                { id: "_uxDjdayeNU", title: "ညနေဘ၀နေမ၀င်မီတရားတော် ကျေးဇူးတော်ရှင် (မဟာဗောဓိမြိုင်ဆရာတော်ဘုရား) တရားအစဆုံး" },
-                { id: "0La53McmV9g", title: "သားသမီးမြေးတို့၏ထင်းမီးပမာ  - မဟာဗောဓိမြိုင်ဆရာတော်" },
-                { id: "BFZmn3Vd5oI", title: "မဟာဗောဓိမြိုင်ဆရာတော်ကြီး၏ \"နေ့စဥ်ပို့သမေတ္တာဓါတ်\"" },
-                { id: "FBb6mEPrrss", title: "မဟာဗောဓိမြိုင်ဆရာတော်ဘုရားကြီး အဆုံးမ" },
-                { id: "GZTAS-Y8tKk", title: "မဟာဗောဓိမြိုင်ဆရာတော်ကြီး အပ္ပမာဒေန သမ္မာဒေထ" },
-              ],
-            },
-          ].map((group) => (
+          {dhammaVideoGroups
+            .filter((group) => videoAuthor === "all" || group.person === videoAuthor)
+            .map((group) => ({
+              ...group,
+              videos: group.videos.filter((video) => {
+                const term = videoSearch.trim().toLowerCase();
+                return !term || `${group.person} ${video.title}`.toLowerCase().includes(term);
+              }),
+            }))
+            .filter((group) => group.videos.length > 0)
+            .map((group) => (
             <div key={group.person} className="mt-4">
               <h3 className="text-sm font-black leading-6 text-[#f3dfae]">
                 🎬 {group.person}

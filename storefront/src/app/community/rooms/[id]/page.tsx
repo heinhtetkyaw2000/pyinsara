@@ -651,6 +651,7 @@ export default function ChatRoomPage() {
 
     return () => {
       supabase.removeChannel(channel);
+      try { const k = "pyinsara-read-rooms"; const m = JSON.parse(localStorage.getItem(k) || "{}"); m[roomId] = new Date().toISOString(); localStorage.setItem(k, JSON.stringify(m)); window.dispatchEvent(new CustomEvent("pyinsara:room-read", { detail: { roomId } })); } catch {}
     };
   }, [loadRoom, roomId]);
 

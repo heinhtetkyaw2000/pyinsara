@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useRef, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import OwlLoader from "@/components/owl-loader";
@@ -33,18 +34,8 @@ const label = (o: OrderRow) => o.status === "cancelled" ? "ပယ်ဖျက်
 export default function AccountPage() {
   const router = useRouter();
   const [userId, setUserId] = useState("");
-  const [authEmail, setAuthEmail] = useState("");
   const [customerCode, setCustomerCode] = useState("");
   const [codeCopied, setCodeCopied] = useState(false);
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [address, setAddress] = useState("");
-  const [avatarPath, setAvatarPath] = useState("");
-  const [avatarUrl, setAvatarUrl] = useState("");
-  const [avatarFile, setAvatarFile] = useState<File | null>(null);
-  const [avatarPreview, setAvatarPreview] = useState("");
-  const [avatarUploading, setAvatarUploading] = useState(false);
-  const avatarInputRef = useRef<HTMLInputElement>(null);
   const [points, setPoints] = useState(0);
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
@@ -54,12 +45,8 @@ export default function AccountPage() {
   const [historyFilter, setHistoryFilter] = useState<Filter>("all");
   const [historySearch, setHistorySearch] = useState("");
   const [now, setNow] = useState(Date.now());
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [actionBusy, setActionBusy] = useState("");
 
   const loadOrders = useCallback(async (uid: string) => {
@@ -92,21 +79,13 @@ export default function AccountPage() {
         router.replace("/change-password");
         return;
       }
-      setUserId(user.id); setAuthEmail(user.email || "");
+      setUserId(user.id);
       const [{ data: profile }, { data: pointsData }] = await Promise.all([
-        supabase.from("profiles").select("full_name,phone,address,customer_code,avatar_path").eq("id", user.id).maybeSingle(),
+        supabase.from("profiles").select("customer_code").eq("id", user.id).maybeSingle(),
         supabase.from("customer_points").select("balance").eq("user_id", user.id).maybeSingle(),
       ]);
       if (!alive) return;
-      setName(profile?.full_name || ""); setPhone(profile?.phone || "");
-      setAddress(profile?.address || ""); setCustomerCode(profile?.customer_code || "");
-      setAvatarPath(profile?.avatar_path || "");
-      if (profile?.avatar_path) {
-        const { data: avatarData } = await supabase.storage
-          .from("py-community-media")
-          .createSignedUrl(profile.avatar_path, 3600);
-        if (alive) setAvatarUrl(avatarData?.signedUrl || "");
-      }
+      setCustomerCode(profile?.customer_code || "");
       setPoints(Number(pointsData?.balance || 0));
       try {
         const saved = localStorage.getItem("pyinsara-cart");
@@ -143,79 +122,6 @@ export default function AccountPage() {
     try { await navigator.clipboard.writeText(customerCode); setCodeCopied(true); window.setTimeout(() => setCodeCopied(false), 1800); }
     catch { setMessage("Copy မရပါ။ Customer Code ကို ဖိထားပြီး ကူးယူပါ။"); }
   }
-  async function saveProfile(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault(); setSaving(true); setMessage("");
-    const { error } = await supabase.from("profiles").upsert({ id: userId, full_name: name.trim(), phone, address: address.trim() });
-    setMessage(error ? "အချက်အလက် သိမ်းမရပါ။ " + error.message : "ကိုယ်ရေးအချက်အလက် သိမ်းဆည်းပြီးပါပြီ။"); setSaving(false);
-  }
-  function chooseAvatar(file: File | null) {
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setMessage("ဓာတ်ပုံဖိုင်ကိုသာ ရွေးချယ်ပါ။");
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setMessage("Profile ပုံသည် 10MB ထက် မကျော်ရပါ။");
-      return;
-    }
-    if (avatarPreview) URL.revokeObjectURL(avatarPreview);
-    setAvatarFile(file);
-    setAvatarPreview(URL.createObjectURL(file));
-    setMessage("");
-  }
-
-  async function uploadAvatar() {
-    if (!avatarFile || !userId || avatarUploading) return;
-    setAvatarUploading(true);
-    setMessage("");
-    const ext = avatarFile.name.split(".").pop()?.toLowerCase() || "jpg";
-    const path = `profiles/${userId}/avatar-${crypto.randomUUID()}.${ext}`;
-
-    const { error: uploadError } = await supabase.storage
-      .from("py-community-media")
-      .upload(path, avatarFile, { contentType: avatarFile.type, upsert: false });
-
-    if (uploadError) {
-      setMessage("Profile ပုံတင်မရပါ။ " + uploadError.message);
-      setAvatarUploading(false);
-      return;
-    }
-
-    const { error: updateError } = await supabase
-      .from("profiles")
-      .update({ avatar_path: path })
-      .eq("id", userId);
-
-    if (updateError) {
-      setMessage("ပုံတင်ပြီးပါပြီ။ Profile သိမ်းမရပါ။ " + updateError.message);
-      setAvatarUploading(false);
-      return;
-    }
-
-    const { data } = await supabase.storage
-      .from("py-community-media")
-      .createSignedUrl(path, 3600);
-
-    setAvatarPath(path);
-    setAvatarUrl(data?.signedUrl || "");
-    if (avatarPreview) URL.revokeObjectURL(avatarPreview);
-    setAvatarPreview("");
-    setAvatarFile(null);
-    setMessage("Profile ပုံ ပြောင်းလဲပြီးပါပြီ။");
-    setAvatarUploading(false);
-  }
-
-  async function changePassword(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault(); setSaving(true); setMessage("");
-    if (newPassword.length < 8) { setMessage("Password အသစ် အနည်းဆုံး ၈ လုံး ရှိရပါမယ်။"); setSaving(false); return; }
-    if (newPassword !== confirmPassword) { setMessage("Password အသစ်နှစ်ခု မတူပါ။"); setSaving(false); return; }
-    const { error: loginError } = await supabase.auth.signInWithPassword({ email: authEmail, password: currentPassword });
-    if (loginError) { setMessage("လက်ရှိ Password မှားနေပါတယ်။"); setSaving(false); return; }
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    setMessage(error ? "Password ပြောင်းမရပါ။ " + error.message : "Password အသစ် ပြောင်းပြီးပါပြီ။");
-    if (!error) { setCurrentPassword(""); setNewPassword(""); setConfirmPassword(""); }
-    setSaving(false);
-  }
   async function orderAction(order: OrderRow, action: "cancel" | "delivered") {
     if (actionBusy) return;
     if (action === "cancel" && !["pending", "confirmed", "packing"].includes(order.status)) return;
@@ -228,7 +134,6 @@ export default function AccountPage() {
     else { setMessage(action === "cancel" ? "အမှာစာ ပယ်ဖျက်ပြီးပါပြီ။" : "လက်ခံရရှိကြောင်း အတည်ပြုပြီးပါပြီ။"); await loadOrders(userId); }
     setActionBusy("");
   }
-  async function logout() { if (!window.confirm("အကောင့်မှ ထွက်မှာ သေချာပါသလား။")) return; await supabase.auth.signOut(); router.replace("/login"); router.refresh(); }
 
   const currentOrders = useMemo(() => orders.filter(o => !["delivered", "cancelled"].includes(o.status)), [orders]);
   const historyOrders = useMemo(() => orders.filter(o => ["delivered", "cancelled"].includes(o.status)).filter(o => historyFilter === "all" || o.status === historyFilter).filter(o => {
@@ -288,19 +193,10 @@ export default function AccountPage() {
         {historyOrders.length === 0 ? <p className="rounded-xl bg-[#fffaf3] p-5 text-center text-sm text-stone-500">မှတ်တမ်း မတွေ့ပါ။</p> : <div className="space-y-4">{historyGroups.map(({ date, orders: dayOrders }) => <div key={date}><h3 className="mb-2 text-xs font-bold text-[#916b2d]">{date}</h3><div className="space-y-2">{dayOrders.map(o => <article key={o.id} className="rounded-xl border border-[#eadcc5] p-3"><button onClick={() => setExpanded(expanded === o.id ? "" : o.id)} className="flex w-full justify-between gap-3 text-left"><span><b className="text-[#791e30]">{o.order_number || o.id.slice(0,8)}</b></span><span className="text-right"><b>{money(o.total_mmk)}</b><span className="mt-1 block text-xs text-[#916b2d]">{label(o)}</span></span></button>{expanded === o.id && <div className="mt-3 space-y-2 border-t pt-3">{itemForOrder(o.id).map(i => <div key={i.id} className="flex items-center gap-2 text-sm">{productImage(i.product_name_my, i.product_id ? productImages[i.product_id] : null) && <img src={productImage(i.product_name_my, i.product_id ? productImages[i.product_id] : null) || ""} alt="" className="h-10 w-10 rounded object-cover"/>}<span className="flex-1">{i.product_name_my} · {i.variant_label} × {i.quantity}</span><b>{money(i.line_total_mmk)}</b></div>)}<button onClick={() => { const previous = itemForOrder(o.id); const next = [...cart]; previous.forEach(i => { const found = next.find(x => x.product_id === i.product_id && x.variant_id === (i.variant_id || "")); if (found) found.quantity += i.quantity; else next.push({ product_id: i.product_id || "", product_name_my: i.product_name_my, variant_id: i.variant_id || "", variant_label: i.variant_label || "", quantity: i.quantity, unit_price_mmk: i.unit_price_mmk, image_url: i.product_id ? productImages[i.product_id] : null }); }); saveCart(next); setMessage("ဈေးခြင်းထဲ ပြန်ထည့်ပြီးပါပြီ။"); }} className="w-full rounded-lg border border-[#b99558] p-2 text-xs font-bold text-[#791e30]">ထပ်မံဝယ်ယူရန်</button></div>}</article>)}</div></div>)}</div>}
       </section>
 
-      <section className="rounded-2xl border border-[#eadcc5] bg-white p-4 shadow-sm">
-        <h2 className="mb-3 text-lg font-bold text-[#791e30]">အကောင့်ဆက်တင်များ</h2>
-        <div className="mb-4 flex flex-col items-center gap-3 rounded-xl bg-[#fffaf3] p-4">
-          <img src={avatarPreview || avatarUrl || "/pyinsara-logo.jpg"} alt="Profile ပုံ" className="h-24 w-24 rounded-full border-2 border-[#b99558] bg-white object-cover"/>
-          <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={e => chooseAvatar(e.target.files?.[0] || null)}/>
-          <button type="button" onClick={() => avatarInputRef.current?.click()} className="rounded-lg border border-[#b99558] px-4 py-2 text-sm font-bold text-[#791e30]">Gallery မှ Profile ပုံရွေးရန်</button>
-          {avatarFile && <><p className="text-xs text-stone-500">{avatarFile.name}</p><button type="button" disabled={avatarUploading} onClick={() => void uploadAvatar()} className="rounded-lg bg-[#791e30] px-5 py-2 text-sm font-bold text-white disabled:opacity-50">{avatarUploading ? "တင်နေသည်..." : "Profile ပုံ သိမ်းမည်"}</button></>}
-        </div>
-        <form onSubmit={saveProfile} className="space-y-3"><label className="block text-sm">အမည်<input required value={name} onChange={e => setName(e.target.value)} className="mt-1 w-full rounded-lg border p-3"/></label><label className="block text-sm">ဖုန်းနံပါတ်<input value={phone} readOnly className="mt-1 w-full rounded-lg border bg-stone-50 p-3 text-stone-500"/></label><label className="block text-sm">နေရပ်လိပ်စာ<textarea required value={address} onChange={e => setAddress(e.target.value)} className="mt-1 w-full rounded-lg border p-3"/></label><button disabled={saving} className="w-full rounded-xl bg-[#791e30] p-3 font-bold text-white">{saving ? "သိမ်းဆည်းနေသည်..." : "ကိုယ်ရေးအချက်အလက် သိမ်းမည်"}</button></form>
-        <div className="my-4 border-t border-[#eadcc5]"/><h3 className="mb-3 font-bold text-[#791e30]">Password ပြောင်းရန်</h3><form onSubmit={changePassword} className="space-y-3"><input type="password" required value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} placeholder="လက်ရှိ Password" className="w-full rounded-lg border p-3"/><input type="password" required value={newPassword} onChange={e => setNewPassword(e.target.value)} placeholder="Password အသစ် (အနည်းဆုံး ၈ လုံး)" className="w-full rounded-lg border p-3"/><input type="password" required value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="Password အသစ် ထပ်ထည့်ပါ" className="w-full rounded-lg border p-3"/><button disabled={saving} className="w-full rounded-xl border border-[#b99558] p-3 font-bold text-[#791e30]">Password ပြောင်းမည်</button></form>
-        <div className="my-4 border-t border-[#eadcc5]"/>
-        <button type="button" onClick={logout} className="w-full rounded-xl border border-red-300 bg-white p-3 font-bold text-red-700">အကောင့်မှ ထွက်မည်</button>
-      </section>
+      <Link href="/account/settings" className="flex items-center gap-2 rounded-2xl border border-[#eadcc5] bg-white p-4 font-bold text-[#791e30] shadow-sm">
+        <span className="flex-1">⚙️ ဆက်တင်</span>
+        <span aria-hidden="true">›</span>
+      </Link>
     </div>
   </main>;
 }

@@ -359,7 +359,9 @@ export default function OrderDetailPage() {
 
           {order.payment_status !== "paid" &&
             order.status !== "cancelled" &&
-            order.payment_status !== "refunded" && (
+            order.payment_method !== "cod" &&
+            order.payment_status !== "refunded" &&
+            order.payment_status !== "refund_pending" && (
               <Link
                 href={`/orders/${order.id}/payment`}
                 className="mt-6 block rounded-xl bg-gradient-to-r from-[#991b25] to-[#74121b] px-4 py-3.5 text-center font-bold text-white shadow-sm transition hover:brightness-110"

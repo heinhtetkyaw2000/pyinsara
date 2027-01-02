@@ -27,23 +27,39 @@ self.addEventListener("push", (event) => {
     icon: payload.icon || "/pyinsara-logo.jpg",
     badge: payload.badge || "/pyinsara-logo.jpg",
     tag: payload.tag || undefined,
-    data: { url: payload.url || "/" },
+    data: { url: payload.url || (payload.data && payload.data.url) || "/" },
   };
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl =
+  const raw =
     (event.notification.data && event.notification.data.url) || "/";
+  // Same-origin only; payloads may carry a relative deep link.
+  let targetUrl;
+  try {
+    const parsed = new URL(raw, self.location.origin);
+    targetUrl =
+      parsed.origin === self.location.origin
+        ? parsed.href
+        : self.location.origin + "/";
+  } catch {
+    targetUrl = self.location.origin + "/";
+  }
   event.waitUntil(
     self.clients
       .matchAll({ type: "window", includeUncontrolled: true })
-      .then((clients) => {
+      .then(async (clients) => {
         for (const client of clients) {
           if (new URL(client.url).origin === self.location.origin) {
-            client.navigate(targetUrl);
-            return client.focus();
+            // SPA navigate via DeepLinkHandler; fall back to full navigate.
+            client.postMessage({ type: "pyinsara-navigate", url: targetUrl });
+            await client.focus();
+            if (new URL(client.url).href !== targetUrl) {
+              try { await client.navigate(targetUrl); } catch {}
+            }
+            return;
           }
         }
         return self.clients.openWindow(targetUrl);

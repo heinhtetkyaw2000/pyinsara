@@ -1,12 +1,8 @@
 /**
- * Web Push subscribe helper (scaffold).
- *
- * No-ops unless NEXT_PUBLIC_VAPID_PUBLIC_KEY is configured, so this is safe
- * to ship before VAPID keys exist. Nothing calls subscribeToPush() yet —
- * wire it to an explicit user action (e.g. a settings toggle) so the
- * browser permission prompt never appears unprompted. Sending pushes also
- * still needs a server-side sender with the VAPID private key; this helper
- * only registers the subscription via /api/push/subscribe.
+ * Web Push client helper.
+ * No-ops unless NEXT_PUBLIC_VAPID_PUBLIC_KEY is configured. Subscribe is
+ * only called from the settings toggle (explicit user action). Sending is
+ * done server-side by /api/push/send (see src/lib/push-server.ts).
  */
 
 export type PushSubscribeResult =
@@ -97,4 +93,53 @@ export async function unsubscribeFromPush(): Promise<PushSubscribeResult> {
   } catch {
     return { ok: false, reason: "error" };
   }
+}
+
+/** Current toggle state for the settings UI. */
+export async function getPushState(): Promise<{
+  configured: boolean;
+  supported: boolean;
+  permission: NotificationPermission | "unsupported";
+  subscribed: boolean;
+}> {
+  const supported =
+    typeof window !== "undefined" &&
+    "serviceWorker" in navigator &&
+    "PushManager" in window &&
+    "Notification" in window;
+  if (!supported) {
+    return { configured: isPushConfigured(), supported, permission: "unsupported", subscribed: false };
+  }
+  let subscribed = false;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration("/sw.js");
+    subscribed = Boolean(await registration?.pushManager.getSubscription());
+  } catch { /* ignore */ }
+  return {
+    configured: isPushConfigured(),
+    supported,
+    permission: Notification.permission,
+    subscribed,
+  };
+}
+
+/**
+ * Fire-and-forget push trigger after creating a chat message / order /
+ * wallet request. Never throws and never blocks the main flow.
+ */
+export function triggerPush(
+  payload:
+    | { kind: "chat"; messageId: string }
+    | { kind: "order"; orderId: string }
+    | { kind: "wallet-request" }
+    | { kind: "wallet-review"; requestId: string }
+): void {
+  try {
+    void fetch("/api/push/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      keepalive: true,
+    }).catch(() => null);
+  } catch { /* ignore */ }
 }

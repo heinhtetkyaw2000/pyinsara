@@ -1,7 +1,7 @@
 "use client";
 
 import OwlLoader from "@/components/owl-loader";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 
 type Order = {
@@ -21,6 +21,8 @@ type Order = {
   total_mmk: number;
   created_at: string;
   proof_url?: string;
+  proof_id?: string;
+  proof_status?: string;
 };
 
 type Item = {
@@ -42,7 +44,7 @@ const money = (n: number) =>
 
 const labels: Record<string, string> = {
   pending: "အမှာစာအသစ်",
-  confirmed: "ငွေလက်ခံရရှိပါပြီ",
+  confirmed: "အတည်ပြုပြီး",
   packing: "ပစ္စည်းထုပ်ပိုးနေပါပြီ",
   shipped: "ပို့ဆောင်နေပါပြီ",
   delivered: "လက်ခံရရှိပါပြီ",
@@ -55,12 +57,14 @@ const paymentLabels: Record<string, string> = {
   paid: "ငွေလက်ခံပြီး",
   failed: "ငွေပေးချေမှု မအောင်မြင်ပါ",
   refunded: "ငွေပြန်အမ်းပြီး",
+  refund_pending: "ငွေပြန်အမ်းရန် ကျန်ရှိ",
 };
 
 export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
+  const busyRef = useRef(false);
   const [selected, setSelected] = useState<Order | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [proofUrl, setProofUrl] = useState("");
@@ -89,29 +93,38 @@ export default function AdminOrdersPage() {
     const ids = rows.map((o) => o.id);
 
     if (ids.length) {
-      const { data: proofs } = await supabase
+      let proofsRes = await supabase
         .from("payment_proofs")
-        .select("order_id,proof_image_url")
-        .in("order_id", ids);
+        .select("id,order_id,proof_image_url,status,created_at")
+        .in("order_id", ids)
+        .order("created_at", { ascending: false });
+      if (proofsRes.error) {
+        proofsRes = await supabase
+          .from("payment_proofs")
+          .select("id,order_id,proof_image_url,status")
+          .in("order_id", ids) as typeof proofsRes;
+      }
 
-      const proofMap = new Map<string, string>();
-
-      for (const proof of proofs || []) {
-        if (!proof.proof_image_url) continue;
-
-        const { data: signed } = await supabase.storage
-          .from("payment-proofs")
-          .createSignedUrl(proof.proof_image_url, 3600);
-
-        if (signed?.signedUrl) {
-          proofMap.set(proof.order_id, signed.signedUrl);
+      // Latest proof per order wins (rows are newest-first when possible).
+      const proofMap = new Map<string, { url?: string; id: string; status: string }>();
+      for (const proof of proofsRes.data || []) {
+        if (proofMap.has(proof.order_id)) continue;
+        let url: string | undefined;
+        if (proof.proof_image_url) {
+          const { data: signed } = await supabase.storage
+            .from("payment-proofs")
+            .createSignedUrl(proof.proof_image_url, 3600);
+          url = signed?.signedUrl;
         }
+        proofMap.set(proof.order_id, { url, id: proof.id, status: proof.status });
       }
 
       setOrders(
         rows.map((o) => ({
           ...o,
-          proof_url: proofMap.get(o.id),
+          proof_url: proofMap.get(o.id)?.url,
+          proof_id: proofMap.get(o.id)?.id,
+          proof_status: proofMap.get(o.id)?.status,
         }))
       );
     } else {
@@ -143,7 +156,7 @@ export default function AdminOrdersPage() {
     setItems([]);
     setProofUrl("");
 
-    const [{ data: orderItems, error }, { data: proof }] =
+    const [{ data: orderItems, error }, proofRes] =
       await Promise.all([
         supabase
           .from("order_items")
@@ -154,8 +167,10 @@ export default function AdminOrdersPage() {
 
         supabase
           .from("payment_proofs")
-          .select("proof_image_url,status")
+          .select("id,proof_image_url,status,created_at")
           .eq("order_id", order.id)
+          .order("created_at", { ascending: false })
+          .limit(1)
           .maybeSingle(),
       ]);
 
@@ -163,6 +178,17 @@ export default function AdminOrdersPage() {
       setMessage(error.message);
     } else {
       setItems((orderItems || []) as Item[]);
+    }
+
+    let proof = proofRes.data;
+    if (proofRes.error) {
+      const retry = await supabase
+        .from("payment_proofs")
+        .select("id,proof_image_url,status")
+        .eq("order_id", order.id)
+        .limit(1)
+        .maybeSingle();
+      proof = retry.data as typeof proof;
     }
 
     if (proof?.proof_image_url) {
@@ -177,117 +203,178 @@ export default function AdminOrdersPage() {
   }
 
   async function changeStatus(order: Order, value: string) {
-    if (busy) return;
-
-    if (
-      value === "shipped" &&
-      order.status !== "packing"
-    ) {
+    if (busyRef.current) return;
+    if (value === "shipped" && order.status !== "packing") {
       setMessage("ပစ္စည်းထုပ်ပိုးပြီးမှ ပို့ဆောင်မှုအဆင့် ပြောင်းနိုင်ပါသည်။");
       return;
     }
-
+    if (value === "delivered" && order.status !== "shipped") {
+      setMessage("ပို့ဆောင်ပြီးမှ လက်ခံရရှိအဆင့် ပြောင်းနိုင်ပါသည်။");
+      return;
+    }
+    busyRef.current = true;
     setBusy(order.id);
     setMessage("");
-
-    const patch: Record<string, unknown> = {
-      status: value,
-      updated_at: new Date().toISOString(),
-    };
-
-    if (value === "shipped") {
-      patch.shipped_at = new Date().toISOString();
-    }
-
-    const { error } = await supabase
-      .from("orders")
-      .update(patch)
-      .eq("id", order.id);
-
-    if (error) {
-      setMessage(error.message);
-    } else {
-      setMessage("အမှာစာအခြေအနေ ပြောင်းလဲပြီးပါပြီ။");
-      await loadOrders();
-
-      if (selected?.id === order.id) {
-        setSelected({ ...order, status: value });
+    try {
+      const patch: Record<string, unknown> = {
+        status: value,
+        updated_at: new Date().toISOString(),
+      };
+      if (value === "shipped") patch.shipped_at = new Date().toISOString();
+      const { data, error } = await supabase
+        .from("orders").update(patch)
+        .eq("id", order.id).eq("status", order.status)
+        .select("id").maybeSingle();
+      if (error) {
+        setMessage(error.message);
+      } else if (!data) {
+        setMessage("အမှာစာအခြေအနေ ပြောင်းသွားပြီးဖြစ်သည်။ ပြန်လည်ရယူပြီး စစ်ပါ။");
+        await loadOrders();
+      } else {
+        setMessage("အမှာစာအခြေအနေ ပြောင်းလဲပြီးပါပြီ။");
+        await loadOrders();
+        if (selected?.id === order.id) setSelected({ ...order, status: value });
       }
+    } finally {
+      busyRef.current = false;
+      setBusy("");
     }
-
-    setBusy("");
   }
 
   async function confirmPayment(order: Order) {
-    if (busy) return;
-
-    if (
-      order.payment_method !== "cod" &&
-      !order.proof_url
-    ) {
+    if (busyRef.current) return;
+    const isCod = order.payment_method === "cod";
+    if (!isCod && order.payment_status !== "paid" && !order.proof_url) {
       setMessage("ငွေလွှဲပြေစာပုံ မတွေ့ပါ။ ပြေစာကို အရင်စစ်ဆေးပါ။");
       return;
     }
+    if (!confirm(
+      isCod
+        ? `${order.order_number} ကို အတည်ပြုမှာ သေချာပါသလား။ ငွေကို ပစ္စည်းရောက်မှ ကောက်ခံရပါမည်။`
+        : `${order.order_number} အတွက် ငွေလက်ခံရရှိကြောင်း အတည်ပြုမှာ သေချာပါသလား။`
+    )) return;
 
-    if (
-      !confirm(
-        `${order.order_number} အတွက် ငွေလက်ခံရရှိကြောင်း အတည်ပြုမှာ သေချာပါသလား။`
-      )
-    ) {
-      return;
-    }
-
+    busyRef.current = true;
     setBusy(order.id);
     setMessage("");
-
-    const { error } = await supabase
-      .from("orders")
-      .update({
-        payment_status: "paid",
+    try {
+      // COD: confirm the order only; payment stays unpaid until collected.
+      const patch: Record<string, unknown> = {
         status: "confirmed",
         updated_at: new Date().toISOString(),
-      })
-      .eq("id", order.id)
-      .eq("status", "pending");
-
-    if (error) {
-      setMessage(error.message);
-      setBusy("");
-      return;
-    }
-
-    if (order.payment_method !== "cod") {
-      const { error: proofError } = await supabase
-        .from("payment_proofs")
-        .update({ status: "verified" })
-        .eq("order_id", order.id);
-
-      if (proofError) {
-        setMessage(
-          "ငွေလက်ခံပြီးပါပြီ။ ပြေစာအခြေအနေ ပြောင်းရာတွင် အမှားရှိသည်: " +
-            proofError.message
-        );
-      } else {
-        setMessage("ငွေလက်ခံပြီး အမှာစာ Confirm ဖြစ်ပါပြီ။");
+      };
+      if (!isCod) patch.payment_status = "paid";
+      const { data, error } = await supabase
+        .from("orders").update(patch)
+        .eq("id", order.id).eq("status", "pending")
+        .select("id").maybeSingle();
+      if (error) { setMessage(error.message); return; }
+      if (!data) {
+        setMessage("အမှာစာအခြေအနေ ပြောင်းသွားပြီးဖြစ်သည်။ ပြန်လည်ရယူပြီး စစ်ပါ။");
+        await loadOrders();
+        return;
       }
-    } else {
-      setMessage("အမှာစာ Confirm ဖြစ်ပါပြီ။");
+      if (!isCod) {
+        // Verify the specific latest proof only.
+        let proofId = order.proof_id;
+        if (!proofId) {
+          const { data: latest } = await supabase
+            .from("payment_proofs").select("id")
+            .eq("order_id", order.id)
+            .order("created_at", { ascending: false }).limit(1).maybeSingle();
+          proofId = latest?.id;
+        }
+        if (proofId) {
+          const { error: proofError } = await supabase
+            .from("payment_proofs").update({ status: "verified" }).eq("id", proofId);
+          setMessage(proofError
+            ? "ငွေလက်ခံပြီးပါပြီ။ ပြေစာအခြေအနေ ပြောင်းရာတွင် အမှားရှိသည်: " + proofError.message
+            : "ငွေလက်ခံပြီး အမှာစာ Confirm ဖြစ်ပါပြီ။");
+        } else {
+          setMessage("ငွေလက်ခံပြီး အမှာစာ Confirm ဖြစ်ပါပြီ။");
+        }
+      } else {
+        setMessage("အမှာစာ အတည်ပြုပြီးပါပြီ။ ငွေကို ပစ္စည်းရောက်မှ ကောက်ခံပါ။");
+      }
+      await loadOrders();
+    } finally {
+      busyRef.current = false;
+      setBusy("");
     }
+  }
 
-    await loadOrders();
-    setBusy("");
+  async function collectPayment(order: Order) {
+    if (busyRef.current) return;
+    if (!confirm(`${order.order_number} အတွက် ငွေ ${money(order.total_mmk)} ကောက်ခံပြီးကြောင်း မှတ်မှာ သေချာပါသလား။`)) return;
+    busyRef.current = true;
+    setBusy(order.id);
+    setMessage("");
+    try {
+      const { data, error } = await supabase
+        .from("orders")
+        .update({ payment_status: "paid", updated_at: new Date().toISOString() })
+        .eq("id", order.id)
+        .eq("status", order.status)
+        .eq("payment_status", order.payment_status)
+        .select("id").maybeSingle();
+      if (error) setMessage(error.message);
+      else if (!data) {
+        setMessage("အမှာစာအခြေအနေ ပြောင်းသွားပြီးဖြစ်သည်။ ပြန်လည်ရယူပြီး စစ်ပါ။");
+        await loadOrders();
+      } else {
+        setMessage("ငွေကောက်ခံပြီးကြောင်း မှတ်ပြီးပါပြီ။");
+        await loadOrders();
+      }
+    } finally {
+      busyRef.current = false;
+      setBusy("");
+    }
   }
 
   async function cancel(order: Order) {
-    if (
-      !confirm(
-        `${order.order_number} ကို ပယ်ဖျက်မှာ သေချာပါသလား။`
-      )
-    ) {
-      return;
+    if (busyRef.current) return;
+    const paid = order.payment_status === "paid";
+    if (!confirm(
+      paid
+        ? `${order.order_number} ကို ပယ်ဖျက်မှာ သေချာပါသလား။ ငွေလက်ခံထားပြီးဖြစ်သဖြင့် ဝယ်သူထံ ငွေပြန်အမ်းရန် လိုအပ်ပါမည်။`
+        : `${order.order_number} ကို ပယ်ဖျက်မှာ သေချာပါသလား။`
+    )) return;
+    busyRef.current = true;
+    setBusy(order.id);
+    setMessage("");
+    try {
+      const patch: Record<string, unknown> = {
+        status: "cancelled",
+        updated_at: new Date().toISOString(),
+      };
+      if (paid) patch.payment_status = "refund_pending";
+      let { data, error } = await supabase
+        .from("orders").update(patch)
+        .eq("id", order.id).eq("status", order.status)
+        .select("id").maybeSingle();
+      let refundNote = paid ? " ငွေပြန်အမ်းရန် ကျန်ရှိနေပါသည်။" : "";
+      if (error && paid && (error.code === "23514" || /check|payment_status/i.test(error.message))) {
+        // refund_pending not allowed by constraint yet: cancel, keep paid.
+        const retry = await supabase
+          .from("orders")
+          .update({ status: "cancelled", updated_at: new Date().toISOString() })
+          .eq("id", order.id).eq("status", order.status)
+          .select("id").maybeSingle();
+        data = retry.data; error = retry.error;
+        refundNote = " ငွေပြန်အမ်းမှု အခြေအနေ မှတ်၍ မရသေးပါ။ ဝယ်သူထံ ငွေပြန်အမ်းရန် ကိုယ်တိုင် မှတ်သားထားပါ။";
+      }
+      if (error) setMessage(error.message);
+      else if (!data) {
+        setMessage("အမှာစာအခြေအနေ ပြောင်းသွားပြီးဖြစ်သည်။ ပြန်လည်ရယူပြီး စစ်ပါ။");
+        await loadOrders();
+      } else {
+        setMessage("အမှာစာ ပယ်ဖျက်ပြီးပါပြီ။" + refundNote);
+        await loadOrders();
+      }
+    } finally {
+      busyRef.current = false;
+      setBusy("");
     }
-
-    await changeStatus(order, "cancelled");
   }
 
   const visible =
@@ -421,8 +508,8 @@ export default function AdminOrdersPage() {
                     <button
                       disabled={
                         busy === order.id ||
-                        order.payment_status === "paid" ||
                         (order.payment_method !== "cod" &&
+                          order.payment_status !== "paid" &&
                           !order.proof_url)
                       }
                       onClick={() => void confirmPayment(order)}
@@ -457,6 +544,28 @@ export default function AdminOrdersPage() {
                       ပို့ဆောင်နေပါပြီ
                     </button>
                   )}
+
+                  {order.status === "shipped" && (
+                    <button
+                      disabled={busy === order.id}
+                      onClick={() => void changeStatus(order, "delivered")}
+                      className="rounded-xl bg-[#b99558] px-4 py-2 text-sm font-bold text-white disabled:opacity-40"
+                    >
+                      လက်ခံရရှိပါပြီ
+                    </button>
+                  )}
+
+                  {order.payment_method === "cod" &&
+                    ["confirmed", "delivered"].includes(order.status) &&
+                    !["paid", "refunded", "refund_pending"].includes(order.payment_status) && (
+                      <button
+                        disabled={busy === order.id}
+                        onClick={() => void collectPayment(order)}
+                        className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-40"
+                      >
+                        ငွေကောက်ခံပြီး
+                      </button>
+                    )}
 
                   {["pending", "confirmed", "packing"].includes(
                     order.status

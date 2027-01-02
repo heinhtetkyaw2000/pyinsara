@@ -1320,6 +1320,11 @@ export default function DhammaPage() {
               videos: [
                 { id: "rgh9M02N0u8", title: "ဥပါဒါန်အကြောင်း" },
                 { id: "ALKCnTF5g_Y", title: "ကံတက်ခြင်းနှင့် အရှိန်သဘောတရား" },
+                { id: "URO7XvqzRkg", title: "လောကဓံကို ရင်ဆိုင်ရန် စိတ်ကို လေ့ကျင့်ခြင်း" },
+                { id: "5opxirDf6tk", title: "အတတ်ပညာနှင့် အသိပညာ" },
+                { id: "6FnTvvxt_c0", title: "အတ္တနှင့် အနတ္တ သဘောတရား" },
+                { id: "NnjmqdaHjXU", title: "လူမိုက်နှစ်ထပ်ကွမ်းနှင့် သောတာပန်" },
+                { id: "l15zPc8oqmw", title: "အမှားကို မကြောက်နဲ့၊ အမှားမပြင်ရဲမှာသာ ကြောက်" },
               ],
             },
             {
@@ -1327,12 +1332,37 @@ export default function DhammaPage() {
               videos: [
                 { id: "pszEQdkHXUQ", title: "စိတ်ပိုင်း အပိုင်း ၁" },
                 { id: "i86kaKEejIk", title: "ပကိဏ်းပိုင်း အပိုင်း ၃" },
+                { id: "GFDq0OLS2s0", title: "ဝီထိမုတ္တပိုင်း အပိုင်း (၁၈)" },
+                { id: "-PfAKR3M8Xg", title: "ဝီထိပိုင်း အပိုင်း (၂)" },
+                { id: "CPQa9rWCy3c", title: "ဋီကာကျော် ဒုတိယဆင့် ဝီထိပိုင်း (၂၈-၁၀-၂)" },
+                { id: "f5R_D7upeMU", title: "ပါရာယနဒေသနာသုတ် (၃၈-၃)" },
               ],
             },
             {
               person: "ဦးဆန်းလွင်",
               videos: [
                 { id: "EHXJyMVR7Tc", title: "ပဋိစ္စသမုပ္ပါဒ်မှာ ဒိဋ္ဌိဖြတ်နည်း" },
+              ],
+            },
+            {
+              person: "ဦးဆန်းလင်း (ဆည်မြောင်း)",
+              videos: [
+                { id: "Z82NFdjlpjY", title: "နိဗ္ဗာန်ဟာ အဇ္ဈတ္တလား ဗဟိဒ္ဓလား" },
+                { id: "Q-cy6kMIMLU", title: "ငါးပါးသီလမှာ ဘယ်ဟာအပြစ်ကြီးဆုံးလဲ" },
+                { id: "kanTq8EsSZM", title: "ကာမေသုမိစ္ဆာစာရာ (ငါးပါးသီလ)" },
+              ],
+            },
+            {
+              person: "မိုးကုတ်ဆရာတော်ကြီး",
+              videos: [
+                { id: "mY3bFUB_Pv0", title: "ဖြစ်ပျက်နှင့်မဂ်မှာ ကိလေသာကြားမခိုပါစေနဲ့ (၁၅-၂-၁၉၆၀)" },
+                { id: "3OTAv-3p_UU", title: "ဒုက္ခခြောက်မျိုး တရားတော်" },
+              ],
+            },
+            {
+              person: "သစ္စာရွှေစည်ဆရာတော်",
+              videos: [
+                { id: "fAyOdeCN03Y", title: "သူလည်းဧည့်သည် ကိုယ်လည်းဧည့်သည်" },
               ],
             },
           ].map((group) => (

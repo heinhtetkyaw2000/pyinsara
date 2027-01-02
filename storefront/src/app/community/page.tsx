@@ -5,6 +5,7 @@ import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import OwlLoader from "@/components/owl-loader";
 import { QRCodeSVG } from "qrcode.react";
+import { notificationUrl } from "@/lib/notification-link";
 import { useRouter } from "next/navigation";
 
 type Room = {
@@ -488,7 +489,8 @@ const loadCommunity = useCallback(async () => {
           const { count, error: countError } = await query;
           return [row.room_id, countError ? 0 : (count || 0)] as const;
         }));
-        setUnreadCounts(Object.fromEntries(counts));
+        const readMap = (() => { try { return JSON.parse(localStorage.getItem("pyinsara-read-rooms") || "{}"); } catch { return {}; } })();
+        setUnreadCounts(Object.fromEntries(counts.map(([rid, c]) => [rid, readMap[rid] && Date.now() - new Date(readMap[rid]).getTime() < 60000 ? 0 : c])));
       } else {
         setUnreadCounts({});
       }
@@ -686,7 +688,11 @@ const loadCommunity = useCallback(async () => {
   useEffect(() => {
     const refreshFromRealtime = () => { void loadCommunity(); };
     window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
-    return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
+    const onRead = (e: Event) => { const rid = (e as CustomEvent).detail?.roomId; if (rid) setUnreadCounts((prev) => ({ ...prev, [rid]: 0 })); };
+    window.addEventListener("pyinsara:room-read", onRead);
+    const onFocus = () => { void loadCommunity(); };
+    window.addEventListener("focus", onFocus);
+    return () => { window.removeEventListener("pyinsara:data-changed", refreshFromRealtime); window.removeEventListener("pyinsara:room-read", onRead); window.removeEventListener("focus", onFocus); };
   }, [loadCommunity]);
 
   useEffect(() => {
@@ -1163,14 +1169,14 @@ const visibleRooms = useMemo(() => {
             {notifications.length === 0 ? (
               <p className="py-4 text-center text-sm text-stone-500">အသိပေးချက် မရှိသေးပါ။</p>
             ) : notifications.map((item, index) => (
-              <div key={item.id || index} className="border-b border-[#f1e8dd] py-2 last:border-0">
+              <button type="button" key={item.id || index} onClick={() => { setNotificationsOpen(false); router.push(notificationUrl(item)); }} className="block w-full border-b border-[#f1e8dd] py-2 text-left last:border-0">
                 <p className="text-sm">{notificationText(item)}</p>
                 {item.created_at && (
                   <p className="mt-0.5 text-[11px] text-stone-400">
                     {new Date(item.created_at).toLocaleString("my-MM")}
                   </p>
                 )}
-              </div>
+              </button>
             ))}
           </div>
         )}
@@ -1306,8 +1312,10 @@ const visibleRooms = useMemo(() => {
                     >
                       <Link
                         href={`/community/rooms/${room.id}`}
+                        prefetch
                         onClick={(e) => {
-                          if (Date.now() < suppressClickUntil.current) e.preventDefault();
+                          if (Date.now() < suppressClickUntil.current) { e.preventDefault(); return; }
+                          setUnreadCounts((prev) => ({ ...prev, [room.id]: 0 }));
                         }}
                         className="flex min-w-0 flex-1 items-center gap-3"
                       >

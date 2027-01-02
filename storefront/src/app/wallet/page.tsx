@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import OwlLoader from "@/components/owl-loader";
 
@@ -89,6 +89,21 @@ function descriptionText(t: Transaction) {
 }
 
 // RPC မရှိသေးလျှင် (SQL မပြေးရသေးလျှင်) PostgREST က ပြန်ပေးသော အမှား
+function isMissingColumn(error: { code?: string; message?: string } | null, column?: string) {
+  if (!error) return false;
+  const m = (error.message || "").toLowerCase();
+  const generic = error.code === "42703" || error.code === "PGRST204" ||
+    m.includes("could not find") || m.includes("schema cache") ||
+    (m.includes("column") && m.includes("does not exist"));
+  return generic && (!column || m.includes(column.toLowerCase()));
+}
+function isMissingTable(error: { code?: string; message?: string } | null) {
+  if (!error) return false;
+  const m = (error.message || "").toLowerCase();
+  return error.code === "42P01" || error.code === "PGRST205" ||
+    (m.includes("could not find the table") || (m.includes("relation") && m.includes("does not exist")));
+}
+
 function isMissingRpc(error: { code?: string; message?: string } | null) {
   if (!error) return false;
   const message = (error.message || "").toLowerCase();
@@ -125,6 +140,10 @@ export default function WalletPage() {
   const [transferAmount, setTransferAmount] = useState("");
   const [transferNote, setTransferNote] = useState("");
   const [transferring, setTransferring] = useState(false);
+  const requestGuard = useRef(false);
+  const transferGuard = useRef(false);
+  const requestIdemRef = useRef<{ fingerprint: string; key: string } | null>(null);
+  const transferIdemRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
   async function loadWallet(uid: string) {
     const [accountResult, requestResult, transactionResult] = await Promise.all([
@@ -193,7 +212,7 @@ export default function WalletPage() {
 
   async function submitRequest(e: React.FormEvent) {
     e.preventDefault();
-    if (!user) return;
+    if (!user || requestGuard.current) return;
 
     const value = Number(amount);
     if (!Number.isSafeInteger(value) || value <= 0) {
@@ -225,6 +244,17 @@ export default function WalletPage() {
       return;
     }
 
+    // Idempotency key per request intent; same intent retry reuses it.
+    const fingerprint = JSON.stringify({
+      type, value, method, reference: reference.trim(),
+      payoutName: payoutName.trim(), payoutNumber: payoutNumber.trim(),
+    });
+    if (requestIdemRef.current?.fingerprint !== fingerprint) {
+      requestIdemRef.current = { fingerprint, key: crypto.randomUUID() };
+    }
+    const idemKey = requestIdemRef.current.key;
+
+    requestGuard.current = true;
     setSubmitting(true);
     setNotice("");
 
@@ -233,19 +263,21 @@ export default function WalletPage() {
     if (proof && type === "topup") {
       if (!["image/jpeg", "image/png", "image/webp"].includes(proof.type) || proof.size > 5 * 1024 * 1024) {
         setNotice("JPG, PNG, WebP ပုံသာရပြီး 5MB အောက် ဖြစ်ရပါမယ်။");
+        requestGuard.current = false;
         setSubmitting(false);
         return;
       }
 
       const ext = proof.name.split(".").pop() || "jpg";
-      proofPath = `${user.id}/${crypto.randomUUID()}.${ext}`;
+      proofPath = `${user.id}/${idemKey}.${ext}`;
 
       const { error: uploadError } = await supabase.storage
         .from("wallet-proofs")
-        .upload(proofPath, proof, { contentType: proof.type });
+        .upload(proofPath, proof, { contentType: proof.type, upsert: true });
 
       if (uploadError) {
         setNotice(uploadError.message);
+        requestGuard.current = false;
         setSubmitting(false);
         return;
       }
@@ -261,37 +293,51 @@ export default function WalletPage() {
       status: "pending",
     };
 
-    // payout column များသည် migration ပြီးမှ ရှိမည်ဖြစ်သောကြောင့် any သုံးသည်
     const insertRow: Record<string, unknown> =
       type === "withdraw"
-        ? {
-            ...baseRow,
-            payout_account_name: payoutName.trim(),
-            payout_account_number: payoutNumber.trim(),
-          }
+        ? { ...baseRow, payout_account_name: payoutName.trim(), payout_account_number: payoutNumber.trim() }
         : baseRow;
-    let { error } = await supabase
-      .from("wallet_requests")
-      .insert(insertRow as never);
 
-    // payout column များ မရှိသေးလျှင် (SQL မပြေးရသေးလျှင်) ထိုအချက်အလက်ကို
-    // ရည်ညွှန်းနံပါတ်ထဲ ထည့်ပြီး ပြန်တင်သည်၊ သို့မှသာ Admin မြင်နိုင်မည်။
-    if (error && type === "withdraw") {
-      const payoutText = `ငွေလက်ခံသူ: ${payoutName.trim()} / ${payoutNumber.trim()}`;
-      const retry = await supabase.from("wallet_requests").insert({
-        ...baseRow,
-        reference_number: baseRow.reference_number
-          ? `${payoutText} | ${baseRow.reference_number}`
-          : payoutText,
-      });
-      error = retry.error;
+    // Insert with idempotency_key; strip only columns proven missing.
+    // Withdraw payout fallback runs ONLY on payout column-missing errors,
+    // never on arbitrary errors (which could double-insert).
+    let row: Record<string, unknown> = { ...insertRow, idempotency_key: idemKey };
+    let error: { code?: string; message?: string } | null = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const res = await supabase.from("wallet_requests").insert(row as never);
+      error = res.error;
+      if (!error) break;
+      if (isMissingColumn(error, "idempotency_key") && "idempotency_key" in row) {
+        const { idempotency_key: _dropped, ...rest } = row;
+        row = rest;
+        continue;
+      }
+      if (type === "withdraw" &&
+          (isMissingColumn(error, "payout_account_name") ||
+           isMissingColumn(error, "payout_account_number")) &&
+          ("payout_account_name" in row || "payout_account_number" in row)) {
+        const payoutText = `ငွေလက်ခံသူ: ${payoutName.trim()} / ${payoutNumber.trim()}`;
+        const { payout_account_name: _n, payout_account_number: _num, ...rest } = row;
+        row = {
+          ...rest,
+          reference_number: baseRow.reference_number
+            ? `${payoutText} | ${baseRow.reference_number}`
+            : payoutText,
+        };
+        continue;
+      }
+      break;
     }
+    const alreadyRecorded = error?.code === "23505";
 
-    if (error) {
+    if (error && !alreadyRecorded) {
       if (proofPath) await supabase.storage.from("wallet-proofs").remove([proofPath]);
-      setNotice(error.message);
+      setNotice(error.message || "တောင်းဆိုမှု တင်မရပါ။ ထပ်ကြိုးစားပါ။");
     } else {
-      setNotice("တောင်းဆိုမှု တင်ပြီးပါပြီ။ စီမံခန့်ခွဲသူ စစ်ဆေးပေးပါမည်။");
+      requestIdemRef.current = null;
+      setNotice(alreadyRecorded
+        ? "ဤတောင်းဆိုမှုကို တင်ထားပြီးဖြစ်သည်။ စီမံခန့်ခွဲသူ စစ်ဆေးပေးပါမည်။"
+        : "တောင်းဆိုမှု တင်ပြီးပါပြီ။ စီမံခန့်ခွဲသူ စစ်ဆေးပေးပါမည်။");
       setAmount("");
       setReference("");
       setPayoutName("");
@@ -301,6 +347,7 @@ export default function WalletPage() {
       setTab("history");
     }
 
+    requestGuard.current = false;
     setSubmitting(false);
   }
 
@@ -337,7 +384,7 @@ export default function WalletPage() {
 
   async function submitTransfer(e: React.FormEvent) {
     e.preventDefault();
-    if (!user || !recipient) return;
+    if (!user || !recipient || transferGuard.current) return;
 
     const value = Number(transferAmount);
     if (!Number.isSafeInteger(value) || value <= 0) {
@@ -356,8 +403,49 @@ export default function WalletPage() {
     );
     if (!confirmed) return;
 
+    const fingerprint = JSON.stringify({
+      to: recipient.id, value, note: transferNote.trim(),
+    });
+    if (transferIdemRef.current?.fingerprint !== fingerprint) {
+      transferIdemRef.current = { fingerprint, key: crypto.randomUUID() };
+    }
+    const idemKey = transferIdemRef.current.key;
+
+    transferGuard.current = true;
     setTransferring(true);
     setNotice("");
+
+    // Claim this transfer intent before the RPC. Table may not exist yet
+    // (tolerant); a unique violation means this intent was already claimed.
+    // Schema (p0 migration): py_idempotency_keys(key PK, user_id, kind).
+    let claimColumn = "key";
+    let claim = await supabase.from("py_idempotency_keys").insert({
+      key: idemKey, user_id: user.id, kind: "wallet_transfer",
+    } as never);
+    if (claim.error && isMissingColumn(claim.error)) {
+      claimColumn = "idempotency_key";
+      claim = await supabase.from("py_idempotency_keys").insert({
+        idempotency_key: idemKey, user_id: user.id, scope: "wallet_transfer",
+      } as never);
+      if (claim.error && isMissingColumn(claim.error)) {
+        claim = await supabase.from("py_idempotency_keys")
+          .insert({ idempotency_key: idemKey } as never);
+      }
+    }
+    if (claim.error && claim.error.code === "23505") {
+      transferGuard.current = false;
+      setTransferring(false);
+      setNotice("ဤငွေလွှဲမှုကို လုပ်ဆောင်ထားပြီးဖြစ်နိုင်ပါသည်။ မှတ်တမ်းကို အရင်စစ်ပါ။");
+      await loadWallet(user.id);
+      return;
+    }
+    const claimed = !claim.error;
+    if (claim.error && !isMissingTable(claim.error)) {
+      transferGuard.current = false;
+      setTransferring(false);
+      setNotice("ငွေလွှဲ၍ မရပါ။ ထပ်ကြိုးစားပါ။");
+      return;
+    }
 
     const { data, error } = await supabase.rpc("py_wallet_transfer", {
       p_to_user: recipient.id,
@@ -365,9 +453,17 @@ export default function WalletPage() {
       p_note: transferNote.trim() || null,
     });
 
+    transferGuard.current = false;
     setTransferring(false);
 
     if (error) {
+      // Definite RPC rejection (not a lost response): release the claim
+      // so the user can retry the same intent.
+      const ambiguous = /fetch|network|failed to fetch/i.test(error.message || "");
+      if (claimed && !ambiguous) {
+        await supabase.from("py_idempotency_keys").delete().eq(claimColumn, idemKey);
+        transferIdemRef.current = null;
+      }
       setNotice(
         isMissingRpc(error)
           ? "ငွေလွှဲစနစ်ကို မကြာမီ ရရှိနိုင်ပါမည်။ စီမံခန့်ခွဲသူထံ ဆက်သွယ်ပါ။"
@@ -375,6 +471,7 @@ export default function WalletPage() {
       );
       return;
     }
+    transferIdemRef.current = null;
 
     if (data?.success) {
       setNotice(

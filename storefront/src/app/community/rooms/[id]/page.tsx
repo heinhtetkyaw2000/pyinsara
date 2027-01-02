@@ -328,6 +328,7 @@ export default function ChatRoomPage() {
     }
 
     setUserId(auth.user.id);
+    try { const k="pyinsara-read-rooms"; const m=JSON.parse(localStorage.getItem(k)||"{}"); m[roomId]=new Date().toISOString(); localStorage.setItem(k,JSON.stringify(m)); window.dispatchEvent(new CustomEvent("pyinsara:room-read",{detail:{roomId}})); } catch {}
 
     const { data: membership, error: memberError } = await supabase
       .from("py_community_members")
@@ -727,33 +728,18 @@ export default function ChatRoomPage() {
 
   async function sendMessage(e: React.FormEvent) {
     e.preventDefault();
-
     const content = draft.trim();
-    if (!content || !userId || sending) return;
+    if (!content || !userId) return;
     if (!checkCanSend()) return;
-
-    setSending(true);
     setError("");
-
-    const { error: sendError } = await supabase
-      .from("py_community_messages")
-      .insert({
-        room_id: roomId,
-        sender_id: userId,
-        message_type: "text",
-        content,
-        reply_to: replyTo?.id || null,
-      });
-
-    if (sendError) {
-      setError("စာပို့မရပါ။ " + sendError.message);
-    } else {
-      setDraft("");
-      setReplyTo(null);
-      await loadRoom();
-    }
-
-    setSending(false);
+    const replyId = replyTo?.id || null;
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const optimistic: Message = { id: tempId, room_id: roomId, sender_id: userId, message_type: "text", content, is_deleted: false, is_edited: false, reply_to: replyId, media_path: null, media_name: null, media_mime: null, media_size: null, created_at: new Date().toISOString() };
+    setMessages((prev) => [...prev, optimistic]);
+    setDraft(""); setReplyTo(null);
+    const { data, error: sendError } = await supabase.from("py_community_messages").insert({ room_id: roomId, sender_id: userId, message_type: "text", content, reply_to: replyId }).select("*").single();
+    if (sendError) { setMessages((prev) => prev.filter((m) => m.id !== tempId)); setDraft(content); setError("စာပို့မရပါ။ " + sendError.message); }
+    else if (data) setMessages((prev) => prev.map((m) => m.id === tempId ? (data as Message) : m));
   }
 
   async function sendSticker(sticker: (typeof STICKERS)[number]) {
@@ -779,7 +765,7 @@ export default function ChatRoomPage() {
     }
     setEmojiOpen(false);
     setReplyTo(null);
-    await loadRoom();
+    void loadRoom();
     setSending(false);
   }
 

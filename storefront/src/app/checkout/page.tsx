@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { triggerPush } from "@/lib/push";
 
 type CartItem = {
   product_id: string;
@@ -520,6 +521,7 @@ export default function CheckoutPage() {
           throw new Error("အမှာစာနံပါတ် မရရှိပါ။ Admin ထံ ဆက်သွယ်ပါ။");
         }
 
+        triggerPush({ kind: "order", orderId });
         // Tolerant: column may not exist yet / RLS may block; order stands.
         await supabase
           .from("orders")

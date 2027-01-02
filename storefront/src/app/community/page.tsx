@@ -6,7 +6,6 @@ import { supabase } from "@/lib/supabase";
 import OwlLoader from "@/components/owl-loader";
 import { QRCodeSVG } from "qrcode.react";
 import { notificationUrl } from "@/lib/notification-link";
-import { getPushState, subscribeToPush, unsubscribeFromPush } from "@/lib/push";
 import { useRouter } from "next/navigation";
 
 type Room = {
@@ -69,23 +68,6 @@ function isMissingRpc(error: { code?: string; message?: string } | null) {
   );
 }
 
-// ကူးယူထားသော ဖိတ်ခေါ်လင့်ခ် / ကုဒ် မှ ကုဒ်သက်သက်ကို ထုတ်ယူသည်။
-function extractInviteCode(raw: string): string {
-  const decode = (text: string) => {
-    try { return decodeURIComponent(text); } catch { return text; }
-  };
-  const value = raw.trim();
-  const prefixed = value.match(/pyinsara:(?:room|group|invite):([^\s]+)/i);
-  if (prefixed) return decode(prefixed[1]);
-  const param = value.match(/[?&](?:join|invite|code|invite_code)=([^&#\s]+)/i);
-  if (param) return decode(param[1]);
-  const pathMatch = value.match(/\/(?:rooms|invite|join)\/([^/?#\s]+)/i);
-  if (pathMatch && (value.includes("://") || value.startsWith("/"))) {
-    return decode(pathMatch[1]);
-  }
-  return value;
-}
-
 function QrIcon({ className = "h-4 w-4" }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden="true">
@@ -119,18 +101,9 @@ const [channelsLoading, setChannelsLoading] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [showCreateMenu, setShowCreateMenu] = useState(false);
-  const [owlSoundEnabled, setOwlSoundEnabled] = useState(true);
-  const [pushOn, setPushOn] = useState(false);
-  const [pushBusy, setPushBusy] = useState(false);
-  const [pushNote, setPushNote] = useState("");
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
   const [notifications, setNotifications] = useState<any[]>([]);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  // Phase 2: privacy + blocks + join-by-code (tolerant until SQL runs)
-  const [privacyOpen, setPrivacyOpen] = useState(false);
-  const [privacy, setPrivacy] = useState({ show_last_seen: true, show_read_receipts: true, show_profile_photo: true });
-  const [blockedUsers, setBlockedUsers] = useState<{ id: string; name: string }[]>([]);
-  const [joinCode, setJoinCode] = useState("");
   const [notice, setNotice] = useState("");
   const [menuRoomId, setMenuRoomId] = useState<string | null>(null);
   const [deleteRoomId, setDeleteRoomId] = useState<string | null>(null);
@@ -400,26 +373,6 @@ const loadCommunity = useCallback(async () => {
 
     const uid = auth.user.id;
     setUserId(uid);
-    try {
-      const { data: priv, error: privError } = await supabase.from("profiles")
-        .select("show_last_seen,show_read_receipts,show_profile_photo").eq("id", uid).maybeSingle();
-      if (!privError && priv) setPrivacy({
-        show_last_seen: (priv as any).show_last_seen !== false,
-        show_read_receipts: (priv as any).show_read_receipts !== false,
-        show_profile_photo: (priv as any).show_profile_photo !== false,
-      });
-    } catch {}
-    try {
-      const { data: blockRows, error: blockError } = await supabase.from("py_community_blocks")
-        .select("blocked_id").eq("blocker_id", uid);
-      if (!blockError && blockRows?.length) {
-        const ids = blockRows.map((r: any) => r.blocked_id);
-        const { data: profs } = await supabase.from("profiles")
-          .select("id,full_name,username").in("id", ids);
-        const nameById = new Map((profs || []).map((pr: any) => [pr.id, pr.full_name || pr.username || "အမည်မရှိ"]));
-        setBlockedUsers(ids.map((id: string) => ({ id, name: nameById.get(id) || "အမည်မရှိ" })));
-      } else if (!blockError) setBlockedUsers([]);
-    } catch {}
     await loadChannels(uid);
 
     const { data: myMembers, error: memberError } = await supabase
@@ -666,7 +619,6 @@ const loadCommunity = useCallback(async () => {
   }
 
   useEffect(() => {
-    setOwlSoundEnabled(window.localStorage.getItem("pyinsara-community-owl-sound") !== "off");
     try {
       const hidden = JSON.parse(window.localStorage.getItem("pyinsara-hidden-rooms") || "[]");
       if (Array.isArray(hidden)) setHiddenRoomIds(hidden.filter((id) => typeof id === "string"));
@@ -683,45 +635,12 @@ const loadCommunity = useCallback(async () => {
   }, [menuRoomId]);
 
   useEffect(() => {
-    void getPushState().then((state) => setPushOn(state.subscribed));
-  }, []);
-
-  async function togglePush() {
-    if (pushBusy) return;
-    setPushBusy(true); setPushNote("");
-    if (pushOn) {
-      await unsubscribeFromPush();
-      setPushOn(false);
-      setPushNote("ဖုန်း အသိပေးချက် ပိတ်ထားပါပြီ။");
-    } else {
-      const result = await subscribeToPush();
-      if (result.ok) {
-        setPushOn(true);
-        setPushNote("ဖုန်း အသိပေးချက် ဖွင့်ထားပါပြီ။");
-      } else if (result.reason === "permission-denied") {
-        setPushNote("ဖုန်း ဆက်တင်မှာ အသိပေးချက် ခွင့်ပြုချက် ဖွင့်ပေးပါ။");
-      } else if (result.reason === "not-configured" || result.reason === "not-ready") {
-        setPushNote("အသိပေးချက် စနစ် ပြင်ဆင်နေဆဲပါ။ ခဏနေမှ ပြန်စမ်းပါ။");
-      } else {
-        setPushNote("ဒီဖုန်း/ဘရောက်ဆာမှာ အသိပေးချက် မရသေးပါ။");
-      }
-    }
-    setPushBusy(false);
-  }
-
-  function toggleOwlSound() {
-    const next = !owlSoundEnabled;
-    setOwlSoundEnabled(next);
-    window.localStorage.setItem("pyinsara-community-owl-sound", next ? "on" : "off");
-  }
-
-  useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
       const code = params.get("join") || params.get("invite") || params.get("code");
-      if (code) setJoinCode(code);
+      if (code) router.replace(`/account/settings?join=${encodeURIComponent(code)}`);
     } catch { /* ignore */ }
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     const refreshFromRealtime = () => { void loadCommunity(); };
@@ -991,68 +910,6 @@ const visibleRooms = useMemo(() => {
     }
   }
 
-  async function togglePrivacy(field: keyof typeof privacy) {
-    const next = { ...privacy, [field]: !privacy[field] };
-    setPrivacy(next);
-    try {
-      const { error } = await supabase.from("profiles")
-        .update({ [field]: next[field] }).eq("id", userId);
-      if (error) throw error;
-      setNotice("ကိုယ်ရေးကိုယ်တာ ဆက်တင် သိမ်းပြီးပါပြီ။");
-    } catch {
-      setPrivacy(privacy);
-      setError("ဆက်တင် သိမ်းမရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်။");
-    }
-  }
-
-  async function unblockUser(targetId: string) {
-    try {
-      const { error } = await supabase.from("py_community_blocks")
-        .delete().eq("blocker_id", userId).eq("blocked_id", targetId);
-      if (error) throw error;
-      setBlockedUsers((prev) => prev.filter((u) => u.id !== targetId));
-      setNotice("ပိတ်ဆို့မှု ဖြုတ်လိုက်ပါပြီ။");
-    } catch {
-      setError("ပိတ်ဆို့မှု ဖြုတ်မရသေးပါ။ ဒေတာဘေ့စ် ပြင်ဆင်ပြီးမှ အလုပ်လုပ်ပါမည်။");
-    }
-  }
-
-  async function joinGroupByCode() {
-    const code = extractInviteCode(joinCode);
-    if (!code || !userId) return;
-    try {
-      const { data, error } = await supabase.rpc(
-        "py_community_accept_room_invite",
-        { p_code: code }
-      );
-      if (!error) {
-        const result = Array.isArray(data) ? data[0] : data;
-        const roomId =
-          typeof result === "string" ? result
-          : (result as { room_id?: string; id?: string } | null)?.room_id ||
-            (result as { room_id?: string; id?: string } | null)?.id;
-        setJoinCode("");
-        setNotice("အုပ်စု သို့ ဝင်ပြီးပါပြီ။");
-        await loadCommunity();
-        if (roomId) router.push(`/community/rooms/${roomId}`);
-        return;
-      }
-      // RPC မရှိသေးမှသာ ကုဒ် (room id) ဖြင့် တိုက်ရိုက် insert လုပ်သည်။
-      if (!isMissingRpc(error)) throw error;
-      const { error: insertError } = await supabase.from("py_community_members")
-        .insert({ room_id: code, user_id: userId, role: "member" });
-      if (insertError && !insertError.message.toLowerCase().includes("duplicate")) {
-        throw insertError;
-      }
-      setJoinCode("");
-      setNotice("အုပ်စု သို့ ဝင်ပြီးပါပြီ။");
-      await loadCommunity();
-      router.push(`/community/rooms/${code}`);
-    } catch {
-      setError("ကုဒ်ဖြင့် အုပ်စု ဝင်မရပါ။ ကုဒ် မှန်/မမှန် စစ်ပါ။");
-    }
-  }
-
   const unreadNotificationCount = notifications.filter((item) =>
     item.is_read === false || ("read_at" in item && !item.read_at)
   ).length;
@@ -1173,8 +1030,8 @@ const visibleRooms = useMemo(() => {
 
             <button
               type="button"
-              onClick={() => setPrivacyOpen((open) => !open)}
-              aria-label="ကိုယ်ရေးကိုယ်တာ ဆက်တင်"
+              onClick={() => router.push("/account/settings")}
+              aria-label="ဆက်တင်"
               className="flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-white/10 text-sm"
             >
               ⚙️
@@ -1216,58 +1073,6 @@ const visibleRooms = useMemo(() => {
                 )}
               </button>
             ))}
-          </div>
-        )}
-
-        {privacyOpen && (
-          <div className="mx-auto mt-3 max-w-2xl rounded-2xl bg-white p-3 text-[#302326]">
-            <p className="mb-2 text-sm font-bold text-[#791e30]">⚙️ ဆက်တင်</p>
-            <label className="flex items-center gap-2 border-b border-[#f1e8dd] py-2">
-              <span className="min-w-0 flex-1 text-sm leading-snug">🔔 ဖုန်း အသိပေးချက်</span>
-              <input
-                type="checkbox"
-                checked={pushOn}
-                disabled={pushBusy}
-                onChange={() => void togglePush()}
-                aria-label="ဖုန်း အသိပေးချက် ဖွင့်/ပိတ်"
-                className="h-5 w-5 shrink-0 accent-[#791e30]"
-              />
-            </label>
-            <label className="flex items-center gap-2 border-b border-[#f1e8dd] py-2">
-              <span className="min-w-0 flex-1 text-sm leading-snug">🦉 ဇီးကွက်အသံ</span>
-              <input
-                type="checkbox"
-                checked={owlSoundEnabled}
-                onChange={toggleOwlSound}
-                aria-label="ဇီးကွက်အသံ ဖွင့်/ပိတ်"
-                className="h-5 w-5 shrink-0 accent-[#791e30]"
-              />
-            </label>
-            {pushNote && <p className="py-1 text-xs text-stone-500">{pushNote}</p>}
-            {([
-              ["show_last_seen", "လိုင်းပေါ်ရှိမှု ပြရန်"],
-              ["show_read_receipts", "ဖတ်ပြီးကြောင်း ✓✓ ပြရန်"],
-              ["show_profile_photo", "ကိုယ်ပိုင်ဓာတ်ပုံ ပြရန်"],
-            ] as [keyof typeof privacy, string][]).map(([field, label]) => (
-              <label key={field} className="flex items-center gap-2 border-b border-[#f1e8dd] py-2 last:border-0">
-                <span className="min-w-0 flex-1 text-sm leading-snug">{label}</span>
-                <input type="checkbox" checked={privacy[field]} onChange={() => void togglePrivacy(field)} className="h-5 w-5 shrink-0 accent-[#791e30]" />
-              </label>
-            ))}
-            <p className="mb-1 mt-3 text-sm font-bold text-[#791e30]">🚫 ပိတ်ဆို့ထားသူများ ({blockedUsers.length})</p>
-            {blockedUsers.length === 0
-              ? <p className="py-1 text-sm text-stone-500">ပိတ်ဆို့ထားသူ မရှိသေးပါ။</p>
-              : blockedUsers.map((blocked) => (
-                <div key={blocked.id} className="flex items-center gap-2 py-1">
-                  <span className="flex-1 truncate text-sm">{blocked.name}</span>
-                  <button type="button" onClick={() => void unblockUser(blocked.id)} className="rounded-lg bg-[#fff5e8] px-3 py-1 text-sm font-bold text-[#791e30]">ဖြုတ်ရန်</button>
-                </div>
-              ))}
-            <p className="mb-1 mt-3 text-sm font-bold text-[#791e30]">🔗 ဖိတ်ခေါ်ကုဒ်ဖြင့် အုပ်စု ဝင်ရန်</p>
-            <div className="flex gap-2">
-              <input value={joinCode} onChange={(e) => setJoinCode(e.target.value)} placeholder="ဖိတ်ခေါ်ကုဒ် ထည့်ပါ" className="min-w-0 flex-1 rounded-xl border border-[#eadcc8] bg-[#fffaf5] px-3 py-2 text-sm outline-none" />
-              <button type="button" onClick={() => void joinGroupByCode()} className="rounded-xl bg-[#791e30] px-3 py-2 text-sm font-bold text-white">ဝင်ရန်</button>
-            </div>
           </div>
         )}
 

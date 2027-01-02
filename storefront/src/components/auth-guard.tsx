@@ -22,6 +22,7 @@ export default function AuthGuard({ children }: { children: ReactNode }) {
   const publicPath = isPublicPath(pathname);
   const [checking, setChecking] = useState(!publicPath);
   const [hasSession, setHasSession] = useState(false);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
 
   useEffect(() => {
     if (publicPath) {
@@ -31,6 +32,18 @@ export default function AuthGuard({ children }: { children: ReactNode }) {
 
     let active = true;
 
+    // စကားဝှက် အသစ်ပြောင်းရန် လိုအပ်သော အကောင့်ကို /change-password
+    // မှလွဲ၍ အခြား စာမျက်နှာများသို့ ဝင်ခွင့်မပေးပါ။
+    function applySession(session: { user: { user_metadata?: Record<string, unknown> } } | null) {
+      const mustChange = session?.user.user_metadata?.must_change_password === true;
+      setMustChangePassword(mustChange);
+      if (mustChange && pathname !== "/change-password") {
+        router.replace("/change-password");
+        return false;
+      }
+      return true;
+    }
+
     async function checkSession() {
       const { data, error } = await supabase.auth.getSession();
       if (!active) return;
@@ -39,6 +52,8 @@ export default function AuthGuard({ children }: { children: ReactNode }) {
         router.replace("/login");
         return;
       }
+
+      if (!applySession(data.session)) return;
 
       setHasSession(true);
       setChecking(false);
@@ -52,8 +67,9 @@ export default function AuthGuard({ children }: { children: ReactNode }) {
       if (!active) return;
       if (event === "SIGNED_OUT" || !session) {
         setHasSession(false);
+        setMustChangePassword(false);
         router.replace("/login");
-      } else {
+      } else if (applySession(session)) {
         setHasSession(true);
         setChecking(false);
       }
@@ -63,11 +79,15 @@ export default function AuthGuard({ children }: { children: ReactNode }) {
       active = false;
       subscription.unsubscribe();
     };
-  }, [publicPath, router]);
+  }, [pathname, publicPath, router]);
 
   if (publicPath) return <>{children}</>;
 
-  if (checking || !hasSession) {
+  if (
+    checking ||
+    !hasSession ||
+    (mustChangePassword && pathname !== "/change-password")
+  ) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#f7f1e8]">
         <p className="font-bold text-[#791e30]">

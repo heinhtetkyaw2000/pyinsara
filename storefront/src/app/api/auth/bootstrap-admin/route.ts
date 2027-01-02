@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { isValidPhone, normalizePhone, phoneToAuthEmail } from "@/lib/auth-identity";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -10,6 +11,12 @@ export async function POST(request: Request) {
     const secret = process.env.ADMIN_BOOTSTRAP_SECRET;
     if (!secret) {
       return NextResponse.json({ error: "Admin setup is not configured." }, { status: 503 });
+    }
+
+    // 5 attempts / hour per IP, checked before the setup secret so secret
+    // guessing is throttled too (fails open pre-SQL).
+    if (!(await checkRateLimit({ request, scope: "bootstrap-admin", limit: 5, windowSeconds: 3600 }))) {
+      return rateLimitResponse(3600);
     }
 
     const body = await request.json();

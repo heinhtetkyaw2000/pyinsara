@@ -7,12 +7,11 @@ import OwlLoader from "@/components/owl-loader";
 
 type Product = {
   id: string;
-  name: string;
-  name_my?: string;
-  description?: string | null;
+  name?: string;
+  name_my: string;
+  description_my?: string | null;
   price_mmk?: number;
   image_url?: string | null;
-  image_path?: string | null;
   stock_qty?: number;
   category_id?: string | null;
   is_active?: boolean;
@@ -94,9 +93,11 @@ export default function HomePage() {
 
   async function loadProducts() {
     setLoading(true);
+    // Public columns only (no cost_price_mmk); inactive filtered server-side.
     const { data, error } = await supabase
       .from("products")
-      .select("*")
+      .select("id,name_my,description_my,price_mmk,image_url,stock_qty,category_id,is_active")
+      .eq("is_active", true)
       .order("created_at", { ascending: false });
 
     if (error) {
@@ -105,19 +106,9 @@ export default function HomePage() {
       return;
     }
 
-    const active = (data || []).filter((p: any) => p.is_active !== false);
-    const prepared = await Promise.all(active.map(async (p: any) => {
-      let image = productImage(p.name_my || p.name, p.image_url) || "";
-      const path = p.image_path || p.image || null;
-
-      if (!image && path) {
-        const { data: signed } = await supabase.storage
-          .from("product-images")
-          .createSignedUrl(path, 3600);
-        image = signed?.signedUrl || "";
-      }
-
-      return { ...p, image_url: image };
+    const prepared = (data || []).map((p: any) => ({
+      ...p,
+      image_url: productImage(p.name_my, p.image_url) || "",
     }));
 
     setProducts(prepared);

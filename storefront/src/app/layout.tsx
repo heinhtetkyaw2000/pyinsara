@@ -8,6 +8,7 @@ import AuthGuard from "@/components/auth-guard";
 export const metadata: Metadata = {
   title: "ပဉ္စရာ | Pyinsara",
   description: "ပဉ္စရာ အွန်လိုင်းဈေးဝယ်စနစ်",
+  manifest: "/manifest.webmanifest",
 };
 
 export default function RootLayout({

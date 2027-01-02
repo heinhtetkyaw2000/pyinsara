@@ -52,7 +52,37 @@ type Channel = {
   created_at: string;
   member_count: number;
   is_joined: boolean;
+  member_status?: string | null;
 };
+
+// RPC မရှိသေးလျှင် (SQL မပြေးရသေးလျှင်) PostgREST က ပြန်ပေးသော အမှား
+function isMissingRpc(error: { code?: string; message?: string } | null) {
+  if (!error) return false;
+  const message = (error.message || "").toLowerCase();
+  return (
+    error.code === "PGRST202" ||
+    error.code === "42883" ||
+    message.includes("could not find the function") ||
+    message.includes("schema cache")
+  );
+}
+
+// ကူးယူထားသော ဖိတ်ခေါ်လင့်ခ် / ကုဒ် မှ ကုဒ်သက်သက်ကို ထုတ်ယူသည်။
+function extractInviteCode(raw: string): string {
+  const decode = (text: string) => {
+    try { return decodeURIComponent(text); } catch { return text; }
+  };
+  const value = raw.trim();
+  const prefixed = value.match(/pyinsara:(?:room|group|invite):([^\s]+)/i);
+  if (prefixed) return decode(prefixed[1]);
+  const param = value.match(/[?&](?:join|invite|code|invite_code)=([^&#\s]+)/i);
+  if (param) return decode(param[1]);
+  const pathMatch = value.match(/\/(?:rooms|invite|join)\/([^/?#\s]+)/i);
+  if (pathMatch && (value.includes("://") || value.startsWith("/"))) {
+    return decode(pathMatch[1]);
+  }
+  return value;
+}
 
 function QrIcon({ className = "h-4 w-4" }: { className?: string }) {
   return (
@@ -144,32 +174,49 @@ const [channelsLoading, setChannelsLoading] = useState(false);
     return;
   }
 
-  const [joinedResult, countResult] = await Promise.all([
-    supabase
+  // status column မရှိသေးလျှင် ၎င်းမပါဘဲ ပြန်ဖတ်သည် (tolerant)။
+  let joinedRows: { channel_id: string; status?: string | null }[] = [];
+  const joinedWithStatus = await supabase
+    .from("py_community_channel_members")
+    .select("channel_id,status")
+    .eq("user_id", uid)
+    .in("channel_id", ids);
+  if (!joinedWithStatus.error) {
+    joinedRows = (joinedWithStatus.data || []) as typeof joinedRows;
+  } else {
+    const joinedPlain = await supabase
       .from("py_community_channel_members")
       .select("channel_id")
       .eq("user_id", uid)
-      .in("channel_id", ids),
-    supabase
-      .from("py_community_channel_members")
-      .select("channel_id")
-      .in("channel_id", ids),
-  ]);
+      .in("channel_id", ids);
+    joinedRows = joinedPlain.data || [];
+  }
 
-  const joinedIds = new Set(
-    (joinedResult.data || []).map((item) => item.channel_id)
+  const { data: countData } = await supabase
+    .from("py_community_channel_members")
+    .select("channel_id")
+    .in("channel_id", ids);
+  const countResult = { data: countData };
+
+  const statusByChannel = new Map(
+    joinedRows.map((item) => [item.channel_id, item.status || "active"])
   );
+  const joinedIds = new Set(joinedRows.map((item) => item.channel_id));
 
   const counts = new Map<string, number>();
   for (const item of countResult.data || []) {
     counts.set(item.channel_id, (counts.get(item.channel_id) || 0) + 1);
   }
 
-  setChannels(rows.map((item) => ({
-    ...item,
-    member_count: counts.get(item.id) || 0,
-    is_joined: item.owner_id === uid || joinedIds.has(item.id),
-  })) as Channel[]);
+  // သီးသန့်ချန်နယ်များကို အဖွဲ့ဝင် (pending အပါအဝင်) မဟုတ်လျှင် စာရင်းတွင် မပြပါ။
+  setChannels(rows
+    .map((item) => ({
+      ...item,
+      member_count: counts.get(item.id) || 0,
+      is_joined: item.owner_id === uid || joinedIds.has(item.id),
+      member_status: statusByChannel.get(item.id) || null,
+    }))
+    .filter((item) => item.visibility !== "private" || item.is_joined) as Channel[]);
 
   setChannelsLoading(false);
 }
@@ -177,18 +224,92 @@ const [channelsLoading, setChannelsLoading] = useState(false);
 async function joinChannel(channel: Channel) {
   if (!userId) return;
 
-  if (channel.owner_id === userId) {
+  if (channel.owner_id === userId || channel.is_joined) {
     window.location.href = `/community/channels/${channel.id}`;
     return;
   }
 
-  const { error: joinError } = await supabase
-    .from("py_community_channel_members")
-    .insert({
-      channel_id: channel.id,
-      user_id: userId,
-      role: "subscriber",
-    });
+  // သီးသန့်ချန်နယ်ကို ဖိတ်ခေါ်ချက်ဖြင့်သာ ဝင်နိုင်သည်။
+  if (channel.visibility === "private") {
+    setError("သီးသန့်ချန်နယ်ဖြစ်သောကြောင့် တိုက်ရိုက် စာရင်းသွင်းမရပါ။");
+    return;
+  }
+
+  // Ban ခံထားရသူ ပြန်ဝင်မရပါ (ban table မရှိသေးလျှင် tolerant)။
+  try {
+    const { data: banRow, error: banError } = await supabase
+      .from("py_community_channel_bans")
+      .select("user_id")
+      .eq("channel_id", channel.id)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (!banError && banRow) {
+      setError("သင်သည် ဒီ ချန်နယ် မှ ပိတ်ပင် ခံထားရသောကြောင့် ပြန်ဝင်မရပါ။");
+      return;
+    }
+  } catch { /* bans table may not exist yet */ }
+
+  const { data: joinData, error: rpcError } = await supabase.rpc(
+    "py_community_join_channel",
+    { p_channel_id: channel.id }
+  );
+
+  if (!rpcError) {
+    const status =
+      typeof joinData === "string" ? joinData
+      : (joinData as { status?: string } | null)?.status;
+    if (status === "pending") {
+      setNotice("ဝင်ခွင့်တောင်းဆိုထားပါသည်။ အတည်ပြုပြီးမှ ချန်နယ် အကြောင်းအရာများကို ကြည့်နိုင်ပါမည်။");
+    }
+    await loadChannels(userId);
+    return;
+  }
+
+  if (!isMissingRpc(rpcError)) {
+    if (rpcError.message.toLowerCase().includes("duplicate")) {
+      await loadChannels(userId);
+    } else {
+      setError("စာရင်းသွင်းမရပါ။ " + rpcError.message);
+    }
+    return;
+  }
+
+  // RPC မရှိသေးမှသာ တိုက်ရိုက် insert လုပ်သည်။ join_approval ကို
+  // tolerant ဖတ်ပြီး ဖွင့်ထားလျှင် pending status ဖြင့် သွင်းသည်။
+  let joinApproval = false;
+  try {
+    const { data: ja, error: jaError } = await supabase
+      .from("py_community_channels")
+      .select("join_approval")
+      .eq("id", channel.id)
+      .maybeSingle();
+    joinApproval = !jaError && !!(ja as { join_approval?: boolean } | null)?.join_approval;
+  } catch { joinApproval = false; }
+
+  const baseRow = {
+    channel_id: channel.id,
+    user_id: userId,
+    role: "subscriber",
+  };
+  let joinError: { message: string } | null = null;
+  if (joinApproval) {
+    const pendingInsert = await supabase
+      .from("py_community_channel_members")
+      .insert({ ...baseRow, status: "pending" });
+    if (pendingInsert.error) {
+      const retry = await supabase
+        .from("py_community_channel_members")
+        .insert(baseRow);
+      joinError = retry.error;
+    } else {
+      setNotice("ဝင်ခွင့်တောင်းဆိုထားပါသည်။ အတည်ပြုပြီးမှ ချန်နယ် အကြောင်းအရာများကို ကြည့်နိုင်ပါမည်။");
+    }
+  } else {
+    const plainInsert = await supabase
+      .from("py_community_channel_members")
+      .insert(baseRow);
+    joinError = plainInsert.error;
+  }
 
   if (joinError && !joinError.message.toLowerCase().includes("duplicate")) {
     setError("စာရင်းသွင်းမရပါ။ " + joinError.message);
@@ -555,6 +676,14 @@ const loadCommunity = useCallback(async () => {
   }
 
   useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get("join") || params.get("invite") || params.get("code");
+      if (code) setJoinCode(code);
+    } catch { /* ignore */ }
+  }, []);
+
+  useEffect(() => {
     const refreshFromRealtime = () => { void loadCommunity(); };
     window.addEventListener("pyinsara:data-changed", refreshFromRealtime);
     return () => window.removeEventListener("pyinsara:data-changed", refreshFromRealtime);
@@ -845,12 +974,32 @@ const visibleRooms = useMemo(() => {
   }
 
   async function joinGroupByCode() {
-    const code = joinCode.trim();
+    const code = extractInviteCode(joinCode);
     if (!code || !userId) return;
     try {
-      const { error } = await supabase.from("py_community_members")
+      const { data, error } = await supabase.rpc(
+        "py_community_accept_room_invite",
+        { p_code: code }
+      );
+      if (!error) {
+        const result = Array.isArray(data) ? data[0] : data;
+        const roomId =
+          typeof result === "string" ? result
+          : (result as { room_id?: string; id?: string } | null)?.room_id ||
+            (result as { room_id?: string; id?: string } | null)?.id;
+        setJoinCode("");
+        setNotice("အုပ်စု သို့ ဝင်ပြီးပါပြီ။");
+        await loadCommunity();
+        if (roomId) router.push(`/community/rooms/${roomId}`);
+        return;
+      }
+      // RPC မရှိသေးမှသာ ကုဒ် (room id) ဖြင့် တိုက်ရိုက် insert လုပ်သည်။
+      if (!isMissingRpc(error)) throw error;
+      const { error: insertError } = await supabase.from("py_community_members")
         .insert({ room_id: code, user_id: userId, role: "member" });
-      if (error && !error.message.toLowerCase().includes("duplicate")) throw error;
+      if (insertError && !insertError.message.toLowerCase().includes("duplicate")) {
+        throw insertError;
+      }
       setJoinCode("");
       setNotice("အုပ်စု သို့ ဝင်ပြီးပါပြီ။");
       await loadCommunity();
@@ -1236,7 +1385,12 @@ const visibleRooms = useMemo(() => {
                   )}
                 </div>
                 <div className="flex shrink-0 flex-col gap-1.5">
-                  {channel.is_joined ? (
+                  {channel.is_joined && channel.member_status === "pending" && channel.owner_id !== userId ? (
+                    <>
+                      <span className="rounded-lg bg-[#fff6e8] px-3 py-1.5 text-center text-xs font-bold text-[#791e30]">⏳ အတည်ပြုရန် စောင့်နေသည်</span>
+                      <button type="button" onClick={() => void leaveChannel(channel)} className="rounded-lg border px-3 py-1.5 text-xs">တောင်းဆိုမှု ဖျက်ရန်</button>
+                    </>
+                  ) : channel.is_joined ? (
                     <>
                       <Link href={`/community/channels/${channel.id}`} className="rounded-lg bg-[#791e30] px-3 py-1.5 text-center text-xs font-bold text-white">ဖွင့်ရန်</Link>
                       {channel.owner_id !== userId && (

@@ -150,6 +150,18 @@ function parseSharedLocation(content: string | null): { latitude: number; longit
   return null;
 }
 
+// RPC မရှိသေးလျှင် (SQL မပြေးရသေးလျှင်) PostgREST က ပြန်ပေးသော အမှား
+function isMissingRpc(error: { code?: string; message?: string } | null) {
+  if (!error) return false;
+  const message = (error.message || "").toLowerCase();
+  return (
+    error.code === "PGRST202" ||
+    error.code === "42883" ||
+    message.includes("could not find the function") ||
+    message.includes("schema cache")
+  );
+}
+
 export default function ChatRoomPage() {
   const params = useParams<{ id: string }>();
   const roomId = params.id;
@@ -1218,6 +1230,40 @@ export default function ChatRoomPage() {
     })));
   }
 
+  async function copyRoomInvite() {
+    const { data, error } = await supabase.rpc(
+      "py_community_create_room_invite",
+      { p_room_id: roomId }
+    );
+
+    let textToCopy = "";
+    if (!error) {
+      const result = Array.isArray(data) ? data[0] : data;
+      const code =
+        typeof result === "string" ? result
+        : (result as { code?: string; invite_code?: string } | null)?.code ||
+          (result as { code?: string; invite_code?: string } | null)?.invite_code;
+      if (!code) {
+        setError("ဖိတ်ခေါ်ကုဒ် ဖန်တီးပြီးပါပြီ။ ကုဒ်ကို ပြန်မရရှိပါ။ ထပ်ကြိုးစားပါ။");
+        return;
+      }
+      textToCopy = `${window.location.origin}/community?join=${encodeURIComponent(code)}`;
+    } else if (isMissingRpc(error)) {
+      // RPC မရှိသေးမှသာ room id ကို ဖိတ်ခေါ်ကုဒ်အဖြစ် ကူးသည်။
+      textToCopy = roomId;
+    } else {
+      setError("ဖိတ်ခေါ်ကုဒ် ဖန်တီးမရပါ။ " + error.message);
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      setNotice("ဖိတ်ခေါ်လင့်ခ် ကူးပြီးပါပြီ။ ဆက်သွယ်ရေး ဆက်တင်မှ ကုဒ်ထည့်ပြီး ဝင်နိုင်ပါသည်။");
+    } catch {
+      window.prompt("ဖိတ်ခေါ်လင့်ခ်ကို ကူးယူပါ။", textToCopy);
+    }
+  }
+
   async function inviteMember(targetId: string) {
     try {
       const { error } = await supabase.from("py_community_members")
@@ -1600,10 +1646,7 @@ export default function ChatRoomPage() {
                         const text = window.prompt("ကြေညာချက် (ဖျက်ရန် အလွတ်ထားပါ)", announcement);
                         if (text !== null) void updateRoomField({ announcement: text.trim() || null }, "ကြေညာချက် သိမ်းပြီးပါပြီ။");
                       }}>📢 ကြေညာချက်</button>
-                      <button type="button" className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]" onClick={() => {
-                        void navigator.clipboard?.writeText(roomId).catch(() => {});
-                        setNotice("ဖိတ်ခေါ်ကုဒ် ကူးပြီးပါပြီ။ ဆက်သွယ်ရေး ဆက်တင်မှ ကုဒ်ထည့်ပြီး ဝင်နိုင်ပါသည်။");
-                      }}>🔗 ဖိတ်ခေါ်ကုဒ် ကူးရန်</button>
+                      <button type="button" className="rounded-lg bg-[#fff5e8] px-3 py-2 font-bold text-[#791e30]" onClick={() => void copyRoomInvite()}>🔗 ဖိတ်ခေါ်ကုဒ် ကူးရန်</button>
                     </div>
                   </>
                 )}

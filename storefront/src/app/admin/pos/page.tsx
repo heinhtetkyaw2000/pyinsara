@@ -37,6 +37,13 @@ const DRAFT_KEY = "pyinsara-pos-draft-v1";
 const HOLD_KEY = "pyinsara-pos-holds-v1";
 const QUEUE_KEY = "pyinsara-pos-queue-v1";
 const LOW_STOCK = 5;
+function isMissingColumn(error: { code?: string; message?: string } | null | undefined) {
+  if (!error) return false;
+  const m = (error.message || "").toLowerCase();
+  return error.code === "42703" || error.code === "PGRST204" ||
+    m.includes("could not find") || m.includes("schema cache") ||
+    (m.includes("column") && m.includes("does not exist"));
+}
 
 function loadJSON<T>(key: string, fallback: T): T {
   try { const raw = localStorage.getItem(key); return raw ? (JSON.parse(raw) as T) : fallback; } catch { return fallback; }
@@ -103,6 +110,13 @@ export default function AdminPOSPage() {
   const [returnOrder, setReturnOrder] = useState<{ id: string; order_number: string } | null>(null);
   const [returnItems, setReturnItems] = useState<ReturnItem[]>([]);
   const [returnQty, setReturnQty] = useState<Record<string, string>>({});
+  const [returnPrior, setReturnPrior] = useState<Record<string, number>>({});
+  const [returnPriorLoaded, setReturnPriorLoaded] = useState(false);
+  const [returnBusy, setReturnBusy] = useState(false);
+  const saleGuard = useRef(false);
+  const queueLock = useRef(false);
+  const returnGuard = useRef(false);
+  const returnIdemRef = useRef("");
   const [voiceText, setVoiceText] = useState("");
   const [voiceProposal, setVoiceProposal] = useState<{ product: Product; quantity: number }[]>([]);
   const [listening, setListening] = useState(false);
@@ -373,15 +387,23 @@ export default function AdminPOSPage() {
   }
 
   async function executeSale(sale: QueuedSale): Promise<{ orderId: string; orderNumber: string }> {
-    let { data, error } = await supabase.rpc("pyinsara_pos_create_sale", sale.params);
-    if (error && (sale.params.p_payment_method === "split" || sale.params.p_payment_method === "credit")) {
-      // Live RPC may reject unknown payment methods; details stay in delivery_address note.
-      const retry = await supabase.rpc("pyinsara_pos_create_sale",
-        { ...sale.params, p_payment_method: "cash" });
-      data = retry.data; error = retry.error;
+    // Already recorded under this sale id? (queued retry / lost response)
+    const { data: existing, error: existingError } = await supabase
+      .from("orders").select("id,order_number")
+      .eq("client_request_id", sale.id).maybeSingle();
+    if (existing) {
+      const row = existing as { id: string; order_number?: string };
+      return { orderId: row.id, orderNumber: row.order_number || row.id };
     }
+    if (existingError && !isMissingColumn(existingError)) throw existingError;
+
+    // No silent split/credit -> cash fallback: a rejected method must
+    // surface as an error and the sale must not be recorded as cash.
+    const { data, error } = await supabase.rpc("pyinsara_pos_create_sale", sale.params);
     if (error) throw error;
     const orderId = data as string;
+    // Tolerant idempotency stamp (column may not exist yet).
+    await supabase.from("orders").update({ client_request_id: sale.id }).eq("id", orderId);
     // Correct server total for discount (orders.total_mmk exists in schema); tolerant.
     if (sale.discount > 0) {
       await supabase.from("orders").update({ total_mmk: sale.grand }).eq("id", orderId);
@@ -398,7 +420,7 @@ export default function AdminPOSPage() {
   }
 
   async function completeSale() {
-    if (saving || cart.length === 0) return;
+    if (saving || saleGuard.current || cart.length === 0) return;
     if (!customerName.trim() || !phone.trim()) { setMessage("ဝယ်သူအမည်နှင့် ဖုန်းနံပါတ် ဖြည့်ပါ။"); return; }
     if (paymentMethod === "cash" && tenderedNum > 0 && tenderedNum < grand) {
       setMessage("လက်ခံငွေ ကျသင့်ငွေထက် နည်းနေပါသည်။"); return;
@@ -429,6 +451,7 @@ export default function AdminPOSPage() {
       receipt: buildReceipt(""), grand, discount,
       reference: reference.trim(), due, tendered: paidAmount, change,
     };
+    saleGuard.current = true;
     setSaving(true); setMessage(""); setNotice("");
     try {
       const { orderId, orderNumber } = await executeSale(sale);
@@ -445,9 +468,10 @@ export default function AdminPOSPage() {
         setNotice("အင်တာနက် မရသဖြင့် အရောင်းကို စောင့်ဆိုင်းစာရင်းတွင် သိမ်းထားပါသည်။ Stock ကို sync ဖြစ်မှ လျှော့ပါမည်။");
         resetAfterSale();
       } else {
-        setMessage("အရောင်း မအောင်မြင်ပါ။ လက်ကျန်နှင့် အချက်အလက် စစ်ပြီး ပြန်ကြိုးစားပါ။");
+        setMessage("အရောင်း မအောင်မြင်ပါ။ မှတ်တမ်းမဝင်ပါ။ လက်ကျန်နှင့် ငွေပေးချေနည်းလမ်း စစ်ပြီး ပြန်ကြိုးစားပါ။");
       }
     }
+    saleGuard.current = false;
     setSaving(false);
   }
   function resetAfterSale() {
@@ -456,8 +480,11 @@ export default function AdminPOSPage() {
     setReference(""); setCreditPaid(""); setCustomerInfo(""); setLookup("");
   }
   const retryQueue = useCallback(async () => {
+    if (queueLock.current) return;
     const pending = loadJSON<QueuedSale[]>(QUEUE_KEY, []);
     if (!pending.length) return;
+    queueLock.current = true;
+    try {
     const remaining: QueuedSale[] = [];
     let done = 0;
     for (const sale of pending) {
@@ -467,6 +494,7 @@ export default function AdminPOSPage() {
     setQueue(remaining);
     if (done) { setNotice(`စောင့်ဆိုင်းအရောင်း ${done} ခု သိမ်းဆည်းပြီးပါပြီ။`); void loadProducts(); void loadExtras(); }
     if (remaining.length) setMessage(`စောင့်ဆိုင်းအရောင်း ${remaining.length} ခု မအောင်မြင်သေးပါ။`);
+    } finally { queueLock.current = false; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
@@ -585,42 +613,135 @@ export default function AdminPOSPage() {
     if (added) setNotice(`အသံမှာယူမှုမှ ပစ္စည်း ${added} မျိုး ထည့်ပြီးပါပြီ။`);
   }
 
+  async function loadPriorReturns(orderId: string): Promise<Record<string, number> | null> {
+    const { data, error } = await supabase.from("py_pos_returns")
+      .select("items").eq("order_id", orderId);
+    if (error) return null;
+    const prior: Record<string, number> = {};
+    for (const row of (data || []) as { items?: unknown }[]) {
+      const items = Array.isArray(row.items) ? row.items : [];
+      for (const it of items as { product_id?: string | null; name?: string; quantity?: number }[]) {
+        const key = it.product_id || `name:${it.name || ""}`;
+        prior[key] = (prior[key] || 0) + Number(it.quantity || 0);
+      }
+    }
+    return prior;
+  }
+  function returnRemaining(item: ReturnItem, prior: Record<string, number>) {
+    // Cumulative remaining per product across all lines of this order.
+    const key = item.product_id || `name:${item.product_name_my}`;
+    const ordered = returnItems
+      .filter((i) => (i.product_id || `name:${i.product_name_my}`) === key)
+      .reduce((sum, i) => sum + Number(i.quantity || 0), 0);
+    return Math.max(0, ordered - (prior[key] || 0));
+  }
+
   async function searchReturnOrder() {
     const no = returnOrderNo.trim();
-    if (!no) return;
+    if (!no || returnGuard.current) return;
     const { data: order } = await supabase.from("orders")
       .select("id,order_number").eq("order_number", no).maybeSingle();
     if (!order) { setMessage("အမှာစာ မတွေ့ပါ။ နံပါတ် စစ်ပါ။"); setReturnOrder(null); setReturnItems([]); return; }
     const ord = order as { id: string; order_number: string };
+    const [{ data: items }, prior] = await Promise.all([
+      supabase.from("order_items")
+        .select("id,product_id,product_name_my,quantity,unit_price_mmk,line_total_mmk")
+        .eq("order_id", ord.id),
+      loadPriorReturns(ord.id),
+    ]);
     setReturnOrder(ord);
-    const { data: items } = await supabase.from("order_items")
-      .select("id,product_id,product_name_my,quantity,unit_price_mmk,line_total_mmk")
-      .eq("order_id", ord.id);
     setReturnItems((items || []) as ReturnItem[]);
     setReturnQty({});
+    returnIdemRef.current = "";
+    if (prior === null) {
+      setReturnPrior({}); setReturnPriorLoaded(false);
+      setMessage("ယခင်ပြန်အမ်းမှတ်တမ်း ရယူမရပါ။ ပြန်အမ်းမှု တင်၍ မရသေးပါ။");
+    } else {
+      setReturnPrior(prior); setReturnPriorLoaded(true);
+    }
   }
+
   async function submitReturn() {
-    if (!returnOrder) return;
+    if (!returnOrder || returnGuard.current) return;
+    if (!returnPriorLoaded) { setMessage("ယခင်ပြန်အမ်းမှတ်တမ်း ရယူမရပါ။ ပြန်ရှာပြီး ထပ်စမ်းပါ။"); return; }
     const lines = returnItems
       .map((i) => ({ item: i, qty: Number(returnQty[i.id] || 0) }))
-      .filter((l) => l.qty > 0 && l.qty <= Number(l.item.quantity));
-    if (!lines.length) { setMessage("ပြန်အမ်းမည့် အရေအတွက် ဖြည့်ပါ။"); return; }
-    const amount = lines.reduce((s, l) => s + Number(l.item.unit_price_mmk) * l.qty, 0);
-    const { error } = await supabase.from("py_pos_returns").insert({
-      order_id: returnOrder.id, order_number: returnOrder.order_number,
-      items: lines.map((l) => ({ product_id: l.item.product_id, name: l.item.product_name_my, quantity: l.qty, unit_price_mmk: l.item.unit_price_mmk })),
-      amount_mmk: amount,
-    });
-    if (error) { setMessage("ပြန်အမ်းမှတ်တမ်း သိမ်းမရပါ။ POS SQL run ထားခြင်း ရှိ/မရှိ စစ်ပါ။"); return; }
-    for (const l of lines) {
-      if (!l.item.product_id) continue;
-      const p = productById.get(l.item.product_id);
-      if (p) await supabase.from("products")
-        .update({ stock_qty: Number(p.stock_qty) + l.qty }).eq("id", p.id);
+      .filter((l) => l.qty > 0);
+    if (!lines.length || lines.some((l) => !Number.isFinite(l.qty))) {
+      setMessage("ပြန်အမ်းမည့် အရေအတွက် ဖြည့်ပါ။"); return;
     }
-    setNotice(`ပြန်အမ်းငွေ ${money(amount)} မှတ်တမ်းတင်ပြီး လက်ကျန် ပြန်တိုးပြီးပါပြီ။`);
-    setReturnOrder(null); setReturnItems([]); setReturnOrderNo("");
-    await loadProducts(); await loadExtras();
+    // Aggregate per product and block exceeding cumulative remaining.
+    const wanted = new Map<string, number>();
+    for (const l of lines) {
+      const key = l.item.product_id || `name:${l.item.product_name_my}`;
+      wanted.set(key, (wanted.get(key) || 0) + l.qty);
+    }
+    for (const l of lines) {
+      const key = l.item.product_id || `name:${l.item.product_name_my}`;
+      if ((wanted.get(key) || 0) > returnRemaining(l.item, returnPrior) + 1e-9) {
+        setMessage(`${l.item.product_name_my} ပြန်အမ်းနိုင်သော ကျန်အရေအတွက် ${num(returnRemaining(l.item, returnPrior))} သာ ရှိပါသည်။`);
+        return;
+      }
+    }
+    const amount = lines.reduce((sum, l) => sum + Number(l.item.unit_price_mmk) * l.qty, 0);
+    if (!confirm(`ပြန်အမ်းငွေ ${money(amount)} မှတ်တမ်းတင်ပြီး လက်ကျန် ပြန်တိုးမှာ သေချာပါသလား။`)) return;
+
+    returnGuard.current = true;
+    setReturnBusy(true);
+    try {
+      // Fresh prior check right before recording.
+      const prior = await loadPriorReturns(returnOrder.id);
+      if (prior === null) { setMessage("ယခင်ပြန်အမ်းမှတ်တမ်း ရယူမရပါ။ ထပ်စမ်းပါ။"); return; }
+      setReturnPrior(prior);
+      for (const l of lines) {
+        const key = l.item.product_id || `name:${l.item.product_name_my}`;
+        if ((wanted.get(key) || 0) > returnRemaining(l.item, prior) + 1e-9) {
+          setMessage(`${l.item.product_name_my} ပြန်အမ်းနိုင်သော ကျန်အရေအတွက် ${num(returnRemaining(l.item, prior))} သာ ရှိပါသည်။`);
+          return;
+        }
+      }
+      if (!returnIdemRef.current) returnIdemRef.current = crypto.randomUUID();
+      const row = {
+        order_id: returnOrder.id, order_number: returnOrder.order_number,
+        items: lines.map((l) => ({ product_id: l.item.product_id, name: l.item.product_name_my, quantity: l.qty, unit_price_mmk: l.item.unit_price_mmk })),
+        amount_mmk: amount,
+      };
+      let { error } = await supabase.from("py_pos_returns")
+        .insert({ ...row, idempotency_key: returnIdemRef.current });
+      if (error && isMissingColumn(error)) {
+        const retry = await supabase.from("py_pos_returns").insert(row);
+        error = retry.error;
+      }
+      if (error && error.code === "23505") {
+        setNotice("ဤပြန်အမ်းမှုကို မှတ်တမ်းတင်ထားပြီးဖြစ်သည်။ လက်ကျန် ထပ်မတိုးပါ။");
+        returnIdemRef.current = "";
+        setReturnOrder(null); setReturnItems([]); setReturnOrderNo("");
+        return;
+      }
+      if (error) { setMessage("ပြန်အမ်းမှတ်တမ်း သိမ်းမရပါ။ POS SQL run ထားခြင်း ရှိ/မရှိ စစ်ပါ။"); return; }
+
+      // Restock from a fresh stock read, aggregated per product.
+      let restockFailed = false;
+      for (const [key, qty] of wanted) {
+        if (key.startsWith("name:")) continue;
+        const { data: fresh, error: readError } = await supabase
+          .from("products").select("id,stock_qty").eq("id", key).maybeSingle();
+        if (readError || !fresh) { restockFailed = true; continue; }
+        const { error: updateError } = await supabase.from("products")
+          .update({ stock_qty: Number((fresh as { stock_qty: number }).stock_qty || 0) + qty })
+          .eq("id", key);
+        if (updateError) restockFailed = true;
+      }
+      setNotice(restockFailed
+        ? `ပြန်အမ်းငွေ ${money(amount)} မှတ်တမ်းတင်ပြီးပါပြီ။ လက်ကျန် ပြန်တိုးရာတွင် အမှားရှိသဖြင့် စစ်ဆေးပါ။`
+        : `ပြန်အမ်းငွေ ${money(amount)} မှတ်တမ်းတင်ပြီး လက်ကျန် ပြန်တိုးပြီးပါပြီ။`);
+      returnIdemRef.current = "";
+      setReturnOrder(null); setReturnItems([]); setReturnOrderNo("");
+      await loadProducts(); await loadExtras();
+    } finally {
+      returnGuard.current = false;
+      setReturnBusy(false);
+    }
   }
 
   function exportCSV() {
@@ -740,15 +861,15 @@ export default function AdminPOSPage() {
           </div>
           {returnItems.map((i) => (
             <div key={i.id} className="flex items-center justify-between gap-2 border-b pb-2 text-sm">
-              <span className="min-w-0 flex-1 break-words">{i.product_name_my} · ဝယ်ထား {num(Number(i.quantity))} · {money(Number(i.unit_price_mmk))}</span>
-              <input type="number" min="0" max={Number(i.quantity)} value={returnQty[i.id] || ""}
+              <span className="min-w-0 flex-1 break-words">{i.product_name_my} · ဝယ်ထား {num(Number(i.quantity))} · ပြန်အမ်းနိုင် {num(returnRemaining(i, returnPrior))} · {money(Number(i.unit_price_mmk))}</span>
+              <input type="number" min="0" max={returnRemaining(i, returnPrior)} value={returnQty[i.id] || ""}
                 onChange={(e) => setReturnQty({ ...returnQty, [i.id]: e.target.value })}
                 placeholder="ပြန်အရေအတွက်" className="w-24 min-w-0 shrink rounded-lg border p-2 text-sm sm:w-28 sm:shrink-0" />
             </div>
           ))}
           {returnOrder && (
-            <button onClick={() => void submitReturn()} className="max-w-full whitespace-normal rounded-xl bg-[#791E30] px-4 py-2.5 text-sm font-bold text-white">
-              ပြန်အမ်းမှု မှတ်တမ်းတင်ရန်
+            <button disabled={returnBusy || !returnPriorLoaded} onClick={() => void submitReturn()} className="max-w-full whitespace-normal rounded-xl bg-[#791E30] px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">
+              {returnBusy ? "မှတ်တမ်းတင်နေသည်..." : "ပြန်အမ်းမှု မှတ်တမ်းတင်ရန်"}
             </button>
           )}
         </section>

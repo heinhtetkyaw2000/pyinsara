@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { isValidPhone, normalizePhone, phoneToAuthEmail } from "@/lib/auth-identity";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -11,6 +12,11 @@ export async function POST(request: Request) {
     const phone = normalizePhone(String(body.phone ?? ""));
     const password = String(body.password ?? "");
     const fullName = String(body.fullName ?? "").trim();
+
+    // 5 registrations / hour per IP (fails open pre-SQL).
+    if (!(await checkRateLimit({ request, scope: "register", limit: 5, windowSeconds: 3600 }))) {
+      return rateLimitResponse(3600);
+    }
 
     if (!isValidPhone(phone)) {
       return NextResponse.json({ error: "ဖုန်းနံပါတ် မှန်ကန်စွာ ဖြည့်ပါ။" }, { status: 400 });
